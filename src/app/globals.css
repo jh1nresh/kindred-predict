@@ -1,26 +1,151 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Exact finktheartist/sakuga-vfx palette adapted for Kindred */
+  --bg-void: #f6f6fc;
+  --bg-surface: #ffffff;
+  --bg-elevated: #eeeefe;
+  --bg-hover: #e5e4fc;
+
+  /* Broadcast Monitor Surface (high-contrast deep indigo ink — never #000) */
+  --bg-monitor: #141233;
+  --bg-monitor-elevated: #1d1a4a;
+
+  /* Sakuga Cel Borders & Hard Lavender Offset */
+  --border-mist: #dcdcf0;
+  --border-strong: #1d1a4a;
+  --sk-soft: #b8b3ff;
+  --sk-track: #c9cbe0;
+
+  /* Lamb (YES) — Sakuga Indigo / Periwinkle Cel */
+  --lamb: #5a4fd8;
+  --lamb-mid: #8f8df7;
+  --lamb-bright: #ffffff;
+  --lamb-muted: #eeedff;
+  --lamb-border: #5a4fd8;
+
+  /* Wolf (NO) — Sakuga Impact Pink */
+  --wolf: #e63989;
+  --wolf-bright: #ff5fa8;
+  --wolf-muted: #fff0f7;
+  --wolf-border: #ff5fa8;
+
+  /* Typography Ink */
+  --ink-primary: #1d1a4a;
+  --ink-secondary: #4a467a;
+  --ink-muted: #7a75a6;
+
+  /* Motion */
+  --ease-sakuga: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-background: var(--bg-void);
+  --color-foreground: var(--ink-primary);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--bg-void);
+  color: var(--ink-primary);
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+}
+
+.font-brand {
+  font-family: var(--font-brand), Georgia, serif;
+}
+
+.font-display {
+  font-family: var(--font-display), Georgia, serif;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Signature Sakuga hard-offset lavender shadow (restrained, crisp) */
+.sakuga-card {
+  box-shadow: 3px 3px 0 var(--sk-soft);
+}
+
+.sakuga-btn {
+  box-shadow: 3px 3px 0 var(--sk-soft);
+  transition: transform 140ms var(--ease-sakuga), box-shadow 140ms var(--ease-sakuga), background-color 140ms var(--ease-sakuga);
+}
+
+.sakuga-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--sk-soft);
+}
+
+.sakuga-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--sk-soft);
+}
+
+/* Impact Frame on confirm */
+@keyframes sakugaImpact {
+  0% {
+    transform: scale(0.985);
+    box-shadow: 0 0 0 2px var(--ink-primary), 5px 5px 0 var(--wolf-bright);
+  }
+  45% {
+    transform: scale(1.006);
+    box-shadow: 0 0 0 2px var(--lamb), 4px 4px 0 var(--sk-soft);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 3px 3px 0 var(--sk-soft);
+  }
+}
+
+.animate-impact {
+  animation: sakugaImpact 240ms var(--ease-sakuga) 1;
+}
+
+@keyframes livePing {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.8);
+  }
+}
+
+.animate-live-dot {
+  animation: livePing 1.3s var(--ease-sakuga) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-impact,
+  .animate-live-dot {
+    animation: none;
+  }
+  .sakuga-btn:hover:not(:disabled),
+  .sakuga-btn:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--sk-track);
+  border-radius: 2px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--sk-soft);
 }
