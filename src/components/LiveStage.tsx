@@ -1,7 +1,14 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Tv, Link2, LineChart } from "lucide-react";
+import {
+  Tv,
+  Link2,
+  LineChart,
+  Maximize2,
+  Minimize2,
+  ChevronUp,
+} from "lucide-react";
 import { KindredMarket } from "@/data/markets";
 
 interface LiveStageProps {
@@ -52,17 +59,23 @@ function formatTokenPrice(price: number): string {
   return `$${price.toFixed(2)}`;
 }
 
-const DEFAULT_STREAM_URL = "https://www.youtube.com/watch?v=jfKfPfyJRdk";
+const DEFAULT_STREAM_URL = "https://www.youtube.com/watch?v=4xDzrJKXOOY";
 
 export function LiveStage({ market, liveSim }: LiveStageProps) {
   const { liveFeed } = market;
-  const [expanded, setExpanded] = useState<boolean>(false);
+  const [showStream, setShowStream] = useState<boolean>(true);
+  const [showRaceChart, setShowRaceChart] = useState<boolean>(true);
+  const [tokenStreamOpen, setTokenStreamOpen] = useState<boolean>(false);
+  const [theaterMode, setTheaterMode] = useState<boolean>(false);
   const [streamInput, setStreamInput] = useState<string>(DEFAULT_STREAM_URL);
   const [activeEmbed, setActiveEmbed] = useState<string | null>(
     parseStreamEmbedUrl(DEFAULT_STREAM_URL)
   );
 
   const isLive = market.status === "live" && liveSim;
+  const isTokenMarket = liveFeed.kind === "tokens";
+  const isVideoVisible = isTokenMarket ? tokenStreamOpen : showStream;
+  const isRaceChartVisible = isTokenMarket && showRaceChart && !tokenStreamOpen;
   const yesCents = (market.yesProb * 100).toFixed(1);
   const noCents = ((1 - market.yesProb) * 100).toFixed(1);
 
@@ -71,18 +84,36 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
     setActiveEmbed(parseStreamEmbedUrl(streamInput));
   };
 
+  const handleToggleTokenStream = () => {
+    if (tokenStreamOpen) {
+      setTokenStreamOpen(false);
+      setShowRaceChart(true);
+    } else {
+      setTokenStreamOpen(true);
+    }
+  };
+
+  const handleToggleTokenCollapse = () => {
+    if (tokenStreamOpen) {
+      setTokenStreamOpen(false);
+      setShowRaceChart(false);
+    } else {
+      setShowRaceChart((prev) => !prev);
+    }
+  };
+
   return (
     <section
-      aria-label="Live event bar"
+      aria-label="Live broadcast stage"
       className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden"
     >
-      {/* Compact Institutional Live Event Bar (52-60px) */}
-      <div className="min-h-14 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      {/* Compact Institutional Live Event Header Strip */}
+      <div className="min-h-12 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0 flex-1 text-sm">
           {/* Live status indicator dot */}
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${
-              isLive ? "bg-[var(--yes)]" : "bg-[var(--ink-muted)]"
+              isLive ? "bg-[var(--yes)] animate-live-dot" : "bg-[var(--ink-muted)]"
             }`}
             aria-label={isLive ? "Live feed active" : "Feed paused"}
           />
@@ -154,35 +185,104 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
           )}
         </div>
 
-        {/* Toggle Action */}
-        <button
-          type="button"
-          onClick={() => setExpanded((prev) => !prev)}
-          aria-expanded={expanded}
-          className={`h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 shrink-0 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] ${
-            expanded
-              ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
-              : "bg-[var(--bg-void)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-          }`}
-        >
-          {liveFeed.kind === "tokens" ? (
+        {/* Quiet Stage Controls */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isVideoVisible && (
+            <button
+              type="button"
+              onClick={() => setTheaterMode((prev) => !prev)}
+              aria-pressed={theaterMode}
+              className={`h-7 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] ${
+                theaterMode
+                  ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
+                  : "bg-[var(--bg-void)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              }`}
+            >
+              {theaterMode ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5 text-[var(--ink-muted)]" strokeWidth={1.5} />
+                  <span>Compact</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5 text-[var(--ink-muted)]" strokeWidth={1.5} />
+                  <span>Theater</span>
+                </>
+              )}
+            </button>
+          )}
+
+          {isTokenMarket ? (
             <>
-              <LineChart className="w-4 h-4 text-[var(--ink-muted)]" strokeWidth={1.5} />
-              <span>{expanded ? "Hide race chart" : "Show race chart"}</span>
+              <button
+                type="button"
+                onClick={handleToggleTokenStream}
+                aria-pressed={tokenStreamOpen}
+                className={`h-7 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] ${
+                  tokenStreamOpen
+                    ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
+                    : "bg-[var(--bg-void)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                <Tv className="w-3.5 h-3.5 text-[var(--ink-muted)]" strokeWidth={1.5} />
+                <span>Stream</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleTokenCollapse}
+                aria-expanded={tokenStreamOpen || showRaceChart}
+                className="h-7 px-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-void)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] inline-flex items-center gap-1.5 shrink-0 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
+              >
+                {tokenStreamOpen ? (
+                  <>
+                    <ChevronUp className="w-3.5 h-3.5 text-[var(--ink-muted)]" strokeWidth={1.5} />
+                    <span>Hide video</span>
+                  </>
+                ) : showRaceChart ? (
+                  <>
+                    <ChevronUp className="w-3.5 h-3.5 text-[var(--ink-muted)]" strokeWidth={1.5} />
+                    <span>Hide chart</span>
+                  </>
+                ) : (
+                  <>
+                    <LineChart className="w-3.5 h-3.5 text-[var(--ink-muted)]" strokeWidth={1.5} />
+                    <span>Show chart</span>
+                  </>
+                )}
+              </button>
             </>
           ) : (
-            <>
-              <Tv className="w-4 h-4 text-[var(--ink-muted)]" strokeWidth={1.5} />
-              <span>{expanded ? "Hide stream" : "Watch live"}</span>
-            </>
+            <button
+              type="button"
+              onClick={() => setShowStream((prev) => !prev)}
+              aria-expanded={showStream}
+              className="h-7 px-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-void)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] inline-flex items-center gap-1.5 shrink-0 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
+            >
+              {showStream ? (
+                <>
+                  <ChevronUp className="w-3.5 h-3.5 text-[var(--ink-muted)]" strokeWidth={1.5} />
+                  <span>Hide video</span>
+                </>
+              ) : (
+                <>
+                  <Tv className="w-3.5 h-3.5 text-[var(--ink-muted)]" strokeWidth={1.5} />
+                  <span>Show video</span>
+                </>
+              )}
+            </button>
           )}
-        </button>
+        </div>
       </div>
 
-      {/* Expandable Real Broadcast Stream (Sports / Poker / Esports) */}
-      {expanded && liveFeed.kind !== "tokens" && (
+      {/* Live Broadcast Window (Default Open for Sports / Poker / Esports; Optional Watchalong for Tokens) */}
+      {isVideoVisible && (
         <div className="border-t border-[var(--border-hairline)]">
-          <div className="relative aspect-video w-full bg-[var(--bg-void)]">
+          <div
+            className={`relative w-full bg-[var(--bg-void)] ${
+              theaterMode ? "aspect-video" : "h-96"
+            }`}
+          >
             {activeEmbed ? (
               <iframe
                 src={activeEmbed}
@@ -197,7 +297,7 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
               </div>
             )}
 
-            {/* Quiet Corner Odds Readout */}
+            {/* Quiet Top-Left Broadcast Odds Overlay Pill */}
             <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0b0d13]/90 border border-[var(--border-hairline)] font-mono tabular-nums text-xs">
               <span className="text-[var(--yes-text)] font-medium">
                 Yes {yesCents}¢
@@ -212,14 +312,14 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
                 ·
               </span>
               <span className="text-[var(--ink-secondary)]">
-                {formatCountdown(market.remainingSec)}
+                T-{formatCountdown(market.remainingSec)}
               </span>
             </div>
           </div>
 
           <form
             onSubmit={handleApplyStream}
-            className="px-4 py-2.5 border-t border-[var(--border-hairline)] bg-[var(--bg-void)] flex items-center gap-3"
+            className="px-4 py-2 border-t border-[var(--border-hairline)] bg-[var(--bg-void)] flex items-center gap-3"
           >
             <Link2 className="w-4 h-4 text-[var(--ink-muted)] shrink-0" strokeWidth={1.5} />
             <input
@@ -232,16 +332,16 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
             />
             <button
               type="submit"
-              className="h-8 px-3 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-xs font-medium text-[var(--ink-primary)] transition-colors duration-150 shrink-0"
+              className="h-7 px-3 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--ink-primary)] transition-colors duration-150 shrink-0"
             >
-              Load stream
+              Load
             </button>
           </form>
         </div>
       )}
 
-      {/* Expandable Dual-Line Token Race Chart (Tokens / CoinGecko 1v1) */}
-      {expanded && liveFeed.kind === "tokens" && (
+      {/* Default-Open Dual-Line Token Race Chart (Tokens / CoinGecko 1v1) */}
+      {isRaceChartVisible && (
         <TokenRaceExpanded
           symbolA={liveFeed.assetA.symbol}
           priceA={liveFeed.assetA.priceUsd}
