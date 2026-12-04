@@ -1,5 +1,18 @@
 export type MarketCategory = "sports" | "poker" | "esports" | "tokens";
 export type MarketStatus = "live" | "vault";
+export type MarketLeague =
+  | "NBA"
+  | "NHL"
+  | "NFL"
+  | "EPL"
+  | "WSOP"
+  | "LoL"
+  | "CS2"
+  | "Solana DEX"
+  | "RWA";
+export type EspnSport = "basketball" | "hockey" | "football";
+export type EspnLeague = "nba" | "nhl" | "nfl";
+export type MarketDataSource = "espn" | "coingecko" | "pandascore" | "curated";
 
 export interface OddsPoint {
   t: string;
@@ -89,6 +102,14 @@ export interface KindredMarket {
   liveFeed: LiveFeed;
   resolutionRule: string;
   programPda: string;
+  league?: MarketLeague;
+  espnSport?: EspnSport;
+  espnLeague?: EspnLeague;
+  espnEventId?: string;
+  streamUrl?: string;
+  dataSource?: MarketDataSource;
+  trending?: boolean;
+  startsAtIso?: string;
 }
 
 export const PREDICT_PROGRAM_ID = "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y";
@@ -150,6 +171,11 @@ export const INITIAL_MARKETS: KindredMarket[] = [
     },
     resolutionRule: "Resolves YES if LA Lakers lead when Q4 clock hits 0:00 (excluding OT).",
     programPda: "8kLp...3xVa",
+    league: "NBA",
+    espnSport: "basketball",
+    espnLeague: "nba",
+    dataSource: "curated",
+    trending: true,
   },
   {
     id: "cg-bonk-wif-1h",
@@ -207,6 +233,9 @@ export const INITIAL_MARKETS: KindredMarket[] = [
     },
     resolutionRule: "Settled via CoinGecko Onchain Solana 1m close return spread at T = 0.",
     programPda: "4nRq...9zKe",
+    league: "Solana DEX",
+    dataSource: "curated",
+    trending: true,
   },
   {
     id: "wsop-paradise-ft",
@@ -258,6 +287,10 @@ export const INITIAL_MARKETS: KindredMarket[] = [
     },
     resolutionRule: "Resolves YES if Seat 4 holds the #1 official chip stack when Level 24 ends.",
     programPda: "6tWx...2mQr",
+    league: "WSOP",
+    streamUrl: "https://kick.com/wsop",
+    dataSource: "curated",
+    trending: true,
   },
   {
     id: "esports-t1-geng",
@@ -305,6 +338,10 @@ export const INITIAL_MARKETS: KindredMarket[] = [
     },
     resolutionRule: "Resolves YES upon official T1 victory screen for Map 2.",
     programPda: "3fYm...7vKd",
+    league: "LoL",
+    streamUrl: "https://www.twitch.tv/lck",
+    dataSource: "curated",
+    trending: true,
   },
   {
     id: "cg-nvda-tsla-rwa",
@@ -358,6 +395,9 @@ export const INITIAL_MARKETS: KindredMarket[] = [
     },
     resolutionRule: "Settled by CoinGecko Solana SPL closing return spread at 4:00 PM ET.",
     programPda: "9hBz...1cNp",
+    league: "RWA",
+    dataSource: "curated",
+    trending: false,
   },
   {
     id: "epl-ars-liv-vault",
@@ -404,5 +444,8 @@ export const INITIAL_MARKETS: KindredMarket[] = [
     },
     resolutionRule: "Commitment Vault seeds initial pm-AMM pool at kickoff. Resolves YES if ARS leads at 90'+ET.",
     programPda: "5vTn...8jQa",
+    league: "EPL",
+    dataSource: "curated",
+    trending: false,
   },
 ];
