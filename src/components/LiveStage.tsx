@@ -18,6 +18,7 @@ import {
   safeNumber,
   safeProb,
 } from "@/lib/format";
+import { parseStreamEmbedUrl } from "@/lib/streams";
 
 interface LiveStageProps {
   market: KindredMarket;
@@ -33,59 +34,6 @@ const DEFAULT_STREAM_URL = "https://www.youtube.com/watch?v=4xDzrJKXOOY";
 const WSOP_YT_URL = "https://www.youtube.com/channel/UCJPnb9ricOOYLFSlotSfOng";
 const TWITCH_LCK_URL = "https://www.twitch.tv/lck";
 const KICK_WSOP_URL = "https://kick.com/wsop";
-
-function parseStreamEmbedUrl(
-  rawInput: string,
-  parentHost = "localhost"
-): string | null {
-  const input = rawInput.trim();
-  if (!input) return null;
-
-  // 1. YouTube Channel Live auto-embed (youtube.com/channel/UC... or embed/live_stream?channel=UC...)
-  const ytChannelMatch = input.match(
-    /(?:youtube\.com\/channel\/|youtube\.com\/embed\/live_stream\?[^#]*channel=)(UC[A-Za-z0-9_-]+)/i
-  );
-  if (ytChannelMatch) {
-    return `https://www.youtube.com/embed/live_stream?channel=${ytChannelMatch[1]}&autoplay=1&mute=1`;
-  }
-
-  // 2. YouTube Watch / Live / Embed / Short URLs
-  const ytVideoMatch = input.match(
-    /(?:youtube\.com\/watch\?(?:[^#]*&)?v=|youtube\.com\/(?:live|embed)\/|youtu\.be\/)([A-Za-z0-9_-]{11})/
-  );
-  if (ytVideoMatch) {
-    return `https://www.youtube.com/embed/${ytVideoMatch[1]}?autoplay=1&mute=1&rel=0`;
-  }
-
-  // 3. Twitch channels (player.twitch.tv/?channel=... or twitch.tv/{channel})
-  const twitchPlayerMatch = input.match(
-    /player\.twitch\.tv\/\?[^#]*channel=([A-Za-z0-9_]+)/i
-  );
-  if (twitchPlayerMatch) {
-    return `https://player.twitch.tv/?channel=${twitchPlayerMatch[1]}&parent=${parentHost}&muted=true`;
-  }
-  const twitchChannelMatch = input.match(
-    /(?:^|\/\/)(?:www\.)?twitch\.tv\/([A-Za-z0-9_]+)/i
-  );
-  if (
-    twitchChannelMatch &&
-    !["directory", "videos", "downloads", "settings"].includes(
-      twitchChannelMatch[1].toLowerCase()
-    )
-  ) {
-    return `https://player.twitch.tv/?channel=${twitchChannelMatch[1]}&parent=${parentHost}&muted=true`;
-  }
-
-  // 4. Kick channels (kick.com/{channel} or player.kick.com/{channel})
-  const kickMatch = input.match(
-    /(?:^|\/\/)(?:www\.|player\.)?kick\.com\/([A-Za-z0-9_-]+)/i
-  );
-  if (kickMatch) {
-    return `https://player.kick.com/${kickMatch[1]}`;
-  }
-
-  return null;
-}
 
 function getStreamPresets(kind: KindredMarket["liveFeed"]["kind"]): StreamPreset[] {
   if (kind === "poker") {

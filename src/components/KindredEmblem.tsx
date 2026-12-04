@@ -33,29 +33,3 @@ export function KindredEmblem({ className = "w-6 h-6" }: { className?: string })
     </svg>
   );
 }
-
-export function LambMark({ className = "w-3.5 h-3.5" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
-      <path
-        d="M10 2C6 2.2 3 4.9 3 8C3 11.1 6 13.8 10 14C7.9 12.2 7 10.2 7.8 8C7 5.8 7.9 3.8 10 2Z"
-        fill="currentColor"
-      />
-      <circle cx="6.2" cy="7.4" r="0.9" fill="#0b0d13" />
-    </svg>
-  );
-}
-
-export function WolfMark({ className = "w-3.5 h-3.5" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
-      <path
-        d="M6 2C10 2.2 13 4.9 13 8C13 11.1 10 13.8 6 14C8.1 12.2 9 10.2 8.2 8C9 5.8 8.1 3.8 6 2Z"
-        fill="currentColor"
-      />
-      <path d="M9 7.1L11.3 8L9.3 8.7Z" fill="#0b0d13" />
-    </svg>
-  );
-}
-
-export { formatCountdown, formatCompactUsd } from "@/lib/format";
