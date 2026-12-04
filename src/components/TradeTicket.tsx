@@ -102,7 +102,7 @@ export function TradeTicket({
   return (
     <aside className="space-y-3 lg:sticky lg:top-16">
       <div
-        className={`rounded-lg bg-[var(--bg-surface)] border-[1.5px] border-[var(--ink-primary)] sakuga-card overflow-hidden ${
+        className={`rounded-lg bg-[var(--bg-surface)] border border-[var(--border-mist)] overflow-hidden ${
           impactFlash ? "animate-impact" : ""
         }`}
       >
@@ -123,7 +123,7 @@ export function TradeTicket({
             onClick={() => setTicketTab("vault")}
             className={`py-2.5 text-xs font-semibold border-b-2 flex items-center justify-center gap-1.5 transition-colors duration-150 ${
               ticketTab === "vault"
-                ? "border-[var(--wolf-bright)] text-[var(--ink-primary)] bg-[var(--bg-surface)]"
+                ? "border-[var(--wolf)] text-[var(--ink-primary)] bg-[var(--bg-surface)]"
                 : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
             }`}
           >
@@ -145,25 +145,41 @@ export function TradeTicket({
                 <button
                   type="button"
                   onClick={() => onSelectSide("YES")}
-                  className={`rounded-md p-3 text-left border-[1.5px] transition-colors duration-150 ${
+                  className={`btn-crisp rounded-md p-3 text-left border ${
                     selectedSide === "YES"
-                      ? "bg-[var(--lamb-muted)] border-[var(--lamb)]"
-                      : "bg-[var(--bg-void)] border-[var(--border-mist)] hover:border-[var(--lamb)]"
+                      ? "bg-[var(--lamb)] border-[var(--lamb)] text-white"
+                      : "bg-[var(--bg-elevated)] border-[var(--border-mist)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[var(--lamb)]">
+                    <span
+                      className={`inline-flex items-center gap-1 text-xs font-bold ${
+                        selectedSide === "YES" ? "text-white" : "text-[var(--lamb)]"
+                      }`}
+                    >
                       <LambMark className="w-3.5 h-3.5" />
                       YES
                     </span>
-                    <span className="text-[10px] font-mono-num text-[var(--ink-muted)]">
+                    <span
+                      className={`text-[10px] font-mono-num ${
+                        selectedSide === "YES" ? "text-white/75" : "text-[var(--ink-muted)]"
+                      }`}
+                    >
                       LAMB
                     </span>
                   </div>
-                  <div className="font-mono-num text-xl font-bold text-[var(--ink-primary)] mt-1">
+                  <div
+                    className={`font-mono-num text-xl font-bold mt-1 ${
+                      selectedSide === "YES" ? "text-white" : "text-[var(--ink-primary)]"
+                    }`}
+                  >
                     {yesCents}¢
                   </div>
-                  <div className="text-[11px] text-[var(--ink-muted)] truncate mt-0.5">
+                  <div
+                    className={`text-[11px] truncate mt-0.5 ${
+                      selectedSide === "YES" ? "text-white/80" : "text-[var(--ink-muted)]"
+                    }`}
+                  >
                     {market.lambLabel}
                   </div>
                 </button>
@@ -171,25 +187,41 @@ export function TradeTicket({
                 <button
                   type="button"
                   onClick={() => onSelectSide("NO")}
-                  className={`rounded-md p-3 text-left border-[1.5px] transition-colors duration-150 ${
+                  className={`btn-crisp rounded-md p-3 text-left border ${
                     selectedSide === "NO"
-                      ? "bg-[var(--wolf-muted)] border-[var(--wolf-bright)]"
-                      : "bg-[var(--bg-void)] border-[var(--border-mist)] hover:border-[var(--wolf-bright)]"
+                      ? "bg-[var(--wolf)] border-[var(--wolf)] text-white"
+                      : "bg-[var(--bg-elevated)] border-[var(--border-mist)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[var(--wolf)]">
-                      <WolfMark className="w-3.5 h-3.5 text-[var(--wolf-bright)]" />
+                    <span
+                      className={`inline-flex items-center gap-1 text-xs font-bold ${
+                        selectedSide === "NO" ? "text-white" : "text-[var(--wolf)]"
+                      }`}
+                    >
+                      <WolfMark className="w-3.5 h-3.5" />
                       NO
                     </span>
-                    <span className="text-[10px] font-mono-num text-[var(--ink-muted)]">
+                    <span
+                      className={`text-[10px] font-mono-num ${
+                        selectedSide === "NO" ? "text-white/75" : "text-[var(--ink-muted)]"
+                      }`}
+                    >
                       WOLF
                     </span>
                   </div>
-                  <div className="font-mono-num text-xl font-bold text-[var(--ink-primary)] mt-1">
+                  <div
+                    className={`font-mono-num text-xl font-bold mt-1 ${
+                      selectedSide === "NO" ? "text-white" : "text-[var(--ink-primary)]"
+                    }`}
+                  >
                     {noCents}¢
                   </div>
-                  <div className="text-[11px] text-[var(--ink-muted)] truncate mt-0.5">
+                  <div
+                    className={`text-[11px] truncate mt-0.5 ${
+                      selectedSide === "NO" ? "text-white/80" : "text-[var(--ink-muted)]"
+                    }`}
+                  >
                     {market.wolfLabel}
                   </div>
                 </button>
@@ -212,7 +244,7 @@ export function TradeTicket({
                   step={5}
                   value={amountStr}
                   onChange={(e) => setAmountStr(e.target.value)}
-                  className="w-full rounded-md bg-[var(--bg-void)] border-[1.5px] border-[var(--border-mist)] focus:border-[var(--ink-primary)] focus:bg-white focus:outline-none pl-7 pr-14 py-2 font-mono-num text-sm font-semibold text-[var(--ink-primary)] transition-colors duration-150"
+                  className="w-full rounded-md bg-[var(--bg-void)] border border-[var(--border-mist)] focus:border-[var(--border-ink)] focus:bg-[var(--bg-surface)] focus:outline-none pl-7 pr-14 py-2 font-mono-num text-sm font-semibold text-[var(--ink-primary)] transition-colors duration-150"
                   placeholder="0.00"
                 />
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 font-mono-num text-[11px] text-[var(--ink-muted)]">
@@ -220,17 +252,24 @@ export function TradeTicket({
                 </span>
               </div>
 
-              <div className="grid grid-cols-4 gap-1.5 mt-2">
-                {[10, 50, 100, 250].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setAmountStr(String(preset))}
-                    className="py-1 rounded-md bg-[var(--bg-void)] hover:bg-[var(--bg-elevated)] border border-[var(--border-mist)] font-mono-num text-[11px] font-medium text-[var(--ink-secondary)] transition-colors duration-150"
-                  >
-                    ${preset}
-                  </button>
-                ))}
+              <div className="grid grid-cols-4 divide-x divide-[var(--border-mist)] border border-[var(--border-mist)] rounded-md overflow-hidden mt-2 bg-[var(--bg-surface)]">
+                {[10, 50, 100, 250].map((preset) => {
+                  const isActive = amountStr === String(preset);
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setAmountStr(String(preset))}
+                      className={`py-1.5 font-mono-num text-[11px] transition-colors duration-150 ${
+                        isActive
+                          ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-semibold"
+                          : "bg-[var(--bg-surface)] text-[var(--ink-secondary)] font-medium hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                      }`}
+                    >
+                      ${preset}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -268,15 +307,15 @@ export function TradeTicket({
               </div>
             </div>
 
-            {/* Sakuga Impact CTA */}
+            {/* Primary Execution CTA */}
             <button
               type="button"
               onClick={handleAction}
               disabled={walletConnected && (usdcIn <= 0 || usdcIn > usdcBalance)}
-              className={`sakuga-btn w-full py-3 rounded-md text-sm font-bold border-[1.5px] border-[var(--ink-primary)] disabled:opacity-40 disabled:cursor-not-allowed ${
+              className={`btn-crisp h-11 w-full rounded-md text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed ${
                 selectedSide === "YES"
-                  ? "bg-[var(--lamb)] text-white hover:bg-[#493EC4]"
-                  : "bg-[var(--wolf-bright)] text-white hover:bg-[var(--wolf)]"
+                  ? "bg-[var(--lamb)] text-white hover:bg-[var(--lamb-hover)]"
+                  : "bg-[var(--wolf)] text-white hover:bg-[var(--wolf-hover)]"
               }`}
             >
               {!walletConnected
@@ -330,7 +369,7 @@ export function TradeTicket({
             <button
               type="button"
               onClick={() => setTicketTab("trade")}
-              className="sakuga-btn w-full py-2.5 rounded-md border-[1.5px] border-[var(--ink-primary)] bg-[var(--bg-surface)] text-[var(--ink-primary)] font-semibold"
+              className="btn-crisp h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-semibold"
             >
               Deposit USDC to LP Pool
             </button>
@@ -340,7 +379,7 @@ export function TradeTicket({
 
       {/* Active Positions */}
       {marketPositions.length > 0 && (
-        <div className="rounded-lg bg-[var(--bg-surface)] border-[1.5px] border-[var(--border-mist)] overflow-hidden">
+        <div className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-mist)] overflow-hidden">
           <div className="px-4 py-2 border-b border-[var(--border-mist)] text-[10px] font-mono-num font-semibold uppercase tracking-[0.1em] text-[var(--ink-muted)] bg-[var(--bg-void)]">
             Your Positions
           </div>
@@ -348,6 +387,12 @@ export function TradeTicket({
             {marketPositions.map((pos, i) => {
               const markPrice = pos.side === "YES" ? market.yesProb : 1 - market.yesProb;
               const pnl = pos.shares * markPrice - pos.costUsdc;
+              const formattedPnl =
+                Math.abs(pnl) < 0.005
+                  ? "$0.00"
+                  : pnl > 0
+                    ? `+$${pnl.toFixed(2)}`
+                    : `-$${Math.abs(pnl).toFixed(2)}`;
               return (
                 <div
                   key={i}
@@ -375,7 +420,7 @@ export function TradeTicket({
                       pnl >= 0 ? "text-[var(--lamb)]" : "text-[var(--wolf)]"
                     }`}
                   >
-                    {pnl >= 0 ? `+$${pnl.toFixed(2)}` : `-$${Math.abs(pnl).toFixed(2)}`}
+                    {formattedPnl}
                   </span>
                 </div>
               );

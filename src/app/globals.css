@@ -1,39 +1,39 @@
 @import "tailwindcss";
 
 :root {
-  /* Exact finktheartist/sakuga-vfx palette adapted for Kindred */
-  --bg-void: #f6f6fc;
+  /* Crisp Architectural Paper & Ink (Sakuga-inspired, never #000) */
+  --bg-void: #f9f9fc;
   --bg-surface: #ffffff;
-  --bg-elevated: #eeeefe;
-  --bg-hover: #e5e4fc;
+  --bg-elevated: #f2f2f7;
+  --bg-hover: #eaeaf3;
 
-  /* Broadcast Monitor Surface (high-contrast deep indigo ink — never #000) */
-  --bg-monitor: #141233;
-  --bg-monitor-elevated: #1d1a4a;
+  /* High-Contrast Broadcast Monitor */
+  --bg-monitor: #0f0e1d;
+  --bg-monitor-elevated: #17162b;
 
-  /* Sakuga Cel Borders & Hard Lavender Offset */
-  --border-mist: #dcdcf0;
-  --border-strong: #1d1a4a;
-  --sk-soft: #b8b3ff;
-  --sk-track: #c9cbe0;
+  /* Hairline Borders */
+  --border-mist: #e4e4ee;
+  --border-strong: #c8c8dc;
+  --border-ink: #14122b;
 
-  /* Lamb (YES) — Sakuga Indigo / Periwinkle Cel */
-  --lamb: #5a4fd8;
-  --lamb-mid: #8f8df7;
-  --lamb-bright: #ffffff;
-  --lamb-muted: #eeedff;
-  --lamb-border: #5a4fd8;
+  /* Lamb (YES) — Crisp Sakuga Indigo */
+  --lamb: #4338ca;
+  --lamb-hover: #3730a3;
+  --lamb-soft: #6366f1;
+  --lamb-muted: #eef2ff;
+  --lamb-border: #c7d2fe;
 
-  /* Wolf (NO) — Sakuga Impact Pink */
-  --wolf: #e63989;
-  --wolf-bright: #ff5fa8;
-  --wolf-muted: #fff0f7;
-  --wolf-border: #ff5fa8;
+  /* Wolf (NO) — Crisp Sakuga Crimson-Pink */
+  --wolf: #e11d6f;
+  --wolf-hover: #be125c;
+  --wolf-bright: #ff3b8d;
+  --wolf-muted: #fff1f6;
+  --wolf-border: #fbcfe8;
 
   /* Typography Ink */
-  --ink-primary: #1d1a4a;
-  --ink-secondary: #4a467a;
-  --ink-muted: #7a75a6;
+  --ink-primary: #14122b;
+  --ink-secondary: #525169;
+  --ink-muted: #86859d;
 
   /* Motion */
   --ease-sakuga: cubic-bezier(0.23, 1, 0.32, 1);
@@ -50,14 +50,17 @@ body {
   background-color: var(--bg-void);
   color: var(--ink-primary);
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 .font-brand {
-  font-family: var(--font-brand), Georgia, serif;
+  font-family: var(--font-display), system-ui, sans-serif;
+  letter-spacing: 0.14em;
 }
 
 .font-display {
-  font-family: var(--font-display), Georgia, serif;
+  font-family: var(--font-display), system-ui, sans-serif;
+  letter-spacing: -0.028em;
 }
 
 .font-mono-num {
@@ -65,55 +68,43 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Signature Sakuga hard-offset lavender shadow (restrained, crisp) */
-.sakuga-card {
-  box-shadow: 3px 3px 0 var(--sk-soft);
+/* Tactile crisp button press (no chunky cartoon drop shadow) */
+.btn-crisp {
+  transition:
+    background-color 140ms var(--ease-sakuga),
+    border-color 140ms var(--ease-sakuga),
+    color 140ms var(--ease-sakuga),
+    transform 120ms var(--ease-sakuga);
 }
 
-.sakuga-btn {
-  box-shadow: 3px 3px 0 var(--sk-soft);
-  transition: transform 140ms var(--ease-sakuga), box-shadow 140ms var(--ease-sakuga), background-color 140ms var(--ease-sakuga);
+.btn-crisp:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
-.sakuga-btn:hover:not(:disabled) {
-  transform: translate(-1px, -1px);
-  box-shadow: 4px 4px 0 var(--sk-soft);
-}
-
-.sakuga-btn:active:not(:disabled) {
-  transform: translate(2px, 2px);
-  box-shadow: 1px 1px 0 var(--sk-soft);
-}
-
-/* Impact Frame on confirm */
+/* Subtle Sakuga cel-flash on trade confirmation */
 @keyframes sakugaImpact {
   0% {
-    transform: scale(0.985);
-    box-shadow: 0 0 0 2px var(--ink-primary), 5px 5px 0 var(--wolf-bright);
+    box-shadow: inset 0 0 0 2px var(--ink-primary);
   }
-  45% {
-    transform: scale(1.006);
-    box-shadow: 0 0 0 2px var(--lamb), 4px 4px 0 var(--sk-soft);
+  50% {
+    box-shadow: inset 0 0 0 1px var(--wolf-bright);
   }
   100% {
-    transform: scale(1);
-    box-shadow: 3px 3px 0 var(--sk-soft);
+    box-shadow: inset 0 0 0 0 transparent;
   }
 }
 
 .animate-impact {
-  animation: sakugaImpact 240ms var(--ease-sakuga) 1;
+  animation: sakugaImpact 220ms var(--ease-sakuga) 1;
 }
 
 @keyframes livePing {
   0%,
   100% {
     opacity: 1;
-    transform: scale(1);
   }
   50% {
-    opacity: 0.4;
-    transform: scale(0.8);
+    opacity: 0.35;
   }
 }
 
@@ -126,15 +117,14 @@ body {
   .animate-live-dot {
     animation: none;
   }
-  .sakuga-btn:hover:not(:disabled),
-  .sakuga-btn:active:not(:disabled) {
+  .btn-crisp:active:not(:disabled) {
     transform: none;
   }
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
@@ -142,10 +132,10 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--sk-track);
+  background: #d2d2e2;
   border-radius: 2px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--sk-soft);
+  background: #b2b2cc;
 }

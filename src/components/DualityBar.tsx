@@ -21,14 +21,14 @@ export function DualityBar({
   const clampedYes = Math.min(98, Math.max(2, yesProb * 100));
   const clampedNo = 100 - clampedYes;
 
-  const heightClass = size === "lg" ? "h-2.5" : size === "md" ? "h-2" : "h-1.5";
+  const heightClass = size === "lg" ? "h-2" : size === "md" ? "h-1.5" : "h-1";
 
   return (
     <div className="w-full select-none">
       {showLabels && (
         <div className="flex items-baseline justify-between mb-1.5 gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
-            <LambMark className="w-3.5 h-3.5 text-[var(--lamb)] shrink-0" />
+            <LambMark className="w-3 h-3 text-[var(--lamb)] shrink-0" />
             <span className="font-mono-num text-xs font-semibold text-[var(--lamb)]">
               YES {clampedYes.toFixed(1)}¢
             </span>
@@ -47,26 +47,25 @@ export function DualityBar({
             <span className="font-mono-num text-xs font-semibold text-[var(--wolf)]">
               NO {clampedNo.toFixed(1)}¢
             </span>
-            <WolfMark className="w-3.5 h-3.5 text-[var(--wolf-bright)] shrink-0" />
+            <WolfMark className="w-3 h-3 text-[var(--wolf)] shrink-0" />
           </div>
         </div>
       )}
 
-      {/* Sakuga Two-Tone Cel Duality Track */}
+      {/* Razor-Sharp Split Track */}
       <div
-        className={`relative w-full ${heightClass} rounded-xs overflow-hidden bg-[var(--sk-track)] border border-[var(--ink-primary)]/20 flex`}
+        className={`relative w-full ${heightClass} rounded-xs overflow-hidden bg-[var(--bg-elevated)] flex`}
       >
         <div
           className="h-full bg-[var(--lamb)] transition-[width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]"
           style={{ width: `${clampedYes}%` }}
         />
         <div
-          className="h-full bg-[var(--wolf-bright)] transition-[width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]"
+          className="h-full bg-[var(--wolf)] transition-[width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]"
           style={{ width: `${clampedNo}%` }}
         />
-        {/* Crisp Ink Cut Line at Probability Boundary */}
         <div
-          className="absolute top-0 bottom-0 w-0.5 bg-[var(--ink-primary)] -translate-x-1/2 transition-[left] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]"
+          className="absolute top-0 bottom-0 w-0.5 bg-white -translate-x-1/2 transition-[left] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]"
           style={{ left: `${clampedYes}%` }}
         />
       </div>

@@ -65,7 +65,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
   });
 
   return (
-    <section className="rounded-lg bg-[var(--bg-surface)] border-[1.5px] border-[var(--border-mist)] overflow-hidden">
+    <section className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-mist)] overflow-hidden">
       {/* Crisp Underline Content Tabs */}
       <div className="px-4 border-b border-[var(--border-mist)] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-5">
@@ -112,8 +112,8 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
             >
               <defs>
                 <linearGradient id="sakugaOddsArea" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#B8B3FF" stopOpacity="0.42" />
-                  <stop offset="100%" stopColor="#B8B3FF" stopOpacity="0" />
+                  <stop offset="0%" stopColor="#4338CA" stopOpacity="0.16" />
+                  <stop offset="100%" stopColor="#4338CA" stopOpacity="0" />
                 </linearGradient>
               </defs>
 
@@ -122,14 +122,14 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                 y1={h / 2}
                 x2={w - padX}
                 y2={h / 2}
-                stroke="#D4D4EA"
+                stroke="#E4E4EE"
                 strokeDasharray="4 4"
               />
               <text
                 x={w - padX}
                 y={h / 2 - 5}
                 textAnchor="end"
-                fill="#7A75A6"
+                fill="#86859D"
                 fontSize="10"
                 className="font-mono-num"
               >
@@ -140,8 +140,8 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
               <path
                 d={oddsPath}
                 fill="none"
-                stroke="#5A4FD8"
-                strokeWidth="2.4"
+                stroke="#4338CA"
+                strokeWidth="2.2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
@@ -151,13 +151,15 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                 const y = h - padY - pt.yesProb * (h - padY * 2);
                 const isSelected =
                   hoverIdx === idx || (hoverIdx === null && idx === points.length - 1);
+                const isEvent = Boolean(pt.event);
+                const isHighlighted = isSelected || isEvent;
                 return (
                   <g key={idx}>
                     <circle
                       cx={x}
                       cy={y}
-                      r={isSelected ? 4.5 : 2.5}
-                      fill={isSelected ? "#FF5FA8" : "#5A4FD8"}
+                      r={isSelected ? 4.5 : isEvent ? 3.5 : 2.5}
+                      fill={isHighlighted ? "#E11D6F" : "#4338CA"}
                       stroke="#FFFFFF"
                       strokeWidth="1.6"
                     />
@@ -166,7 +168,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                         x={x}
                         y={y - 10}
                         textAnchor="middle"
-                        fill="#1D1A4A"
+                        fill="#14122B"
                         fontSize="10"
                         fontWeight="600"
                         className="font-mono-num"
@@ -211,8 +213,8 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                 <path
                   d={decayPath}
                   fill="none"
-                  stroke="#1D1A4A"
-                  strokeWidth="2.4"
+                  stroke="#14122B"
+                  strokeWidth="2.2"
                   strokeLinecap="round"
                 />
                 <line
@@ -220,17 +222,23 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                   y1={padY}
                   x2={currentDecayX}
                   y2={h - padY}
-                  stroke="#FF5FA8"
+                  stroke="#E11D6F"
                   strokeWidth="1.5"
                   strokeDasharray="3 3"
                 />
                 <circle
                   cx={currentDecayX}
                   cy={currentDecayY}
-                  r="5.5"
-                  fill="#FF5FA8"
-                  stroke="#1D1A4A"
-                  strokeWidth="1.8"
+                  r="9"
+                  fill="rgba(225,29,111,0.18)"
+                />
+                <circle
+                  cx={currentDecayX}
+                  cy={currentDecayY}
+                  r="5"
+                  fill="#E11D6F"
+                  stroke="#FFFFFF"
+                  strokeWidth="2"
                 />
               </svg>
               <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed mt-1">
@@ -257,11 +265,11 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                         height: `${Math.max(10, b.density * 100)}%`,
                         background:
                           i < 9
-                            ? "#5A4FD8"
+                            ? "#4338CA"
                             : i === 9
-                              ? "#1D1A4A"
-                              : "#FF5FA8",
-                        opacity: 0.35 + b.density * 0.65,
+                              ? "#14122B"
+                              : "#E11D6F",
+                        opacity: 0.32 + b.density * 0.68,
                       }}
                     />
                   ))}
