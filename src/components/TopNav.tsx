@@ -1,16 +1,18 @@
 "use client";
 
-import React from "react";
-import { Plus, Wallet } from "lucide-react";
+import React, { useEffect, useRef } from "react";
+import { Search, X } from "lucide-react";
 import { KindredEmblem } from "./KindredEmblem";
 
 interface TopNavProps {
   activeView: "lobby" | "arena";
+  activeNavSection: "markets" | "liquidity";
   onGoLobby: () => void;
+  onGoLiquidity: () => void;
+  searchQuery: string;
+  onSearchChange: (q: string) => void;
   network: "devnet" | "mainnet";
   onToggleNetwork: (n: "devnet" | "mainnet") => void;
-  liveSim: boolean;
-  onToggleLiveSim: () => void;
   walletConnected: boolean;
   usdcBalance: number;
   onToggleWallet: () => void;
@@ -19,32 +21,64 @@ interface TopNavProps {
 
 export function TopNav({
   activeView,
+  activeNavSection,
   onGoLobby,
+  onGoLiquidity,
+  searchQuery,
+  onSearchChange,
   network,
   onToggleNetwork,
-  liveSim,
-  onToggleLiveSim,
   walletConnected,
   usdcBalance,
   onToggleWallet,
   onOpenCreate,
 }: TopNavProps) {
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        target?.isContentEditable;
+
+      if (e.key === "/" && !isTyping && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        if (activeView === "arena") {
+          onGoLobby();
+        }
+        searchInputRef.current?.focus();
+      } else if (
+        e.key === "Escape" &&
+        document.activeElement === searchInputRef.current
+      ) {
+        if (searchQuery) {
+          onSearchChange("");
+        } else {
+          searchInputRef.current?.blur();
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeView, onGoLobby, onSearchChange, searchQuery]);
+
   return (
-    <header className="sticky top-0 z-40 border-b border-[var(--border-mist)] bg-[var(--bg-surface)]/95 backdrop-blur-md">
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-        {/* Left: Brand + Plain Text Nav Links */}
-        <div className="flex items-center gap-6">
+    <header className="sticky top-0 z-40 h-14 border-b border-[var(--border-hairline)] bg-[var(--bg-void)]/95 backdrop-blur-md">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-full flex items-center justify-between gap-4">
+        {/* Left: Emblem + Wordmark + Quiet Navigation */}
+        <div className="flex items-center gap-6 min-w-0">
           <button
             type="button"
             onClick={onGoLobby}
-            className="flex items-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lamb)] rounded-md"
+            className="flex items-center gap-2.5 shrink-0 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
           >
             <KindredEmblem className="w-6 h-6" />
-            <span className="font-brand text-sm text-[var(--ink-primary)] font-bold">
-              KINDRED
-            </span>
-            <span className="hidden sm:inline font-mono-num text-[11px] text-[var(--ink-muted)] border-l border-[var(--border-mist)] pl-2.5">
-              pm-AMM
+            <span className="text-base font-medium text-[var(--ink-primary)] leading-none">
+              Kindred
             </span>
           </button>
 
@@ -52,62 +86,85 @@ export function TopNav({
             <button
               type="button"
               onClick={onGoLobby}
-              className={`text-xs transition-colors duration-150 ${
-                activeView === "lobby"
-                  ? "font-semibold text-[var(--ink-primary)]"
-                  : "font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              className={`text-sm transition-colors duration-150 ${
+                activeView === "lobby" && activeNavSection === "markets"
+                  ? "font-medium text-[var(--ink-primary)]"
+                  : "font-normal text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
               }`}
             >
-              Live Markets
+              Markets
+            </button>
+            <button
+              type="button"
+              onClick={onGoLiquidity}
+              className={`text-sm transition-colors duration-150 ${
+                activeView === "lobby" && activeNavSection === "liquidity"
+                  ? "font-medium text-[var(--ink-primary)]"
+                  : "font-normal text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              }`}
+            >
+              Liquidity
             </button>
             <button
               type="button"
               onClick={onOpenCreate}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition-colors duration-150"
+              className="text-sm font-normal text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition-colors duration-150"
             >
-              <Plus className="w-3.5 h-3.5" />
-              New Arena
+              New market
             </button>
           </nav>
         </div>
 
-        {/* Right: Minimal Utility Rail */}
-        <div className="flex items-center gap-3.5">
-          <button
-            type="button"
-            onClick={onToggleLiveSim}
-            title="Toggle real-time live simulation"
-            className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-mono-num font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150"
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                liveSim
-                  ? "bg-[var(--wolf-bright)] animate-live-dot"
-                  : "bg-[var(--border-strong)]"
-              }`}
+        {/* Center / Right: Compact Search + Utility Controls + Single Primary Wallet CTA */}
+        <div className="flex items-center gap-3">
+          {/* Search Input with / Keycap */}
+          <div className="hidden sm:flex items-center h-8 w-52 lg:w-64 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus-within:border-[var(--border-strong)] px-2.5 gap-2 transition-colors duration-150">
+            <Search
+              className="w-4 h-4 text-[var(--ink-muted)] shrink-0"
+              strokeWidth={1.5}
+              aria-hidden="true"
             />
-            <span
-              className={
-                liveSim ? "text-[var(--ink-primary)]" : "text-[var(--ink-muted)]"
-              }
-            >
-              {liveSim ? "LIVE" : "PAUSED"}
-            </span>
-          </button>
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onChange={(e) => {
+                if (activeView === "arena") onGoLobby();
+                onSearchChange(e.target.value);
+              }}
+              placeholder="Search markets"
+              aria-label="Search markets"
+              className="w-full bg-transparent text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => onSearchChange("")}
+                aria-label="Clear search"
+                className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition-colors duration-150"
+              >
+                <X className="w-3.5 h-3.5" strokeWidth={1.5} />
+              </button>
+            ) : (
+              <kbd className="inline-flex items-center justify-center h-5 min-w-5 px-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-hairline)] font-mono-num text-xs text-[var(--ink-muted)] leading-none">
+                /
+              </kbd>
+            )}
+          </div>
 
-          {/* Subtle Segmented Network Toggle */}
+          {/* Quiet Devnet / Mainnet Toggle */}
           <div
             role="group"
             aria-label="Solana network"
-            className="flex items-center p-0.5 rounded-md bg-[var(--bg-elevated)]"
+            className="hidden md:flex items-center h-8 p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)]"
           >
             <button
               type="button"
               onClick={() => onToggleNetwork("devnet")}
-              className={`px-2.5 py-1 rounded-sm text-[11px] font-mono-num font-medium transition-colors duration-150 ${
+              className={`h-full px-2.5 rounded-md text-xs font-mono-num transition-colors duration-150 ${
                 network === "devnet"
-                  ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(20,18,43,0.06)]"
-                  : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-medium"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
               }`}
             >
               Devnet
@@ -115,32 +172,32 @@ export function TopNav({
             <button
               type="button"
               onClick={() => onToggleNetwork("mainnet")}
-              className={`px-2.5 py-1 rounded-sm text-[11px] font-mono-num font-medium transition-colors duration-150 ${
+              className={`h-full px-2.5 rounded-md text-xs font-mono-num transition-colors duration-150 ${
                 network === "mainnet"
-                  ? "bg-[var(--bg-surface)] text-[var(--lamb)] shadow-[0_1px_2px_rgba(20,18,43,0.06)]"
-                  : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-medium"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
               }`}
             >
               Mainnet
             </button>
           </div>
 
-          <span className="hidden xl:inline text-[11px] font-mono-num text-[var(--ink-muted)]">
+          <span className="hidden xl:inline text-xs text-[var(--ink-muted)] whitespace-nowrap">
             Data by CoinGecko API
           </span>
 
+          {/* Single Crisp Off-White Primary Wallet Button */}
           <button
             type="button"
             onClick={onToggleWallet}
-            className="btn-crisp inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--ink-primary)] hover:bg-[var(--ink-primary)]/90 text-white text-xs font-semibold"
+            className="btn-crisp h-8 px-3 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] text-xs font-medium whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
           >
-            <Wallet className="w-3.5 h-3.5 opacity-85" />
             {walletConnected ? (
               <span className="font-mono-num">
-                ${usdcBalance.toFixed(0)} · 7xKp..9m
+                ${usdcBalance.toLocaleString("en-US", { maximumFractionDigits: 0 })} · 7xKp..9m
               </span>
             ) : (
-              <span>Connect</span>
+              <span>Connect wallet</span>
             )}
           </button>
         </div>

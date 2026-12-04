@@ -1,12 +1,6 @@
 import type { Metadata } from "next";
-import { Space_Grotesk, Inter, JetBrains_Mono } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
-
-const spaceGrotesk = Space_Grotesk({
-  variable: "--font-display",
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
-});
 
 const inter = Inter({
   variable: "--font-sans",
@@ -21,18 +15,18 @@ const jetbrains = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "KINDRED — Live Binary pm-AMM Prediction Markets on Solana",
+  title: "Kindred — Live Binary pm-AMM Prediction Exchange",
   description:
-    "Watch live continuous-time arenas unfold and trade YES (Lamb) vs NO (Wolf) on Solana dynamic pm-AMM pools.",
+    "Continuous-time binary prediction markets on Solana powered by dynamic Gaussian pm-AMM liquidity pools.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${spaceGrotesk.variable} ${inter.variable} ${jetbrains.variable} h-full antialiased`}
+      className={`${inter.variable} ${jetbrains.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[var(--bg-void)] text-[var(--ink-primary)] selection:bg-[var(--lamb)]/15 selection:text-[var(--lamb)]">
+      <body className="min-h-full flex flex-col bg-[var(--bg-void)] text-[var(--ink-primary)] selection:bg-[var(--yes-muted)] selection:text-[var(--yes-text)]">
         {children}
       </body>
     </html>
