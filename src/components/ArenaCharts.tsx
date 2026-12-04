@@ -96,11 +96,11 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
   const activeProb = activePoint?.yesProb ?? market.yesProb;
   const deltaCents = (activeProb - openProb) * 100;
 
-  // Main 300px chart geometry (0..1000 x 0..300 plot coordinates; labels sit outside in crisp HTML)
+  // Main 224px chart geometry (0..1000 x 0..192 plot coordinates; labels sit outside in crisp HTML)
   const chartW = 1000;
-  const chartH = 264;
-  const padTop = 14;
-  const padBottom = 14;
+  const chartH = 192;
+  const padTop = 12;
+  const padBottom = 12;
   const plotH = chartH - padTop - padBottom;
 
   const coords = useMemo(
@@ -293,12 +293,12 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
           </div>
         </div>
 
-        {/* 300px Tall Interactive SVG Probability Chart */}
+        {/* 224px Tall Interactive SVG Probability Chart */}
         <div
-          className="px-5 pt-4 pb-4 select-none"
+          className="px-5 pt-3 pb-4 select-none"
           onMouseLeave={() => setHoverIdx(null)}
         >
-          <div className="h-[300px] flex flex-col">
+          <div className="h-56 flex flex-col">
             <div className="flex-1 flex items-stretch gap-3 min-h-0">
               {/* Interactive Plot Surface */}
               <div
