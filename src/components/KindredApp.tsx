@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Search } from "lucide-react";
 import {
   INITIAL_MARKETS,
   KindredMarket,
-  MarketCategory,
 } from "@/data/markets";
 import { dynamicLiquidity } from "@/lib/pm-amm";
 import { TopNav } from "./TopNav";
@@ -15,8 +14,103 @@ import { ArenaCharts } from "./ArenaCharts";
 import { TradeTicket, UserPosition } from "./TradeTicket";
 import { CreateMarketModal } from "./CreateMarketModal";
 import { formatCompactUsd, formatCountdown } from "./KindredEmblem";
+import { MarketSourcesMeta, TodaySlate } from "./TodaySlate";
 
-type FilterKey = "all" | MarketCategory | "vault";
+type FilterKey =
+  | "all"
+  | "NBA"
+  | "NHL"
+  | "NFL"
+  | "tokens"
+  | "poker"
+  | "esports"
+  | "vault";
+
+interface MarketsApiResponse {
+  markets: KindredMarket[];
+  sources: MarketSourcesMeta;
+  updatedAt: string;
+}
+
+interface SportsSummaryResponse {
+  plays: { clock: string; text: string; deltaSide: "YES" | "NO" | "NEUTRAL" }[];
+  winProbHistory?: { t: string; yesProb: number }[];
+  updatedAt: string;
+}
+
+function matchesLeagueFilter(
+  market: KindredMarket,
+  league: "NBA" | "NHL" | "NFL"
+): boolean {
+  if (market.league === league) return true;
+  if (market.categoryLabel.toUpperCase().includes(league)) return true;
+  if (
+    market.liveFeed.kind === "sports" &&
+    market.liveFeed.league.toUpperCase().includes(league)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function mergeIncomingMarkets(
+  prev: KindredMarket[],
+  incoming: KindredMarket[],
+  customIds: Set<string>,
+  tradedIds: Set<string>,
+  activeMarketId: string | null
+): KindredMarket[] {
+  const prevById = new Map(prev.map((m) => [m.id, m]));
+  const incomingIds = new Set(incoming.map((m) => m.id));
+
+  // Always preserve custom user-created markets at the front
+  const customMarkets = prev.filter((m) => customIds.has(m.id));
+
+  const mergedIncoming = incoming.map((inc) => {
+    const existing = prevById.get(inc.id);
+    if (!existing) return inc;
+
+    let mergedFeed = inc.liveFeed;
+    if (
+      existing.liveFeed.kind === "sports" &&
+      inc.liveFeed.kind === "sports" &&
+      existing.liveFeed.playByPlay.length > inc.liveFeed.playByPlay.length
+    ) {
+      mergedFeed = {
+        ...inc.liveFeed,
+        playByPlay: existing.liveFeed.playByPlay,
+      };
+    }
+
+    const hasUserTrade = tradedIds.has(inc.id);
+    const mergedHistory =
+      existing.history.length > inc.history.length
+        ? existing.history
+        : inc.history;
+
+    return {
+      ...existing,
+      ...inc,
+      liveFeed: mergedFeed,
+      history: mergedHistory,
+      yesProb: hasUserTrade ? existing.yesProb : inc.yesProb,
+      recentFills: hasUserTrade ? existing.recentFills : inc.recentFills,
+      volumeUsdc: Math.max(existing.volumeUsdc, inc.volumeUsdc),
+    };
+  });
+
+  // Never evict an open active market if it rotated off the scoreboard
+  const preservedActive =
+    activeMarketId &&
+    !customIds.has(activeMarketId) &&
+    !incomingIds.has(activeMarketId)
+      ? prevById.get(activeMarketId)
+      : undefined;
+
+  return preservedActive
+    ? [...customMarkets, preservedActive, ...mergedIncoming]
+    : [...customMarkets, ...mergedIncoming];
+}
 
 const SETTLED_24H_OFFSET_USDC = 1_300_000;
 const BASE_OPEN_INTEREST_USDC = 4_200_000;
@@ -92,6 +186,70 @@ export function KindredApp() {
   const [usdcBalance, setUsdcBalance] = useState<number>(12500);
   const [positions, setPositions] = useState<UserPosition[]>([]);
   const [createOpen, setCreateOpen] = useState<boolean>(false);
+  const [sources, setSources] = useState<MarketSourcesMeta | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+
+  const customMarketIdsRef = useRef<Set<string>>(new Set());
+  const tradedMarketIdsRef = useRef<Set<string>>(new Set());
+  const activeMarketIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    activeMarketIdRef.current = activeMarketId;
+  }, [activeMarketId]);
+
+  const fetchLiveMarkets = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const res = await fetch("/api/markets", {
+        cache: "no-store",
+        signal,
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as Partial<MarketsApiResponse>;
+      if (Array.isArray(data.markets) && data.markets.length > 0) {
+        const incomingMarkets = data.markets;
+        setMarkets((prev) =>
+          mergeIncomingMarkets(
+            prev,
+            incomingMarkets,
+            customMarketIdsRef.current,
+            tradedMarketIdsRef.current,
+            activeMarketIdRef.current
+          )
+        );
+      }
+      if (data.sources) {
+        setSources(data.sources);
+      }
+      if (typeof data.updatedAt === "string") {
+        setUpdatedAt(data.updatedAt);
+      }
+    } catch {
+      // Keep current markets gracefully if aborted or offline
+    }
+  }, []);
+
+  const handleManualRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      await fetchLiveMarkets();
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [fetchLiveMarkets]);
+
+  // Fetch live /api/markets on mount and auto-refresh every 30 seconds
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchLiveMarkets(controller.signal);
+    const interval = setInterval(() => {
+      void fetchLiveMarkets();
+    }, 30_000);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+    };
+  }, [fetchLiveMarkets]);
 
   // 1-second live countdown tick
   useEffect(() => {
@@ -118,7 +276,7 @@ export function KindredApp() {
           const jitter = (Math.random() - 0.5) * 0.008;
           const nextProb = Math.min(0.94, Math.max(0.06, m.yesProb + jitter));
           let nextFeed = m.liveFeed;
-          if (m.liveFeed.kind === "tokens") {
+          if (m.liveFeed.kind === "tokens" && m.dataSource !== "coingecko") {
             const dA = (Math.random() - 0.48) * 0.12;
             const dB = (Math.random() - 0.48) * 0.12;
             const nextA = Number((m.liveFeed.assetA.changePct + dA).toFixed(2));
@@ -152,7 +310,95 @@ export function KindredApp() {
     ? markets.find((m) => m.id === activeMarketId) ?? null
     : null;
 
-  const featuredMarket = markets.find((m) => m.featured) ?? markets[0];
+  // Fetch live ESPN play-by-play and win-probability history while viewing an ESPN arena
+  const activeEspnId = activeMarket?.id ?? null;
+  const activeEspnSport = activeMarket?.espnSport ?? null;
+  const activeEspnLeague = activeMarket?.espnLeague ?? null;
+  const activeEspnEventId = activeMarket?.espnEventId ?? null;
+
+  useEffect(() => {
+    if (
+      !activeEspnId ||
+      !activeEspnSport ||
+      !activeEspnLeague ||
+      !activeEspnEventId
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+
+    const loadSportsSummary = async () => {
+      try {
+        const params = new URLSearchParams({
+          sport: activeEspnSport,
+          league: activeEspnLeague,
+          event: activeEspnEventId,
+        });
+        const res = await fetch(`/api/sports/summary?${params.toString()}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as Partial<SportsSummaryResponse>;
+        if (cancelled) return;
+
+        const plays = Array.isArray(data.plays) ? data.plays : [];
+        const winProbHistory = Array.isArray(data.winProbHistory)
+          ? data.winProbHistory
+          : [];
+
+        if (plays.length === 0 && winProbHistory.length < 2) return;
+
+        setMarkets((prev) =>
+          prev.map((m) => {
+            if (m.id !== activeEspnId) return m;
+            const nextFeed =
+              m.liveFeed.kind === "sports" && plays.length > 0
+                ? { ...m.liveFeed, playByPlay: plays }
+                : m.liveFeed;
+            const nextHistory =
+              winProbHistory.length >= 2 ? winProbHistory : m.history;
+            const latestProb =
+              winProbHistory.length >= 2 &&
+              !tradedMarketIdsRef.current.has(m.id)
+                ? Math.min(
+                    0.95,
+                    Math.max(
+                      0.05,
+                      winProbHistory[winProbHistory.length - 1].yesProb
+                    )
+                  )
+                : m.yesProb;
+
+            return {
+              ...m,
+              liveFeed: nextFeed,
+              history: nextHistory,
+              yesProb: latestProb,
+            };
+          })
+        );
+      } catch {
+        // Keep existing play-by-play gracefully
+      }
+    };
+
+    loadSportsSummary();
+    const interval = setInterval(loadSportsSummary, 25_000);
+    return () => {
+      cancelled = true;
+      controller.abort();
+      clearInterval(interval);
+    };
+  }, [activeEspnId, activeEspnSport, activeEspnLeague, activeEspnEventId]);
+
+  const featuredMarket =
+    markets.find((m) => m.featured && m.status === "live") ??
+    markets.find((m) => m.featured) ??
+    markets.find((m) => m.status === "live") ??
+    markets[0];
 
   const venueStats = useMemo(() => {
     const activeVolume = markets.reduce((sum, m) => sum + m.volumeUsdc, 0);
@@ -193,13 +439,20 @@ export function KindredApp() {
     const q = searchQuery.trim().toLowerCase();
     return markets.filter((m) => {
       if (filter === "vault" && m.status !== "vault") return false;
-      if (filter !== "all" && filter !== "vault" && m.category !== filter) {
+      if (filter === "NBA" && !matchesLeagueFilter(m, "NBA")) return false;
+      if (filter === "NHL" && !matchesLeagueFilter(m, "NHL")) return false;
+      if (filter === "NFL" && !matchesLeagueFilter(m, "NFL")) return false;
+      if (
+        (filter === "tokens" || filter === "poker" || filter === "esports") &&
+        m.category !== filter
+      ) {
         return false;
       }
       if (!q) return true;
       const hay = [
         m.question,
         m.categoryLabel,
+        m.league ?? "",
         m.lambLabel,
         m.wolfLabel,
         getShortMarketTitle(m),
@@ -210,6 +463,14 @@ export function KindredApp() {
       return hay.includes(q);
     });
   }, [markets, filter, searchQuery]);
+
+  const switcherMarkets = useMemo(() => {
+    const base = markets.slice(0, 7);
+    if (activeMarket && !base.some((m) => m.id === activeMarket.id)) {
+      return [activeMarket, ...base.slice(0, 6)];
+    }
+    return base;
+  }, [markets, activeMarket]);
 
   const handleOpenArena = (marketId: string, side?: "YES" | "NO") => {
     setActiveMarketId(marketId);
@@ -235,6 +496,7 @@ export function KindredApp() {
     avgPrice: number;
   }) => {
     if (!activeMarket) return;
+    tradedMarketIdsRef.current.add(activeMarket.id);
     setUsdcBalance((b) => Math.max(0, b - params.usdcIn));
 
     setMarkets((prev) =>
@@ -280,6 +542,7 @@ export function KindredApp() {
   };
 
   const handleCreateMarket = (newMarket: KindredMarket) => {
+    customMarketIdsRef.current.add(newMarket.id);
     setMarkets((prev) => [newMarket, ...prev]);
     setActiveMarketId(newMarket.id);
     setSelectedSide("YES");
@@ -358,6 +621,16 @@ export function KindredApp() {
               </div>
             </section>
 
+            {/* Horizontal Trending & Today's Slate Strip */}
+            <TodaySlate
+              markets={markets}
+              sources={sources}
+              updatedAt={updatedAt}
+              isRefreshing={isRefreshing}
+              onRefresh={handleManualRefresh}
+              onSelectMarket={(marketId) => handleOpenArena(marketId)}
+            />
+
             {/* Asymmetric 2-Column Showcase: 65% Featured Live Market / 35% Live Flow */}
             <section className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] gap-4 items-stretch">
               <FeaturedLiveMarket
@@ -383,7 +656,9 @@ export function KindredApp() {
                 >
                   {[
                     { id: "all", label: "All" },
-                    { id: "sports", label: "Sports" },
+                    { id: "NBA", label: "NBA" },
+                    { id: "NHL", label: "NHL" },
+                    { id: "NFL", label: "NFL" },
                     { id: "tokens", label: "Token sprints" },
                     { id: "poker", label: "Poker" },
                     { id: "esports", label: "Esports" },
@@ -421,6 +696,15 @@ export function KindredApp() {
                       className="w-full bg-transparent text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
                     />
                   </div>
+                  <span className="hidden md:inline text-xs text-[var(--ink-muted)]">
+                    Live feeds: ESPN · CoinGecko API
+                  </span>
+                  <span
+                    className="hidden md:inline text-[var(--border-strong)]"
+                    aria-hidden="true"
+                  >
+                    ·
+                  </span>
                   <span className="font-mono-num text-xs text-[var(--ink-muted)]">
                     {filteredMarkets.length}{" "}
                     {filteredMarkets.length === 1 ? "market" : "markets"}
@@ -593,7 +877,7 @@ export function KindredApp() {
               </button>
 
               <div className="flex items-center gap-1 overflow-x-auto max-w-full">
-                {markets.slice(0, 6).map((m) => {
+                {switcherMarkets.map((m) => {
                   const isCurrent = m.id === activeMarket.id;
                   return (
                     <button
@@ -707,7 +991,7 @@ export function KindredApp() {
             <span>PREDICT pm-AMM</span>
             <span aria-hidden="true">·</span>
             <span className="font-sans text-[var(--ink-secondary)]">
-              Data by CoinGecko API
+              Live feeds: ESPN · CoinGecko API
             </span>
           </div>
         </div>

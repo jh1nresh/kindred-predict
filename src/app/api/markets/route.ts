@@ -1,0 +1,34 @@
+import { NextResponse, connection } from "next/server";
+import { INITIAL_MARKETS } from "@/data/markets";
+import { getLiveMarketsPayload } from "@/lib/live-feeds";
+
+export async function GET() {
+  await connection();
+  try {
+    const payload = await getLiveMarketsPayload();
+    return NextResponse.json(payload, {
+      status: 200,
+      headers: {
+        "Cache-Control": "s-maxage=20, stale-while-revalidate=40",
+      },
+    });
+  } catch {
+    return NextResponse.json(
+      {
+        markets: INITIAL_MARKETS,
+        sources: {
+          espn: { ok: false, count: 0 },
+          coingecko: { ok: false, count: 0, mode: "fallback" as const },
+          esports: { ok: false, count: 0 },
+        },
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        status: 200,
+        headers: {
+          "Cache-Control": "s-maxage=20, stale-while-revalidate=40",
+        },
+      }
+    );
+  }
+}

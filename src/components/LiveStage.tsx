@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useSyncExternalStore } from "react";
 import {
   Tv,
   Link2,
@@ -16,25 +16,89 @@ interface LiveStageProps {
   liveSim: boolean;
 }
 
-function parseStreamEmbedUrl(rawInput: string): string | null {
+interface StreamPreset {
+  label: string;
+  url: string;
+}
+
+const DEFAULT_STREAM_URL = "https://www.youtube.com/watch?v=4xDzrJKXOOY";
+const WSOP_YT_URL = "https://www.youtube.com/channel/UCJPnb9ricOOYLFSlotSfOng";
+const TWITCH_LCK_URL = "https://www.twitch.tv/lck";
+const KICK_WSOP_URL = "https://kick.com/wsop";
+
+function parseStreamEmbedUrl(
+  rawInput: string,
+  parentHost = "localhost"
+): string | null {
   const input = rawInput.trim();
   if (!input) return null;
 
-  const ytMatch = input.match(
-    /(?:youtube\.com\/(?:watch\?v=|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/
+  // 1. YouTube Channel Live auto-embed (youtube.com/channel/UC... or embed/live_stream?channel=UC...)
+  const ytChannelMatch = input.match(
+    /(?:youtube\.com\/channel\/|youtube\.com\/embed\/live_stream\?[^#]*channel=)(UC[A-Za-z0-9_-]+)/i
   );
-  if (ytMatch) {
-    return `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&mute=1&rel=0`;
+  if (ytChannelMatch) {
+    return `https://www.youtube.com/embed/live_stream?channel=${ytChannelMatch[1]}&autoplay=1&mute=1`;
   }
 
-  const twitchMatch = input.match(/twitch\.tv\/([A-Za-z0-9_]+)/i);
-  if (twitchMatch) {
-    const parent =
-      typeof window !== "undefined" ? window.location.hostname : "localhost";
-    return `https://player.twitch.tv/?channel=${twitchMatch[1]}&parent=${parent}&muted=true`;
+  // 2. YouTube Watch / Live / Embed / Short URLs
+  const ytVideoMatch = input.match(
+    /(?:youtube\.com\/watch\?(?:[^#]*&)?v=|youtube\.com\/(?:live|embed)\/|youtu\.be\/)([A-Za-z0-9_-]{11})/
+  );
+  if (ytVideoMatch) {
+    return `https://www.youtube.com/embed/${ytVideoMatch[1]}?autoplay=1&mute=1&rel=0`;
+  }
+
+  // 3. Twitch channels (player.twitch.tv/?channel=... or twitch.tv/{channel})
+  const twitchPlayerMatch = input.match(
+    /player\.twitch\.tv\/\?[^#]*channel=([A-Za-z0-9_]+)/i
+  );
+  if (twitchPlayerMatch) {
+    return `https://player.twitch.tv/?channel=${twitchPlayerMatch[1]}&parent=${parentHost}&muted=true`;
+  }
+  const twitchChannelMatch = input.match(
+    /(?:^|\/\/)(?:www\.)?twitch\.tv\/([A-Za-z0-9_]+)/i
+  );
+  if (
+    twitchChannelMatch &&
+    !["directory", "videos", "downloads", "settings"].includes(
+      twitchChannelMatch[1].toLowerCase()
+    )
+  ) {
+    return `https://player.twitch.tv/?channel=${twitchChannelMatch[1]}&parent=${parentHost}&muted=true`;
+  }
+
+  // 4. Kick channels (kick.com/{channel} or player.kick.com/{channel})
+  const kickMatch = input.match(
+    /(?:^|\/\/)(?:www\.|player\.)?kick\.com\/([A-Za-z0-9_-]+)/i
+  );
+  if (kickMatch) {
+    return `https://player.kick.com/${kickMatch[1]}`;
   }
 
   return null;
+}
+
+function getStreamPresets(kind: KindredMarket["liveFeed"]["kind"]): StreamPreset[] {
+  if (kind === "poker") {
+    return [
+      { label: "WSOP YT", url: WSOP_YT_URL },
+      { label: "Kick WSOP", url: KICK_WSOP_URL },
+      { label: "Watchalong", url: DEFAULT_STREAM_URL },
+    ];
+  }
+  if (kind === "esports") {
+    return [
+      { label: "Twitch LCK", url: TWITCH_LCK_URL },
+      { label: "Kick WSOP", url: KICK_WSOP_URL },
+      { label: "Watchalong", url: DEFAULT_STREAM_URL },
+    ];
+  }
+  return [
+    { label: "Watchalong", url: DEFAULT_STREAM_URL },
+    { label: "WSOP YT", url: WSOP_YT_URL },
+    { label: "Twitch LCK", url: TWITCH_LCK_URL },
+  ];
 }
 
 function formatCountdown(seconds: number): string {
@@ -59,17 +123,68 @@ function formatTokenPrice(price: number): string {
   return `$${price.toFixed(2)}`;
 }
 
-const DEFAULT_STREAM_URL = "https://www.youtube.com/watch?v=4xDzrJKXOOY";
+const subscribeNoop = () => () => {};
+const getClientHostname = () =>
+  typeof window !== "undefined" && window.location.hostname
+    ? window.location.hostname
+    : "localhost";
+const getServerHostname = () => "localhost";
 
 export function LiveStage({ market, liveSim }: LiveStageProps) {
   const { liveFeed } = market;
+  const hostname = useSyncExternalStore(
+    subscribeNoop,
+    getClientHostname,
+    getServerHostname
+  );
   const [showStream, setShowStream] = useState<boolean>(true);
-  const [showRaceChart, setShowRaceChart] = useState<boolean>(true);
-  const [tokenStreamOpen, setTokenStreamOpen] = useState<boolean>(false);
   const [theaterMode, setTheaterMode] = useState<boolean>(false);
-  const [streamInput, setStreamInput] = useState<string>(DEFAULT_STREAM_URL);
-  const [activeEmbed, setActiveEmbed] = useState<string | null>(
-    parseStreamEmbedUrl(DEFAULT_STREAM_URL)
+  const [tokenPanel, setTokenPanel] = useState<{
+    marketId: string;
+    streamOpen: boolean;
+    raceOpen: boolean;
+  } | null>(null);
+  const [draftInput, setDraftInput] = useState<{
+    marketId: string;
+    value: string;
+  } | null>(null);
+  const [appliedStream, setAppliedStream] = useState<{
+    marketId: string;
+    rawUrl: string;
+  } | null>(null);
+
+  const defaultMarketStream =
+    market.streamUrl && parseStreamEmbedUrl(market.streamUrl, hostname)
+      ? market.streamUrl
+      : DEFAULT_STREAM_URL;
+
+  const streamInput =
+    draftInput && draftInput.marketId === market.id
+      ? draftInput.value
+      : defaultMarketStream;
+
+  const activeRawUrl =
+    appliedStream && appliedStream.marketId === market.id
+      ? appliedStream.rawUrl
+      : defaultMarketStream;
+
+  const activeEmbed = useMemo(
+    () => parseStreamEmbedUrl(activeRawUrl, hostname),
+    [activeRawUrl, hostname]
+  );
+
+  const tokenStreamOpen =
+    tokenPanel && tokenPanel.marketId === market.id
+      ? tokenPanel.streamOpen
+      : false;
+  const showRaceChart =
+    tokenPanel && tokenPanel.marketId === market.id
+      ? tokenPanel.raceOpen
+      : true;
+
+  const presets = useMemo(
+    () => getStreamPresets(liveFeed.kind),
+    [liveFeed.kind]
   );
 
   const isLive = market.status === "live" && liveSim;
@@ -81,24 +196,39 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
 
   const handleApplyStream = (e: React.FormEvent) => {
     e.preventDefault();
-    setActiveEmbed(parseStreamEmbedUrl(streamInput));
+    setAppliedStream({ marketId: market.id, rawUrl: streamInput });
+  };
+
+  const handleSelectPreset = (url: string) => {
+    setDraftInput({ marketId: market.id, value: url });
+    setAppliedStream({ marketId: market.id, rawUrl: url });
   };
 
   const handleToggleTokenStream = () => {
     if (tokenStreamOpen) {
-      setTokenStreamOpen(false);
-      setShowRaceChart(true);
+      setTokenPanel({ marketId: market.id, streamOpen: false, raceOpen: true });
     } else {
-      setTokenStreamOpen(true);
+      setTokenPanel({
+        marketId: market.id,
+        streamOpen: true,
+        raceOpen: showRaceChart,
+      });
     }
   };
 
   const handleToggleTokenCollapse = () => {
     if (tokenStreamOpen) {
-      setTokenStreamOpen(false);
-      setShowRaceChart(false);
+      setTokenPanel({
+        marketId: market.id,
+        streamOpen: false,
+        raceOpen: false,
+      });
     } else {
-      setShowRaceChart((prev) => !prev);
+      setTokenPanel({
+        marketId: market.id,
+        streamOpen: false,
+        raceOpen: !showRaceChart,
+      });
     }
   };
 
@@ -293,7 +423,7 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
               />
             ) : (
               <div className="w-full h-full flex items-center justify-center px-6 text-center text-xs text-[var(--ink-muted)]">
-                Paste a YouTube Live or twitch.tv/channel URL below to load the broadcast
+                Paste a YouTube, Twitch, or Kick stream URL below to load the broadcast
               </div>
             )}
 
@@ -319,23 +449,48 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
 
           <form
             onSubmit={handleApplyStream}
-            className="px-4 py-2 border-t border-[var(--border-hairline)] bg-[var(--bg-void)] flex items-center gap-3"
+            className="px-4 py-2 border-t border-[var(--border-hairline)] bg-[var(--bg-void)] flex flex-wrap items-center gap-2.5"
           >
-            <Link2 className="w-4 h-4 text-[var(--ink-muted)] shrink-0" strokeWidth={1.5} />
-            <input
-              type="text"
-              value={streamInput}
-              onChange={(e) => setStreamInput(e.target.value)}
-              placeholder="Paste YouTube Live or twitch.tv/channel URL"
-              aria-label="Broadcast stream URL"
-              className="flex-1 min-w-0 bg-transparent text-xs font-mono text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="h-7 px-3 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--ink-primary)] transition-colors duration-150 shrink-0"
-            >
-              Load
-            </button>
+            <div className="flex items-center gap-2 flex-1 min-w-52">
+              <Link2 className="w-4 h-4 text-[var(--ink-muted)] shrink-0" strokeWidth={1.5} />
+              <input
+                type="text"
+                value={streamInput}
+                onChange={(e) =>
+                  setDraftInput({ marketId: market.id, value: e.target.value })
+                }
+                placeholder="Paste YouTube, Twitch, or Kick stream URL"
+                aria-label="Broadcast stream URL"
+                className="flex-1 min-w-0 bg-transparent text-xs font-mono text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {presets.map((preset) => {
+                const isSelected = streamInput.trim() === preset.url;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => handleSelectPreset(preset.url)}
+                    className={`btn-crisp h-7 px-2.5 rounded-md border text-xs font-medium shrink-0 ${
+                      isSelected
+                        ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
+                        : "bg-transparent border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+
+              <button
+                type="submit"
+                className="btn-crisp h-7 px-3 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--ink-primary)] shrink-0"
+              >
+                Load
+              </button>
+            </div>
           </form>
         </div>
       )}
