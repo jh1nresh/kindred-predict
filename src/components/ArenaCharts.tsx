@@ -4,6 +4,13 @@ import React, { useMemo, useState } from "react";
 import { Copy, Check } from "lucide-react";
 import { KindredMarket, OddsPoint, PREDICT_PROGRAM_ID } from "@/data/markets";
 import {
+  formatCompactUsd,
+  formatSignedPct,
+  formatWholeUsd,
+  safeNumber,
+  safeProb,
+} from "@/lib/format";
+import {
   dynamicLiquidity,
   normalInvCdf,
   normalPdf,
@@ -18,16 +25,6 @@ type TimeframeKey = "15m" | "1h" | "live" | "all";
 type AnalyticsTabKey = "depth" | "trades" | "feed" | "rules";
 
 const LADDER_ORDER_SIZES = [100, 500, 2500, 10000, 25000] as const;
-
-function formatCompactUsd(amount: number): string {
-  if (amount >= 1_000_000) return `$${(amount / 1_000_000).toFixed(2)}M`;
-  if (amount >= 1_000) return `$${(amount / 1_000).toFixed(1)}K`;
-  return `$${amount.toFixed(0)}`;
-}
-
-function formatWholeUsd(amount: number): string {
-  return `$${Math.round(amount).toLocaleString("en-US")}`;
-}
 
 function buildSmoothSvgPath(
   pts: { x: number; y: number }[],
@@ -64,36 +61,50 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [copiedProgram, setCopiedProgram] = useState<boolean>(false);
 
+  const safeYes = safeProb(market.yesProb, 0.5);
+  const safeInitialL = Math.max(0, safeNumber(market.initialL, 0));
+  const safeFeeBps = safeNumber(market.feeBps, 35);
+
   const activeL = dynamicLiquidity(
-    market.initialL,
+    safeInitialL,
     market.remainingSec,
     market.totalDurationSec
   );
 
   const progressRatio = Math.min(
     0.98,
-    Math.max(0.02, 1 - market.remainingSec / Math.max(1, market.totalDurationSec))
+    Math.max(
+      0.02,
+      1 -
+        safeNumber(market.remainingSec, 0) /
+          Math.max(1, safeNumber(market.totalDurationSec, 1))
+    )
   );
 
   // Sync final chart point with live yesProb and slice by timeframe
   const displayedPoints = useMemo<OddsPoint[]>(() => {
-    const base = market.history.map((pt, idx) =>
-      idx === market.history.length - 1 ? { ...pt, yesProb: market.yesProb } : pt
-    );
-    if (base.length <= 2) return base;
-    if (timeframe === "15m") return base.slice(-Math.min(4, base.length));
-    if (timeframe === "1h") return base.slice(-Math.min(6, base.length));
-    if (timeframe === "live") return base.slice(-Math.min(7, base.length));
-    return base;
-  }, [market.history, market.yesProb, timeframe]);
+    const clean = market.history
+      .filter((pt) => Number.isFinite(pt.yesProb))
+      .map((pt, idx, arr) =>
+        idx === arr.length - 1
+          ? { ...pt, yesProb: safeYes }
+          : { ...pt, yesProb: safeProb(pt.yesProb, safeYes) }
+      );
+    if (clean.length === 0) return [];
+    if (clean.length <= 2) return clean;
+    if (timeframe === "15m") return clean.slice(-Math.min(4, clean.length));
+    if (timeframe === "1h") return clean.slice(-Math.min(6, clean.length));
+    if (timeframe === "live") return clean.slice(-Math.min(7, clean.length));
+    return clean;
+  }, [market.history, safeYes, timeframe]);
 
   const activePoint =
     hoverIdx !== null && displayedPoints[hoverIdx]
       ? displayedPoints[hoverIdx]
       : displayedPoints[displayedPoints.length - 1];
 
-  const openProb = displayedPoints[0]?.yesProb ?? market.yesProb;
-  const activeProb = activePoint?.yesProb ?? market.yesProb;
+  const openProb = displayedPoints[0]?.yesProb ?? safeYes;
+  const activeProb = activePoint?.yesProb ?? safeYes;
   const deltaCents = (activeProb - openProb) * 100;
 
   // Main 224px chart geometry (0..1000 x 0..192 plot coordinates; labels sit outside in crisp HTML)
@@ -132,7 +143,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
       ? coords[hoverIdx]
       : coords[coords.length - 1];
 
-  const handleChartMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleChartPointer = (e: React.PointerEvent<HTMLDivElement>) => {
     if (coords.length <= 1) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
@@ -146,20 +157,35 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
       const yesQuote = quoteBuyOutcome({
         side: "YES",
         usdcIn: size,
-        currentYesProb: market.yesProb,
+        currentYesProb: safeYes,
         activeL,
-        feeBps: market.feeBps,
+        feeBps: safeFeeBps,
       });
       const noQuote = quoteBuyOutcome({
         side: "NO",
         usdcIn: size,
-        currentYesProb: market.yesProb,
+        currentYesProb: safeYes,
         activeL,
-        feeBps: market.feeBps,
+        feeBps: safeFeeBps,
       });
       return { size, yesQuote, noQuote };
     });
-  }, [market.yesProb, activeL, market.feeBps]);
+  }, [safeYes, activeL, safeFeeBps]);
+
+  const xAxisLabels = useMemo(() => {
+    if (coords.length <= 6) {
+      return coords.map((c, idx) => ({ idx, label: c.point.t }));
+    }
+    const maxLabels = 6;
+    const picked: { idx: number; label: string }[] = [];
+    for (let i = 0; i < maxLabels; i++) {
+      const idx = Math.round((i / (maxLabels - 1)) * (coords.length - 1));
+      if (!picked.some((p) => p.idx === idx)) {
+        picked.push({ idx, label: coords[idx].point.t });
+      }
+    }
+    return picked;
+  }, [coords]);
 
   // Dynamic L(t) decay curve + Gaussian depth profile
   const decayVisual = useMemo(() => {
@@ -194,7 +220,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
     const elapsedPath = toLine([...elapsedPts, { x: curX, y: curY }]);
     const remainingPath = toLine([{ x: curX, y: curY }, ...remainingPts]);
 
-    const currentZ = normalInvCdf(market.yesProb);
+    const currentZ = normalInvCdf(safeYes);
     const gaussianBars = Array.from({ length: 21 }, (_, i) => {
       const z = -2.5 + i * 0.25;
       const density = normalPdf(z) / normalPdf(0);
@@ -215,7 +241,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
       remainingPath,
       gaussianBars,
     };
-  }, [progressRatio, market.yesProb]);
+  }, [progressRatio, safeYes]);
 
   const handleCopyProgram = () => {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
@@ -236,15 +262,15 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
       >
         <div className="px-5 pt-4 pb-3 border-b border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-            <div className="flex items-baseline gap-2">
-              <span className="font-mono tabular-nums text-[28px] leading-none font-medium text-[var(--yes-text)]">
+            <div className="flex items-baseline gap-2 min-w-28">
+              <span className="font-mono-num text-[28px] leading-none font-medium text-[var(--yes-text)]">
                 {(activeProb * 100).toFixed(1)}¢
               </span>
               <span className="text-xs text-[var(--ink-muted)]">Yes</span>
             </div>
 
             <span
-              className={`font-mono tabular-nums text-xs font-medium ${
+              className={`font-mono-num text-xs font-medium min-w-32 ${
                 deltaCents >= 0
                   ? "text-[var(--yes-text)]"
                   : "text-[var(--no-text)]"
@@ -254,7 +280,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
               {deltaCents.toFixed(1)}¢ since open
             </span>
 
-            <span className="font-mono tabular-nums text-xs text-[var(--ink-secondary)]">
+            <span className="font-mono-num text-xs text-[var(--ink-secondary)] min-w-16">
               No {((1 - activeProb) * 100).toFixed(1)}¢
             </span>
           </div>
@@ -281,9 +307,9 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                   setTimeframe(tf.id);
                   setHoverIdx(null);
                 }}
-                className={`px-2.5 py-1 rounded-md text-xs font-mono transition-colors duration-150 ${
+                className={`h-9 sm:h-7 px-2.5 rounded-md text-xs font-mono-num font-medium transition-colors duration-150 ${
                   timeframe === tf.id
-                    ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-medium"
+                    ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
                     : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
                 }`}
               >
@@ -296,21 +322,33 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
         {/* 224px Tall Interactive SVG Probability Chart */}
         <div
           className="px-5 pt-3 pb-4 select-none"
-          onMouseLeave={() => setHoverIdx(null)}
+          onPointerLeave={() => setHoverIdx(null)}
         >
           <div className="h-56 flex flex-col">
+            {coords.length === 0 ? (
+              <div className="flex-1 flex flex-col items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-void)]/50 text-center px-4">
+                <div className="text-sm font-medium text-[var(--ink-primary)]">
+                  Price history unavailable
+                </div>
+                <div className="text-xs text-[var(--ink-muted)] mt-1">
+                  Live spot odds are active at {(safeYes * 100).toFixed(1)}¢ Yes while historical ticks sync.
+                </div>
+              </div>
+            ) : (
+            <>
             <div className="flex-1 flex items-stretch gap-3 min-h-0">
               {/* Interactive Plot Surface */}
               <div
-                className="relative flex-1 min-w-0 cursor-crosshair"
-                onMouseMove={handleChartMouseMove}
+                className="relative flex-1 min-w-0 cursor-crosshair touch-pan-y"
+                onPointerDown={handleChartPointer}
+                onPointerMove={handleChartPointer}
               >
                 <svg
                   viewBox={`0 0 ${chartW} ${chartH}`}
                   preserveAspectRatio="none"
                   className="w-full h-full overflow-visible"
                   role="img"
-                  aria-label={`Live Yes probability chart currently at ${(market.yesProb * 100).toFixed(1)} cents`}
+                  aria-label={`Live Yes probability chart currently at ${(safeYes * 100).toFixed(1)} cents`}
                 >
                   <defs>
                     <linearGradient id="kindredProbArea" x1="0" y1="0" x2="0" y2="1">
@@ -408,7 +446,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                 {/* Floating Hover Tooltip */}
                 {hoverIdx !== null && activeCoord && (
                   <div
-                    className="pointer-events-none absolute top-2 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-strong)] px-3 py-2 text-xs space-y-1 transition-opacity duration-150 z-10"
+                    className="pointer-events-none absolute top-2 max-w-56 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-strong)] shadow-lg shadow-[#0b0d13]/60 px-3 py-2 text-xs space-y-1 transition-opacity duration-150 z-10"
                     style={{
                       left: tooltipAlignRight
                         ? undefined
@@ -418,10 +456,10 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                         : undefined,
                     }}
                   >
-                    <div className="font-mono tabular-nums text-[var(--ink-muted)]">
+                    <div className="font-mono-num text-[var(--ink-muted)] truncate">
                       {activeCoord.point.t}
                     </div>
-                    <div className="flex items-center gap-3 font-mono tabular-nums">
+                    <div className="flex items-center gap-3 font-mono-num whitespace-nowrap">
                       <span className="text-[var(--yes-text)] font-medium">
                         Yes {(activeCoord.point.yesProb * 100).toFixed(1)}¢
                       </span>
@@ -430,7 +468,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                       </span>
                     </div>
                     {activeCoord.point.event && (
-                      <div className="text-[var(--ink-primary)] pt-1 border-t border-[var(--border-hairline)]">
+                      <div className="text-[var(--ink-primary)] pt-1 border-t border-[var(--border-hairline)] line-clamp-2 break-words">
                         {activeCoord.point.event}
                       </div>
                     )}
@@ -439,7 +477,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
               </div>
 
               {/* Crisp Right-Aligned Y-Axis Labels (75¢, 50¢, 25¢) */}
-              <div className="relative w-8 shrink-0 font-mono tabular-nums text-xs text-[var(--ink-muted)] text-right">
+              <div className="relative w-8 shrink-0 font-mono-num text-xs text-[var(--ink-muted)] text-right">
                 {[0.75, 0.5, 0.25].map((level) => {
                   const topPct =
                     ((padTop + (1 - level) * plotH) / chartH) * 100;
@@ -456,21 +494,23 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
               </div>
             </div>
 
-            {/* Crisp Bottom X-Axis Labels */}
-            <div className="pt-2 pr-11 flex items-center justify-between font-mono tabular-nums text-xs text-[var(--ink-muted)]">
-              {coords.map((c, idx) => (
+            {/* Crisp Bottom X-Axis Labels (capped to <=6 ticks so long series never collide) */}
+            <div className="pt-2 pr-11 flex items-center justify-between gap-2 font-mono-num text-xs text-[var(--ink-muted)]">
+              {xAxisLabels.map((item) => (
                 <span
-                  key={`${c.point.t}-${idx}`}
-                  className={
-                    hoverIdx === idx
+                  key={`${item.label}-${item.idx}`}
+                  className={`truncate ${
+                    hoverIdx === item.idx
                       ? "text-[var(--ink-primary)] font-medium"
-                      : undefined
-                  }
+                      : ""
+                  }`}
                 >
-                  {c.point.t}
+                  {item.label}
                 </span>
               ))}
             </div>
+            </>
+            )}
           </div>
         </div>
       </section>
@@ -483,7 +523,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
         <div
           role="tablist"
           aria-label="Analytics sections"
-          className="px-5 border-b border-[var(--border-hairline)] flex items-center gap-6 overflow-x-auto"
+          className="px-5 border-b border-[var(--border-hairline)] flex items-center gap-6 overflow-x-auto scroll-strip"
         >
           {(
             [
@@ -505,10 +545,10 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => setAnalyticsTab(item.id)}
-                className={`py-3 text-sm border-b-2 whitespace-nowrap inline-flex items-center gap-2 transition-colors duration-150 ${
+                className={`py-3 text-sm font-medium border-b-2 whitespace-nowrap inline-flex items-center gap-2 transition-colors duration-150 ${
                   isActive
-                    ? "border-[var(--ink-primary)] text-[var(--ink-primary)] font-medium"
-                    : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-secondary)] font-normal"
+                    ? "border-[var(--ink-primary)] text-[var(--ink-primary)]"
+                    : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
                 }`}
               >
                 <span>{item.label}</span>
@@ -522,6 +562,8 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
           })}
         </div>
 
+        {/* Stable minimum height across all 4 tabs & async /api/sports/summary loads */}
+        <div className="min-h-72">
         {/* TAB 1: pm-AMM DEPTH */}
         {analyticsTab === "depth" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--border-hairline)]">
@@ -588,8 +630,8 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                   <h2 className="text-sm font-medium text-[var(--ink-primary)]">
                     Dynamic depth L(t)
                   </h2>
-                  <span className="font-mono tabular-nums text-xs text-[var(--kindred-lamb)] font-medium">
-                    {formatCompactUsd(activeL)} / {formatCompactUsd(market.initialL)}
+                  <span className="font-mono-num text-xs text-[var(--kindred-lamb)] font-medium whitespace-nowrap">
+                    {formatCompactUsd(activeL)} / {formatCompactUsd(safeInitialL)}
                   </span>
                 </div>
 
@@ -685,19 +727,19 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
               </div>
 
               <div className="border-t border-[var(--border-hairline)] pt-3 grid grid-cols-2 gap-3 text-xs">
-                <div>
+                <div className="min-w-0">
                   <div className="text-[var(--ink-muted)]">Remaining depth</div>
-                  <div className="font-mono tabular-nums text-sm font-medium text-[var(--kindred-lamb)] mt-0.5">
+                  <div className="font-mono-num text-sm font-medium text-[var(--kindred-lamb)] mt-0.5 truncate">
                     {formatCompactUsd(activeL)}{" "}
                     <span className="text-xs text-[var(--ink-muted)] font-normal">
-                      ({Math.round((activeL / Math.max(1, market.initialL)) * 100)}%)
+                      ({safeInitialL > 0 ? Math.min(100, Math.round((activeL / safeInitialL) * 100)) : 0}%)
                     </span>
                   </div>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="text-[var(--ink-muted)]">LP fee rate</div>
-                  <div className="font-mono tabular-nums text-sm font-medium text-[var(--ink-primary)] mt-0.5">
-                    {(market.feeBps / 100).toFixed(2)}%{" "}
+                  <div className="font-mono-num text-sm font-medium text-[var(--ink-primary)] mt-0.5 truncate">
+                    {(safeFeeBps / 100).toFixed(2)}%{" "}
                     <span className="text-xs text-[var(--ink-muted)] font-normal">
                       uniform LVR
                     </span>
@@ -711,6 +753,16 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
         {/* TAB 2: RECENT TRADES */}
         {analyticsTab === "trades" && (
           <div className="p-5 overflow-x-auto">
+            {market.recentFills.length === 0 ? (
+              <div className="py-8 text-center space-y-1">
+                <div className="text-sm font-medium text-[var(--ink-primary)]">
+                  No fills recorded yet
+                </div>
+                <p className="text-xs text-[var(--ink-muted)]">
+                  Trades executed against this pm-AMM pool appear here in real time.
+                </p>
+              </div>
+            ) : (
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="border-b border-[var(--border-hairline)] text-[var(--ink-muted)]">
@@ -721,16 +773,16 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                   <th className="py-2 text-right font-normal">Trader</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-hairline)] font-mono tabular-nums">
+              <tbody className="divide-y divide-[var(--border-hairline)] font-mono-num">
                 {market.recentFills.map((fill) => (
                   <tr
                     key={fill.id}
                     className="hover:bg-[var(--bg-elevated)] transition-colors duration-150"
                   >
-                    <td className="py-2.5 text-left text-[var(--ink-muted)]">
+                    <td className="py-2.5 text-left text-[var(--ink-muted)] whitespace-nowrap">
                       {fill.timeAgo}
                     </td>
-                    <td className="py-2.5 text-left font-sans">
+                    <td className="py-2.5 text-left font-sans whitespace-nowrap">
                       <span
                         className={`font-medium ${
                           fill.side === "YES"
@@ -741,43 +793,102 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                         {fill.side === "YES" ? "Yes" : "No"}
                       </span>
                     </td>
-                    <td className="py-2.5 text-right text-[var(--ink-primary)]">
-                      {fill.priceCents.toFixed(1)}¢
+                    <td className="py-2.5 text-right text-[var(--ink-primary)] whitespace-nowrap">
+                      {safeNumber(fill.priceCents, 50).toFixed(1)}¢
                     </td>
-                    <td className="py-2.5 text-right text-[var(--ink-primary)] font-medium">
-                      {formatWholeUsd(fill.usdc)}
+                    <td
+                      title={`$${Math.round(safeNumber(fill.usdc, 0)).toLocaleString("en-US")} USDC`}
+                      className="py-2.5 text-right text-[var(--ink-primary)] font-medium whitespace-nowrap"
+                    >
+                      {safeNumber(fill.usdc, 0) >= 1_000_000
+                        ? formatCompactUsd(fill.usdc)
+                        : formatWholeUsd(fill.usdc)}
                     </td>
-                    <td className="py-2.5 text-right text-[var(--ink-secondary)]">
+                    <td
+                      title={fill.wallet}
+                      className="py-2.5 pl-3 text-right text-[var(--ink-secondary)] max-w-36 truncate"
+                    >
                       {fill.wallet}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            )}
           </div>
         )}
 
         {/* TAB 3: LIVE FEED */}
         {analyticsTab === "feed" && (
           <div className="p-5">
-            {market.liveFeed.kind === "sports" && (
-              <div className="divide-y divide-[var(--border-hairline)]">
-                {market.liveFeed.playByPlay.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4 text-xs"
-                  >
-                    <div className="flex items-baseline gap-4 min-w-0">
-                      <span className="font-mono tabular-nums text-[var(--ink-muted)] w-12 shrink-0">
-                        {item.clock}
-                      </span>
-                      <span className="text-[var(--ink-secondary)]">
-                        {item.text.replace(/\.$/, "")}
-                      </span>
+            {market.liveFeed.kind === "sports" &&
+              (market.liveFeed.playByPlay.length === 0 ? (
+                <div className="py-8 text-center space-y-1">
+                  <div className="text-sm font-medium text-[var(--ink-primary)]">
+                    No play-by-play events yet
+                  </div>
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    Live scoring plays and possession updates stream here once the match begins.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--border-hairline)]">
+                  {market.liveFeed.playByPlay.map((item, idx) => (
+                    <div
+                      key={idx}
+                      className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-4 text-xs"
+                    >
+                      <div className="flex items-baseline gap-4 min-w-0 flex-1">
+                        <span className="font-mono-num text-[var(--ink-muted)] min-w-14 shrink-0">
+                          {item.clock}
+                        </span>
+                        <span className="text-[var(--ink-secondary)] min-w-0 break-words leading-relaxed">
+                          {item.text.replace(/\.$/, "")}
+                        </span>
+                      </div>
+                      {item.deltaSide !== "NEUTRAL" && (
+                        <span
+                          className={`font-mono-num text-xs font-medium shrink-0 ${
+                            item.deltaSide === "YES"
+                              ? "text-[var(--yes-text)]"
+                              : "text-[var(--no-text)]"
+                          }`}
+                        >
+                          {item.deltaSide === "YES" ? "+Yes" : "+No"}
+                        </span>
+                      )}
                     </div>
-                    {item.deltaSide !== "NEUTRAL" && (
+                  ))}
+                </div>
+              ))}
+
+            {market.liveFeed.kind === "poker" &&
+              (market.liveFeed.tableUpdates.length === 0 ? (
+                <div className="py-8 text-center space-y-1">
+                  <div className="text-sm font-medium text-[var(--ink-primary)]">
+                    No table hand updates yet
+                  </div>
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    Feature-table chip swings and key pots will appear here as hands conclude.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--border-hairline)]">
+                  {market.liveFeed.tableUpdates.map((item, idx) => (
+                    <div
+                      key={idx}
+                      className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-4 text-xs"
+                    >
+                      <div className="flex items-baseline gap-4 min-w-0 flex-1">
+                        <span className="font-mono-num text-[var(--ink-muted)] min-w-16 shrink-0">
+                          {item.hand}
+                        </span>
+                        <span className="text-[var(--ink-secondary)] min-w-0 break-words leading-relaxed">
+                          {item.text.replace(/\.$/, "")}
+                        </span>
+                      </div>
                       <span
-                        className={`font-mono text-xs font-medium shrink-0 ${
+                        className={`font-mono-num text-xs font-medium shrink-0 ${
                           item.deltaSide === "YES"
                             ? "text-[var(--yes-text)]"
                             : "text-[var(--no-text)]"
@@ -785,111 +896,108 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                       >
                         {item.deltaSide === "YES" ? "+Yes" : "+No"}
                       </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+                    </div>
+                  ))}
+                </div>
+              ))}
 
-            {market.liveFeed.kind === "poker" && (
-              <div className="divide-y divide-[var(--border-hairline)]">
-                {market.liveFeed.tableUpdates.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4 text-xs"
-                  >
-                    <div className="flex items-baseline gap-4 min-w-0">
-                      <span className="font-mono tabular-nums text-[var(--ink-muted)] w-16 shrink-0">
-                        {item.hand}
-                      </span>
-                      <span className="text-[var(--ink-secondary)]">
-                        {item.text.replace(/\.$/, "")}
+            {market.liveFeed.kind === "esports" &&
+              (market.liveFeed.events.length === 0 ? (
+                <div className="py-8 text-center space-y-1">
+                  <div className="text-sm font-medium text-[var(--ink-primary)]">
+                    No map objectives logged yet
+                  </div>
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    Turrets, dragons, and gold swings will stream here during live play.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--border-hairline)]">
+                  {market.liveFeed.events.map((ev, idx) => (
+                    <div
+                      key={idx}
+                      className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-4 text-xs"
+                    >
+                      <div className="flex items-baseline gap-4 min-w-0 flex-1">
+                        <span className="font-mono-num text-[var(--ink-muted)] min-w-14 shrink-0">
+                          {ev.clock}
+                        </span>
+                        <span className="text-[var(--ink-secondary)] min-w-0 break-words leading-relaxed">
+                          {ev.text.replace(/\.$/, "")}
+                        </span>
+                      </div>
+                      <span
+                        className={`font-mono-num text-xs font-medium shrink-0 ${
+                          ev.deltaSide === "YES"
+                            ? "text-[var(--yes-text)]"
+                            : "text-[var(--no-text)]"
+                        }`}
+                      >
+                        {ev.deltaSide === "YES" ? "+Yes" : "+No"}
                       </span>
                     </div>
-                    <span
-                      className={`font-mono text-xs font-medium shrink-0 ${
-                        item.deltaSide === "YES"
-                          ? "text-[var(--yes-text)]"
-                          : "text-[var(--no-text)]"
-                      }`}
-                    >
-                      {item.deltaSide === "YES" ? "+Yes" : "+No"}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {market.liveFeed.kind === "esports" && (
-              <div className="divide-y divide-[var(--border-hairline)]">
-                {market.liveFeed.events.map((ev, idx) => (
-                  <div
-                    key={idx}
-                    className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4 text-xs"
-                  >
-                    <div className="flex items-baseline gap-4 min-w-0">
-                      <span className="font-mono tabular-nums text-[var(--ink-muted)] w-12 shrink-0">
-                        {ev.clock}
-                      </span>
-                      <span className="text-[var(--ink-secondary)]">
-                        {ev.text.replace(/\.$/, "")}
-                      </span>
-                    </div>
-                    <span
-                      className={`font-mono text-xs font-medium shrink-0 ${
-                        ev.deltaSide === "YES"
-                          ? "text-[var(--yes-text)]"
-                          : "text-[var(--no-text)]"
-                      }`}
-                    >
-                      {ev.deltaSide === "YES" ? "+Yes" : "+No"}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+                  ))}
+                </div>
+              ))}
 
             {market.liveFeed.kind === "tokens" && (
               <div className="divide-y divide-[var(--border-hairline)] text-xs">
                 <div className="py-3 first:pt-0 flex items-center justify-between gap-4">
-                  <span className="text-[var(--ink-secondary)]">
+                  <span
+                    title={`${market.liveFeed.assetA.name} (${market.liveFeed.assetA.symbol}) spot return`}
+                    className="text-[var(--ink-secondary)] min-w-0 truncate"
+                  >
                     {market.liveFeed.assetA.name} ({market.liveFeed.assetA.symbol}) spot return
                   </span>
-                  <span className="font-mono tabular-nums font-medium text-[var(--yes-text)]">
-                    {market.liveFeed.assetA.changePct >= 0 ? "+" : ""}
-                    {market.liveFeed.assetA.changePct.toFixed(2)}%
+                  <span
+                    className={`font-mono-num font-medium shrink-0 whitespace-nowrap ${
+                      safeNumber(market.liveFeed.assetA.changePct) >= 0
+                        ? "text-[var(--yes-text)]"
+                        : "text-[var(--no-text)]"
+                    }`}
+                  >
+                    {formatSignedPct(market.liveFeed.assetA.changePct, 2)}
                   </span>
                 </div>
                 <div className="py-3 flex items-center justify-between gap-4">
-                  <span className="text-[var(--ink-secondary)]">
+                  <span
+                    title={`${market.liveFeed.assetB.name} (${market.liveFeed.assetB.symbol}) spot return`}
+                    className="text-[var(--ink-secondary)] min-w-0 truncate"
+                  >
                     {market.liveFeed.assetB.name} ({market.liveFeed.assetB.symbol}) spot return
                   </span>
-                  <span className="font-mono tabular-nums font-medium text-[var(--no-text)]">
-                    {market.liveFeed.assetB.changePct >= 0 ? "+" : ""}
-                    {market.liveFeed.assetB.changePct.toFixed(2)}%
+                  <span
+                    className={`font-mono-num font-medium shrink-0 whitespace-nowrap ${
+                      safeNumber(market.liveFeed.assetB.changePct) >= 0
+                        ? "text-[var(--yes-text)]"
+                        : "text-[var(--no-text)]"
+                    }`}
+                  >
+                    {formatSignedPct(market.liveFeed.assetB.changePct, 2)}
                   </span>
                 </div>
                 <div className="py-3 flex items-center justify-between gap-4">
-                  <span className="text-[var(--ink-secondary)]">
+                  <span className="text-[var(--ink-secondary)] min-w-0 truncate">
                     Live return spread &amp; realized volatility
                   </span>
-                  <span className="font-mono tabular-nums text-[var(--ink-primary)]">
-                    {market.liveFeed.assetA.changePct - market.liveFeed.assetB.changePct >= 0
-                      ? "+"
-                      : ""}
-                    {(
-                      market.liveFeed.assetA.changePct -
-                      market.liveFeed.assetB.changePct
-                    ).toFixed(2)}
-                    % · σ {market.liveFeed.realizedVolPct}%
+                  <span className="font-mono-num text-[var(--ink-primary)] shrink-0 whitespace-nowrap">
+                    {formatSignedPct(
+                      safeNumber(market.liveFeed.assetA.changePct) -
+                        safeNumber(market.liveFeed.assetB.changePct),
+                      2
+                    )}{" "}
+                    · σ {Math.round(safeNumber(market.liveFeed.realizedVolPct))}%
                   </span>
                 </div>
                 <div className="py-3 last:pb-0 flex items-center justify-between gap-4">
-                  <span className="text-[var(--ink-muted)]">
+                  <span className="text-[var(--ink-muted)] shrink-0">
                     Venue &amp; oracle feed
                   </span>
-                  <span className="text-[var(--ink-secondary)]">
-                    {market.liveFeed.dexVenue} · Data by CoinGecko API
+                  <span
+                    title={`${market.liveFeed.dexVenue} · Data by CoinGecko API`}
+                    className="text-[var(--ink-secondary)] min-w-0 truncate text-right"
+                  >
+                    {market.liveFeed.dexVenue || "Solana DEX"} · Data by CoinGecko API
                   </span>
                 </div>
               </div>
@@ -904,8 +1012,9 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
               <div className="text-xs text-[var(--ink-muted)]">
                 Settlement rule
               </div>
-              <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">
-                {market.resolutionRule}
+              <p className="text-sm text-[var(--ink-secondary)] leading-relaxed break-words">
+                {market.resolutionRule?.trim() ||
+                  "Resolution criteria pending oracle confirmation prior to settlement."}
               </p>
             </div>
 
@@ -922,7 +1031,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                     type="button"
                     onClick={handleCopyProgram}
                     aria-label="Copy program ID"
-                    className="p-1 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)] transition-colors duration-150"
+                    className="btn-crisp h-9 w-9 sm:h-7 sm:w-7 inline-flex items-center justify-center rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)] shrink-0"
                   >
                     {copiedProgram ? (
                       <Check className="w-4 h-4 text-[var(--yes-text)]" strokeWidth={1.5} />
@@ -956,6 +1065,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
             </div>
           </div>
         )}
+        </div>
       </section>
     </div>
   );

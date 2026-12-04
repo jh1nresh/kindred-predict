@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { Search, X } from "lucide-react";
+import { Plus, Search, X } from "lucide-react";
+import { formatCompactUsd, safeNumber } from "@/lib/format";
 import { KindredEmblem } from "./KindredEmblem";
 
 interface TopNavProps {
@@ -67,8 +68,8 @@ export function TopNav({
   }, [activeView, onGoLobby, onSearchChange, searchQuery]);
 
   return (
-    <header className="sticky top-0 z-40 h-14 border-b border-[var(--border-hairline)] bg-[var(--bg-void)]/95 backdrop-blur-md">
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-full flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-40 safe-top border-b border-[var(--border-hairline)] bg-[var(--bg-void)]/95 backdrop-blur-md">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
         {/* Left: Emblem + Wordmark + Quiet Navigation */}
         <div className="flex items-center gap-6 min-w-0">
           <button
@@ -86,10 +87,10 @@ export function TopNav({
             <button
               type="button"
               onClick={onGoLobby}
-              className={`text-sm transition-colors duration-150 ${
+              className={`rounded-md px-1 py-1 text-sm font-medium transition-colors duration-150 ${
                 activeView === "lobby" && activeNavSection === "markets"
-                  ? "font-medium text-[var(--ink-primary)]"
-                  : "font-normal text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  ? "text-[var(--ink-primary)]"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
               }`}
             >
               Markets
@@ -97,10 +98,10 @@ export function TopNav({
             <button
               type="button"
               onClick={onGoLiquidity}
-              className={`text-sm transition-colors duration-150 ${
+              className={`rounded-md px-1 py-1 text-sm font-medium transition-colors duration-150 ${
                 activeView === "lobby" && activeNavSection === "liquidity"
-                  ? "font-medium text-[var(--ink-primary)]"
-                  : "font-normal text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  ? "text-[var(--ink-primary)]"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
               }`}
             >
               Liquidity
@@ -108,7 +109,7 @@ export function TopNav({
             <button
               type="button"
               onClick={onOpenCreate}
-              className="text-sm font-normal text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition-colors duration-150"
+              className="rounded-md px-1 py-1 text-sm font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition-colors duration-150"
             >
               New market
             </button>
@@ -116,7 +117,7 @@ export function TopNav({
         </div>
 
         {/* Center / Right: Compact Search + Utility Controls + Single Primary Wallet CTA */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           {/* Search Input with / Keycap */}
           <div className="hidden sm:flex items-center h-8 w-52 lg:w-64 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus-within:border-[var(--border-strong)] px-2.5 gap-2 transition-colors duration-150">
             <Search
@@ -127,6 +128,9 @@ export function TopNav({
             <input
               ref={searchInputRef}
               type="text"
+              enterKeyHint="search"
+              autoCapitalize="none"
+              autoCorrect="off"
               value={searchQuery}
               onChange={(e) => {
                 if (activeView === "arena") onGoLobby();
@@ -134,7 +138,7 @@ export function TopNav({
               }}
               placeholder="Search markets"
               aria-label="Search markets"
-              className="w-full bg-transparent text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+              className="w-full min-w-0 bg-transparent text-base sm:text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
             />
             {searchQuery ? (
               <button
@@ -161,9 +165,9 @@ export function TopNav({
             <button
               type="button"
               onClick={() => onToggleNetwork("devnet")}
-              className={`h-full px-2.5 rounded-md text-xs font-mono-num transition-colors duration-150 ${
+              className={`h-full px-2.5 rounded-md text-xs font-mono-num font-medium transition-colors duration-150 ${
                 network === "devnet"
-                  ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-medium"
+                  ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
                   : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
               }`}
             >
@@ -172,9 +176,9 @@ export function TopNav({
             <button
               type="button"
               onClick={() => onToggleNetwork("mainnet")}
-              className={`h-full px-2.5 rounded-md text-xs font-mono-num transition-colors duration-150 ${
+              className={`h-full px-2.5 rounded-md text-xs font-mono-num font-medium transition-colors duration-150 ${
                 network === "mainnet"
-                  ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-medium"
+                  ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
                   : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
               }`}
             >
@@ -186,15 +190,34 @@ export function TopNav({
             Data by CoinGecko API
           </span>
 
+          {/* Mobile New Market Trigger */}
+          <button
+            type="button"
+            onClick={onOpenCreate}
+            aria-label="New market"
+            title="Create pm-AMM market"
+            className="btn-crisp md:hidden h-10 w-10 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] shrink-0"
+          >
+            <Plus className="w-4 h-4" strokeWidth={1.5} />
+          </button>
+
           {/* Single Crisp Off-White Primary Wallet Button */}
           <button
             type="button"
             onClick={onToggleWallet}
-            className="btn-crisp h-8 px-3 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] text-xs font-medium whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
+            title={
+              walletConnected
+                ? `$${safeNumber(usdcBalance, 0).toLocaleString("en-US", { maximumFractionDigits: 2 })} USDC · 7xKp...9mQz`
+                : "Connect Solana wallet"
+            }
+            className="btn-crisp h-10 sm:h-8 max-w-48 px-3.5 sm:px-3 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] text-xs font-medium whitespace-nowrap truncate shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
           >
             {walletConnected ? (
               <span className="font-mono-num">
-                ${usdcBalance.toLocaleString("en-US", { maximumFractionDigits: 0 })} · 7xKp..9m
+                {safeNumber(usdcBalance, 0) >= 100_000
+                  ? formatCompactUsd(usdcBalance)
+                  : `$${Math.round(safeNumber(usdcBalance, 0)).toLocaleString("en-US")}`}{" "}
+                · 7xKp..9m
               </span>
             ) : (
               <span>Connect wallet</span>

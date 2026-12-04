@@ -10,6 +10,14 @@ import {
   ChevronUp,
 } from "lucide-react";
 import { KindredMarket } from "@/data/markets";
+import {
+  formatCountdown,
+  formatExactTokenPrice,
+  formatSignedPct,
+  formatTokenPrice,
+  safeNumber,
+  safeProb,
+} from "@/lib/format";
 
 interface LiveStageProps {
   market: KindredMarket;
@@ -101,28 +109,6 @@ function getStreamPresets(kind: KindredMarket["liveFeed"]["kind"]): StreamPreset
   ];
 }
 
-function formatCountdown(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  const hrs = Math.floor(s / 3600);
-  const mins = Math.floor((s % 3600) / 60);
-  const secs = s % 60;
-  if (hrs > 0) {
-    return `${hrs}h ${String(mins).padStart(2, "0")}m ${String(secs).padStart(2, "0")}s`;
-  }
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-}
-
-function formatSignedPct(val: number): string {
-  const sign = val >= 0 ? "+" : "";
-  return `${sign}${val.toFixed(2)}%`;
-}
-
-function formatTokenPrice(price: number): string {
-  if (price < 0.001) return `$${price.toFixed(7)}`;
-  if (price < 1) return `$${price.toFixed(4)}`;
-  return `$${price.toFixed(2)}`;
-}
-
 const subscribeNoop = () => () => {};
 const getClientHostname = () =>
   typeof window !== "undefined" && window.location.hostname
@@ -191,8 +177,9 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
   const isTokenMarket = liveFeed.kind === "tokens";
   const isVideoVisible = isTokenMarket ? tokenStreamOpen : showStream;
   const isRaceChartVisible = isTokenMarket && showRaceChart && !tokenStreamOpen;
-  const yesCents = (market.yesProb * 100).toFixed(1);
-  const noCents = ((1 - market.yesProb) * 100).toFixed(1);
+  const prob = safeProb(market.yesProb, 0.5);
+  const yesCents = (prob * 100).toFixed(1);
+  const noCents = ((1 - prob) * 100).toFixed(1);
 
   const handleApplyStream = (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,7 +225,7 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
       className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden"
     >
       {/* Compact Institutional Live Event Header Strip */}
-      <div className="min-h-12 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="min-h-12 px-4 py-2.5 flex flex-col items-stretch sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0 flex-1 text-sm">
           {/* Live status indicator dot */}
           <span
@@ -262,34 +249,37 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
 
           {liveFeed.kind === "poker" && (
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
-              <span className="font-medium text-[var(--ink-primary)] shrink-0">
+              <span
+                title={liveFeed.eventSeries}
+                className="font-medium text-[var(--ink-primary)] truncate max-w-44"
+              >
                 {liveFeed.eventSeries.split("·")[0]?.trim() || "WSOP Paradise"}
               </span>
               <span className="text-[var(--ink-muted)]" aria-hidden="true">
                 ·
               </span>
-              <span className="font-mono tabular-nums text-xs text-[var(--ink-secondary)]">
+              <span className="font-mono-num text-xs text-[var(--ink-secondary)] truncate max-w-44">
                 Blinds{" "}
                 <span className="text-[var(--ink-primary)] font-medium">
-                  {liveFeed.blinds.split("·")[0]?.trim()}
+                  {liveFeed.blinds.split("·")[0]?.trim() || "—"}
                 </span>
               </span>
               <span className="text-[var(--ink-muted)]" aria-hidden="true">
                 ·
               </span>
-              <span className="font-mono tabular-nums text-xs text-[var(--ink-secondary)]">
+              <span className="font-mono-num text-xs text-[var(--ink-secondary)] whitespace-nowrap">
                 Pot{" "}
                 <span className="text-[var(--ink-primary)] font-medium">
-                  {liveFeed.potChips}
+                  {liveFeed.potChips || "—"}
                 </span>
               </span>
               <span className="text-[var(--ink-muted)]" aria-hidden="true">
                 ·
               </span>
-              <span className="font-mono tabular-nums text-xs text-[var(--ink-secondary)]">
+              <span className="font-mono-num text-xs text-[var(--ink-secondary)] truncate max-w-44">
                 #1 Stack{" "}
                 <span className="text-[var(--ink-primary)] font-medium">
-                  {liveFeed.chipStack}
+                  {liveFeed.chipStack || "—"}
                 </span>
               </span>
             </div>
@@ -322,7 +312,7 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
               type="button"
               onClick={() => setTheaterMode((prev) => !prev)}
               aria-pressed={theaterMode}
-              className={`h-7 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] ${
+              className={`btn-crisp h-9 sm:h-7 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] ${
                 theaterMode
                   ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
                   : "bg-[var(--bg-void)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
@@ -348,7 +338,7 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
                 type="button"
                 onClick={handleToggleTokenStream}
                 aria-pressed={tokenStreamOpen}
-                className={`h-7 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] ${
+                className={`btn-crisp h-9 sm:h-7 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] ${
                   tokenStreamOpen
                     ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
                     : "bg-[var(--bg-void)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
@@ -362,7 +352,7 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
                 type="button"
                 onClick={handleToggleTokenCollapse}
                 aria-expanded={tokenStreamOpen || showRaceChart}
-                className="h-7 px-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-void)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] inline-flex items-center gap-1.5 shrink-0 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
+                className="btn-crisp h-9 sm:h-7 px-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-void)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] inline-flex items-center gap-1.5 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
               >
                 {tokenStreamOpen ? (
                   <>
@@ -387,7 +377,7 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
               type="button"
               onClick={() => setShowStream((prev) => !prev)}
               aria-expanded={showStream}
-              className="h-7 px-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-void)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] inline-flex items-center gap-1.5 shrink-0 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
+              className="btn-crisp h-9 sm:h-7 px-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-void)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] inline-flex items-center gap-1.5 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
             >
               {showStream ? (
                 <>
@@ -410,7 +400,7 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
         <div className="border-t border-[var(--border-hairline)]">
           <div
             className={`relative w-full bg-[var(--bg-void)] ${
-              theaterMode ? "aspect-video" : "h-96"
+              theaterMode ? "aspect-video" : "h-56 sm:h-96"
             }`}
           >
             {activeEmbed ? (
@@ -428,21 +418,21 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
             )}
 
             {/* Quiet Top-Left Broadcast Odds Overlay Pill */}
-            <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0b0d13]/90 border border-[var(--border-hairline)] font-mono tabular-nums text-xs">
-              <span className="text-[var(--yes-text)] font-medium">
+            <div className="pointer-events-none absolute top-3 left-3 max-w-[calc(100%-24px)] min-w-48 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0b0d13]/90 border border-[var(--border-hairline)] font-mono-num text-xs overflow-hidden">
+              <span className="text-[var(--yes-text)] font-medium whitespace-nowrap">
                 Yes {yesCents}¢
               </span>
-              <span className="text-[var(--ink-muted)]" aria-hidden="true">
+              <span className="text-[var(--ink-muted)] shrink-0" aria-hidden="true">
                 ·
               </span>
-              <span className="text-[var(--no-text)] font-medium">
+              <span className="text-[var(--no-text)] font-medium whitespace-nowrap">
                 No {noCents}¢
               </span>
-              <span className="text-[var(--ink-muted)]" aria-hidden="true">
+              <span className="text-[var(--ink-muted)] shrink-0" aria-hidden="true">
                 ·
               </span>
-              <span className="text-[var(--ink-secondary)]">
-                T-{formatCountdown(market.remainingSec)}
+              <span className="text-[var(--ink-secondary)] truncate">
+                T-{formatCountdown(market.remainingSec, true)}
               </span>
             </div>
           </div>
@@ -455,17 +445,21 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
               <Link2 className="w-4 h-4 text-[var(--ink-muted)] shrink-0" strokeWidth={1.5} />
               <input
                 type="text"
+                inputMode="url"
+                enterKeyHint="go"
+                autoCapitalize="none"
+                autoCorrect="off"
                 value={streamInput}
                 onChange={(e) =>
                   setDraftInput({ marketId: market.id, value: e.target.value })
                 }
                 placeholder="Paste YouTube, Twitch, or Kick stream URL"
                 aria-label="Broadcast stream URL"
-                className="flex-1 min-w-0 bg-transparent text-xs font-mono text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+                className="flex-1 min-w-0 bg-transparent text-base sm:text-xs font-mono text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
               />
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
               {presets.map((preset) => {
                 const isSelected = streamInput.trim() === preset.url;
                 return (
@@ -473,7 +467,7 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
                     key={preset.label}
                     type="button"
                     onClick={() => handleSelectPreset(preset.url)}
-                    className={`btn-crisp h-7 px-2.5 rounded-md border text-xs font-medium shrink-0 ${
+                    className={`btn-crisp h-9 sm:h-7 px-2.5 rounded-md border text-xs font-medium shrink-0 ${
                       isSelected
                         ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
                         : "bg-transparent border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
@@ -486,7 +480,7 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
 
               <button
                 type="submit"
-                className="btn-crisp h-7 px-3 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--ink-primary)] shrink-0"
+                className="btn-crisp h-9 sm:h-7 px-3 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--ink-primary)] shrink-0"
               >
                 Load
               </button>
@@ -529,31 +523,41 @@ function SportsBarSummary({
   clockLabel: string;
   latestPlay: string;
 }) {
-  const diff = homeScore - awayScore;
+  const safeHome = safeNumber(homeScore, 0);
+  const safeAway = safeNumber(awayScore, 0);
+  const diff = safeHome - safeAway;
   const diffLabel =
     diff > 0
       ? `+${diff} ${homeCode}`
       : diff < 0
         ? `+${Math.abs(diff)} ${awayCode}`
         : "Tied";
-  const cleanClock = clockLabel.replace("·", "").replace(/\s+/g, " ").trim();
+  const cleanClock = clockLabel.replace("·", "").replace(/\s+/g, " ").trim() || "Live";
+  const cleanLatestPlay = latestPlay.trim().replace(/\.$/, "");
 
   return (
     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 flex-1">
-      <span className="text-xs text-[var(--ink-secondary)] shrink-0">
+      <span
+        title={league}
+        className="text-xs text-[var(--ink-secondary)] truncate max-w-44"
+      >
         {league}
       </span>
       <span className="text-[var(--ink-muted)]" aria-hidden="true">
         ·
       </span>
-      <span className="font-mono tabular-nums text-sm font-medium text-[var(--ink-primary)] shrink-0">
-        {homeCode} {homeScore} – {awayScore} {awayCode}
+      <span
+        title={`${homeCode} ${safeHome} – ${safeAway} ${awayCode}`}
+        className="font-mono-num text-sm font-medium text-[var(--ink-primary)] truncate max-w-52"
+      >
+        {homeCode} {safeHome} – {safeAway} {awayCode}
       </span>
-      <span className="font-mono tabular-nums text-xs text-[var(--ink-muted)] shrink-0">
+      <span className="font-mono-num text-xs text-[var(--ink-muted)] shrink-0">
         {cleanClock}
       </span>
       <span
-        className={`font-mono tabular-nums text-xs font-medium shrink-0 ${
+        title={diffLabel}
+        className={`font-mono-num text-xs font-medium truncate max-w-28 ${
           diff > 0
             ? "text-[var(--yes-text)]"
             : diff < 0
@@ -563,15 +567,22 @@ function SportsBarSummary({
       >
         {diffLabel}
       </span>
-      <span
-        className="hidden xl:inline text-[var(--ink-muted)]"
-        aria-hidden="true"
-      >
-        ·
-      </span>
-      <span className="hidden xl:inline text-xs text-[var(--ink-muted)] truncate min-w-0">
-        {latestPlay.replace(/\.$/, "")}
-      </span>
+      {cleanLatestPlay && (
+        <>
+          <span
+            className="hidden xl:inline text-[var(--ink-muted)] shrink-0"
+            aria-hidden="true"
+          >
+            ·
+          </span>
+          <span
+            title={cleanLatestPlay}
+            className="hidden xl:inline text-xs text-[var(--ink-muted)] truncate min-w-0 flex-1"
+          >
+            {cleanLatestPlay}
+          </span>
+        </>
+      )}
     </div>
   );
 }
@@ -587,7 +598,7 @@ function EsportsBarSummary({
   teamB: { name: string; kills: number; goldK: number };
   gameClock: string;
 }) {
-  const goldDiff = teamA.goldK - teamB.goldK;
+  const goldDiff = safeNumber(teamA.goldK) - safeNumber(teamB.goldK);
   const goldText =
     goldDiff >= 0
       ? `+${goldDiff.toFixed(1)}k gold`
@@ -595,20 +606,27 @@ function EsportsBarSummary({
 
   return (
     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
-      <span className="text-xs text-[var(--ink-secondary)] shrink-0">
+      <span
+        title={tournament}
+        className="text-xs text-[var(--ink-secondary)] truncate max-w-44"
+      >
         {tournament}
       </span>
       <span className="text-[var(--ink-muted)]" aria-hidden="true">
         ·
       </span>
-      <span className="font-mono tabular-nums text-sm font-medium text-[var(--ink-primary)] shrink-0">
-        {teamA.name} {teamA.kills} – {teamB.kills} {teamB.name}
+      <span
+        title={`${teamA.name} ${safeNumber(teamA.kills)} – ${safeNumber(teamB.kills)} ${teamB.name}`}
+        className="font-mono-num text-sm font-medium text-[var(--ink-primary)] truncate max-w-56"
+      >
+        {teamA.name} {safeNumber(teamA.kills)} – {safeNumber(teamB.kills)}{" "}
+        {teamB.name}
       </span>
       <span className="text-[var(--ink-muted)]" aria-hidden="true">
         ·
       </span>
       <span
-        className={`font-mono tabular-nums text-xs font-medium shrink-0 ${
+        className={`font-mono-num text-xs font-medium shrink-0 ${
           goldDiff >= 0 ? "text-[var(--yes-text)]" : "text-[var(--no-text)]"
         }`}
       >
@@ -617,8 +635,8 @@ function EsportsBarSummary({
       <span className="text-[var(--ink-muted)]" aria-hidden="true">
         ·
       </span>
-      <span className="font-mono tabular-nums text-xs text-[var(--ink-muted)] shrink-0">
-        {gameClock}
+      <span className="font-mono-num text-xs text-[var(--ink-muted)] shrink-0">
+        {gameClock || "Live"}
       </span>
     </div>
   );
@@ -637,24 +655,38 @@ function TokensBarSummary({
   changeB: number;
   realizedVolPct: number;
 }) {
-  const spread = changeA - changeB;
+  const safeA = safeNumber(changeA, 0);
+  const safeB = safeNumber(changeB, 0);
+  const spread = safeA - safeB;
 
   return (
     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
-      <span className="font-mono tabular-nums text-xs font-medium text-[var(--ink-primary)]">
-        {symbolA}{" "}
-        <span className={changeA >= 0 ? "text-[var(--yes-text)]" : "text-[var(--no-text)]"}>
-          {formatSignedPct(changeA)}
+      <span className="inline-flex items-center gap-1 font-mono-num text-xs font-medium text-[var(--ink-primary)] min-w-0">
+        <span title={symbolA} className="truncate max-w-24">
+          {symbolA}
+        </span>
+        <span
+          className={`shrink-0 ${
+            safeA >= 0 ? "text-[var(--yes-text)]" : "text-[var(--no-text)]"
+          }`}
+        >
+          {formatSignedPct(safeA, 2)}
         </span>
       </span>
       <span className="text-xs text-[var(--ink-muted)]">vs</span>
-      <span className="font-mono tabular-nums text-xs font-medium text-[var(--ink-primary)]">
-        {symbolB}{" "}
-        <span className={changeB >= 0 ? "text-[var(--yes-text)]" : "text-[var(--no-text)]"}>
-          {formatSignedPct(changeB)}
+      <span className="inline-flex items-center gap-1 font-mono-num text-xs font-medium text-[var(--ink-primary)] min-w-0">
+        <span title={symbolB} className="truncate max-w-24">
+          {symbolB}
+        </span>
+        <span
+          className={`shrink-0 ${
+            safeB >= 0 ? "text-[var(--yes-text)]" : "text-[var(--no-text)]"
+          }`}
+        >
+          {formatSignedPct(safeB, 2)}
         </span>
       </span>
-      <span className="font-mono tabular-nums text-xs text-[var(--ink-secondary)]">
+      <span className="font-mono-num text-xs text-[var(--ink-secondary)] whitespace-nowrap">
         (Spread{" "}
         <span
           className={
@@ -663,20 +695,20 @@ function TokensBarSummary({
               : "text-[var(--no-text)] font-medium"
           }
         >
-          {formatSignedPct(spread)}
+          {formatSignedPct(spread, 2)}
         </span>
         )
       </span>
       <span className="text-[var(--ink-muted)]" aria-hidden="true">
         ·
       </span>
-      <span className="font-mono tabular-nums text-xs text-[var(--ink-secondary)]">
-        σ {realizedVolPct}%
+      <span className="font-mono-num text-xs text-[var(--ink-secondary)] whitespace-nowrap">
+        σ {Math.round(safeNumber(realizedVolPct, 0))}%
       </span>
       <span className="text-[var(--ink-muted)]" aria-hidden="true">
         ·
       </span>
-      <span className="text-xs text-[var(--ink-muted)]">
+      <span className="text-xs text-[var(--ink-muted)] whitespace-nowrap">
         Data by CoinGecko API
       </span>
     </div>
@@ -706,13 +738,16 @@ function TokenRaceExpanded({
     const w = 800;
     const h = 200;
     const padLeft = 12;
-    const padRight = 52;
+    const padRight = 56;
     const padTop = 16;
     const padBottom = 20;
 
-    const all = [...seriesA, ...seriesB];
-    const rawMin = Math.min(0, ...all);
-    const rawMax = Math.max(0.5, ...all);
+    const cleanA = seriesA.filter((v) => Number.isFinite(v));
+    const cleanB = seriesB.filter((v) => Number.isFinite(v));
+    const hasSeries = cleanA.length > 0 || cleanB.length > 0;
+    const all = [...cleanA, ...cleanB];
+    const rawMin = all.length > 0 ? Math.min(0, ...all) : -1;
+    const rawMax = all.length > 0 ? Math.max(0.5, ...all) : 1;
     const padVal = Math.max(0.25, (rawMax - rawMin) * 0.18);
     const minVal = rawMin - padVal;
     const maxVal = rawMax + padVal;
@@ -725,8 +760,8 @@ function TokenRaceExpanded({
         val,
       }));
 
-    const ptsA = toPoints(seriesA);
-    const ptsB = toPoints(seriesB);
+    const ptsA = toPoints(cleanA);
+    const ptsB = toPoints(cleanB);
     const toPath = (pts: { x: number; y: number }[]) =>
       pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
 
@@ -741,6 +776,7 @@ function TokenRaceExpanded({
       h,
       padLeft,
       padRight,
+      hasSeries,
       pathA: toPath(ptsA),
       pathB: toPath(ptsB),
       lastA: ptsA[ptsA.length - 1],
@@ -749,29 +785,41 @@ function TokenRaceExpanded({
     };
   }, [seriesA, seriesB]);
 
+  const safeFairProb = safeProb(fairYesProb, 0.5);
+  const safeFeeBps = safeNumber(calibratedFeeBps, 35);
+
   return (
-    <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-void)] p-4 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-mono tabular-nums">
-        <div className="flex flex-wrap items-center gap-4">
-          <span className="inline-flex items-center gap-2 text-[var(--ink-primary)]">
-            <span className="w-3 h-0.5 bg-[var(--yes)] inline-block" />
-            <span>
-              {symbolA} {formatTokenPrice(priceA)}
-            </span>
+    <div className="min-h-64 border-t border-[var(--border-hairline)] bg-[var(--bg-void)] p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-mono-num">
+        <div className="flex flex-wrap items-center gap-4 min-w-0">
+          <span
+            title={`${symbolA} exact spot: ${formatExactTokenPrice(priceA)}`}
+            className="inline-flex items-center gap-2 text-[var(--ink-primary)] min-w-0"
+          >
+            <span className="w-3 h-0.5 bg-[var(--yes)] inline-block shrink-0" />
+            <span className="truncate max-w-28">{symbolA}</span>
+            <span className="shrink-0">{formatTokenPrice(priceA)}</span>
           </span>
-          <span className="inline-flex items-center gap-2 text-[var(--ink-secondary)]">
-            <span className="w-3 h-0.5 bg-[var(--no)] inline-block" />
-            <span>
-              {symbolB} {formatTokenPrice(priceB)}
-            </span>
+          <span
+            title={`${symbolB} exact spot: ${formatExactTokenPrice(priceB)}`}
+            className="inline-flex items-center gap-2 text-[var(--ink-secondary)] min-w-0"
+          >
+            <span className="w-3 h-0.5 bg-[var(--no)] inline-block shrink-0" />
+            <span className="truncate max-w-28">{symbolB}</span>
+            <span className="shrink-0">{formatTokenPrice(priceB)}</span>
           </span>
         </div>
-        <span className="text-[var(--ink-muted)]">
-          Fair Yes {(fairYesProb * 100).toFixed(1)}¢ · Fee{" "}
-          {(calibratedFeeBps / 100).toFixed(2)}%
+        <span className="text-[var(--ink-muted)] whitespace-nowrap shrink-0">
+          Fair Yes {(safeFairProb * 100).toFixed(1)}¢ · Fee{" "}
+          {(safeFeeBps / 100).toFixed(2)}%
         </span>
       </div>
 
+      {!chart.hasSeries ? (
+        <div className="w-full h-48 flex items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]/40 text-xs text-[var(--ink-muted)] px-4 text-center">
+          Waiting for live relative-return telemetry from Solana DEX pools
+        </div>
+      ) : (
       <svg
         viewBox={`0 0 ${chart.w} ${chart.h}`}
         className="w-full h-48 overflow-visible"
@@ -840,6 +888,7 @@ function TokenRaceExpanded({
           />
         )}
       </svg>
+      )}
     </div>
   );
 }

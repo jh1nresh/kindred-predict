@@ -86,8 +86,12 @@ export function dynamicLiquidity(
   remainingSec: number,
   totalDurationSec: number
 ): number {
-  if (totalDurationSec <= 0) return initialL * 0.08;
-  const ratio = Math.max(0.015, Math.min(1, remainingSec / totalDurationSec));
+  if (!Number.isFinite(initialL) || initialL <= 0) return 0;
+  if (!Number.isFinite(totalDurationSec) || totalDurationSec <= 0) {
+    return initialL * 0.08;
+  }
+  const safeRem = Number.isFinite(remainingSec) ? remainingSec : 0;
+  const ratio = Math.max(0.015, Math.min(1, safeRem / totalDurationSec));
   return initialL * Math.sqrt(ratio);
 }
 
@@ -127,8 +131,10 @@ export function quoteBuyOutcome(params: {
   feeBps?: number;
 }): PmAmmQuote {
   const { side, usdcIn, currentYesProb, activeL, feeBps = 35 } = params;
-  const pYes = Math.min(0.985, Math.max(0.015, currentYesProb));
+  const safeCurrentProb = Number.isFinite(currentYesProb) ? currentYesProb : 0.5;
+  const pYes = Math.min(0.985, Math.max(0.015, safeCurrentProb));
   const spotPriceBefore = side === "YES" ? pYes : 1 - pYes;
+  const safeFeeBps = Number.isFinite(feeBps) ? Math.min(2500, Math.max(0, feeBps)) : 35;
 
   if (usdcIn <= 0 || !Number.isFinite(usdcIn)) {
     return {
@@ -147,9 +153,10 @@ export function quoteBuyOutcome(params: {
     };
   }
 
-  const feeUsdc = usdcIn * (feeBps / 10000);
+  const feeUsdc = usdcIn * (safeFeeBps / 10000);
   const netIn = usdcIn - feeUsdc;
-  const L = Math.max(50, activeL);
+  const safeActiveL = Number.isFinite(activeL) ? activeL : 0;
+  const L = Math.max(50, safeActiveL);
   const z0 = normalInvCdf(pYes);
   const { xYes: x0, yNo: y0 } = reservesAtZ(z0, L);
 
@@ -190,10 +197,10 @@ export function quoteBuyOutcome(params: {
     swapOut = Math.max(0, y0 - y1);
   }
 
-  const sharesOut = netIn + swapOut;
+  const sharesOut = Math.max(0, netIn + swapOut);
   const newYesProb = Math.min(0.992, Math.max(0.008, normalCdf(z1)));
   const spotPriceAfter = side === "YES" ? newYesProb : 1 - newYesProb;
-  const avgPrice = usdcIn / sharesOut;
+  const avgPrice = sharesOut > 0 ? usdcIn / sharesOut : spotPriceBefore;
   const priceImpactPct = Math.max(0, (spotPriceAfter - spotPriceBefore) * 100);
   const maxPayoutUsdc = sharesOut; // 1 winning share = 1 USDC
   const potentialProfitUsdc = Math.max(0, maxPayoutUsdc - usdcIn);
@@ -222,9 +229,11 @@ export function calibrateFromVolatility(
   annualizedVolPct: number,
   durationMinutes: number
 ): { recommendedFeeBps: number; recommendedL0: number; riskTier: "Calm" | "Active" | "Feral" } {
-  const vol = Math.max(10, annualizedVolPct);
+  const safeVol = Number.isFinite(annualizedVolPct) ? annualizedVolPct : 45;
+  const safeMins = Number.isFinite(durationMinutes) ? durationMinutes : 60;
+  const vol = Math.min(500, Math.max(10, safeVol));
   const feeBps = Math.round(Math.min(120, Math.max(25, vol * 0.65)));
-  const timeScale = Math.sqrt(Math.max(15, durationMinutes) / 60);
+  const timeScale = Math.sqrt(Math.max(15, safeMins) / 60);
   const recommendedL0 = Math.round((14000 / Math.sqrt(vol / 45)) * timeScale / 500) * 500;
   const riskTier = vol < 35 ? "Calm" : vol < 65 ? "Active" : "Feral";
   return {
