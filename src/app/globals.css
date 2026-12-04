@@ -1,42 +1,38 @@
 @import "tailwindcss";
 
 :root {
-  /* Crisp Architectural Paper & Ink (Sakuga-inspired, never #000) */
-  --bg-void: #f9f9fc;
-  --bg-surface: #ffffff;
-  --bg-elevated: #f2f2f7;
-  --bg-hover: #eaeaf3;
+  /* Kindred Midnight-Ink Institutional Dark Terminal */
+  --bg-void: #0b0d13;
+  --bg-surface: #11141d;
+  --bg-elevated: #181c28;
+  --bg-hover: #1f2433;
 
-  /* High-Contrast Broadcast Monitor */
-  --bg-monitor: #0f0e1d;
-  --bg-monitor-elevated: #17162b;
+  /* Quiet Hairline Borders */
+  --border-hairline: rgba(232, 238, 248, 0.08);
+  --border-strong: rgba(232, 238, 248, 0.16);
 
-  /* Hairline Borders */
-  --border-mist: #e4e4ee;
-  --border-strong: #c8c8dc;
-  --border-ink: #14122b;
+  /* Typography Ink Ramp */
+  --ink-primary: #eef1f7;
+  --ink-secondary: #9aa3b5;
+  --ink-muted: #687185;
 
-  /* Lamb (YES) — Crisp Sakuga Indigo */
-  --lamb: #4338ca;
-  --lamb-hover: #3730a3;
-  --lamb-soft: #6366f1;
-  --lamb-muted: #eef2ff;
-  --lamb-border: #c7d2fe;
+  /* Semantic Binary Trading Tokens */
+  --yes: #2eb88a;
+  --yes-text: #4cd4a4;
+  --yes-muted: rgba(46, 184, 138, 0.12);
+  --yes-border: rgba(46, 184, 138, 0.30);
 
-  /* Wolf (NO) — Crisp Sakuga Crimson-Pink */
-  --wolf: #e11d6f;
-  --wolf-hover: #be125c;
-  --wolf-bright: #ff3b8d;
-  --wolf-muted: #fff1f6;
-  --wolf-border: #fbcfe8;
+  --no: #e05263;
+  --no-text: #f27483;
+  --no-muted: rgba(224, 82, 99, 0.12);
+  --no-border: rgba(224, 82, 99, 0.30);
 
-  /* Typography Ink */
-  --ink-primary: #14122b;
-  --ink-secondary: #525169;
-  --ink-muted: #86859d;
+  /* Kindred Signature Accents (Emblem, pm-AMM curve, subtle active mark only) */
+  --kindred-lamb: #7ee8df;
+  --kindred-wolf: #8b7cf6;
 
   /* Motion */
-  --ease-sakuga: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @theme inline {
@@ -51,16 +47,7 @@ body {
   color: var(--ink-primary);
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
-}
-
-.font-brand {
-  font-family: var(--font-display), system-ui, sans-serif;
-  letter-spacing: 0.14em;
-}
-
-.font-display {
-  font-family: var(--font-display), system-ui, sans-serif;
-  letter-spacing: -0.028em;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 .font-mono-num {
@@ -68,37 +55,21 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Tactile crisp button press (no chunky cartoon drop shadow) */
+/* Tactile press feedback — non-layout properties only */
 .btn-crisp {
   transition:
-    background-color 140ms var(--ease-sakuga),
-    border-color 140ms var(--ease-sakuga),
-    color 140ms var(--ease-sakuga),
-    transform 120ms var(--ease-sakuga);
+    background-color 140ms var(--ease-out),
+    border-color 140ms var(--ease-out),
+    color 140ms var(--ease-out),
+    opacity 140ms var(--ease-out),
+    transform 120ms var(--ease-out);
 }
 
 .btn-crisp:active:not(:disabled) {
-  transform: scale(0.985);
+  transform: scale(0.98);
 }
 
-/* Subtle Sakuga cel-flash on trade confirmation */
-@keyframes sakugaImpact {
-  0% {
-    box-shadow: inset 0 0 0 2px var(--ink-primary);
-  }
-  50% {
-    box-shadow: inset 0 0 0 1px var(--wolf-bright);
-  }
-  100% {
-    box-shadow: inset 0 0 0 0 transparent;
-  }
-}
-
-.animate-impact {
-  animation: sakugaImpact 220ms var(--ease-sakuga) 1;
-}
-
-@keyframes livePing {
+@keyframes liveDotFade {
   0%,
   100% {
     opacity: 1;
@@ -109,11 +80,10 @@ body {
 }
 
 .animate-live-dot {
-  animation: livePing 1.3s var(--ease-sakuga) infinite;
+  animation: liveDotFade 1.8s var(--ease-out) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-impact,
   .animate-live-dot {
     animation: none;
   }
@@ -123,8 +93,8 @@ body {
 }
 
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -132,10 +102,10 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #d2d2e2;
-  border-radius: 2px;
+  background: #232838;
+  border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #b2b2cc;
+  background: #32384c;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { KindredMarket } from "@/data/markets";
 import { calibrateFromVolatility } from "@/lib/pm-amm";
@@ -24,6 +24,16 @@ export function CreateMarketModal({
   const [assetB, setAssetB] = useState("RAY");
   const [durationMins, setDurationMins] = useState(60);
   const [volPct, setVolPct] = useState(58);
+  const seqRef = useRef(1);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -31,22 +41,22 @@ export function CreateMarketModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const id = `custom-${Date.now()}`;
+    const id = `custom-${seqRef.current++}`;
     const newMarket: KindredMarket = {
       id,
       slug: id,
       category: template === "tokens" ? "tokens" : "sports",
-      categoryLabel:
-        template === "tokens" ? "1v1 Token Sprint" : "Live Sports",
+      categoryLabel: template === "tokens" ? "Token sprint" : "Live sports",
       status: "live",
       question:
         question.trim() ||
         (template === "tokens"
           ? `Will ${assetA} outperform ${assetB} in ${durationMins}m?`
-          : "Custom Live Match Outcome"),
-      lambLabel: template === "tokens" ? `${assetA} leads` : "YES outcome",
-      wolfLabel: template === "tokens" ? `${assetB} leads` : "NO outcome",
+          : "Custom live match outcome"),
+      lambLabel: template === "tokens" ? `${assetA} leads` : "Yes outcome",
+      wolfLabel: template === "tokens" ? `${assetB} leads` : "No outcome",
       yesProb: 0.5,
+      change24hPct: 0,
       initialL: calibration.recommendedL0,
       totalDurationSec: durationMins * 60,
       remainingSec: durationMins * 60,
@@ -81,16 +91,15 @@ export function CreateMarketModal({
             }
           : {
               kind: "sports",
-              league: "Live Custom Match",
-              clockLabel: "Q1 · Live",
+              league: "Live custom match",
+              clockLabel: "Q1 12:00",
               homeTeam: { name: "Home", code: "HOM", score: 0 },
               awayTeam: { name: "Away", code: "AWY", score: 0 },
-              momentumNote:
-                "Fresh pm-AMM pool initialized via Commitment Vault.",
+              momentumNote: "Fresh pm-AMM pool initialized via Commitment Vault",
               playByPlay: [
                 {
                   clock: "00:00",
-                  text: "Market launched on PREDICT pm-AMM.",
+                  text: "Market launched on PREDICT pm-AMM",
                   deltaSide: "NEUTRAL",
                 },
               ],
@@ -113,31 +122,31 @@ export function CreateMarketModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-market-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--ink-primary)]/40 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0b0d13]/75 backdrop-blur-xs"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-lg bg-[var(--bg-surface)] border border-[var(--border-mist)] shadow-[0_16px_40px_rgba(20,18,43,0.12)] overflow-hidden"
+        className="w-full max-w-md rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] overflow-hidden"
       >
-        <div className="px-5 py-4 border-b border-[var(--border-mist)] flex items-center justify-between gap-3">
+        <div className="px-5 py-4 border-b border-[var(--border-hairline)] flex items-center justify-between gap-3">
           <div>
             <h2
               id="create-market-title"
-              className="font-display text-xl font-bold text-[var(--ink-primary)]"
+              className="text-base font-medium text-[var(--ink-primary)]"
             >
-              Create Live pm-AMM
+              New pm-AMM market
             </h2>
-            <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
-              Gaussian invariant + dynamic √(T−t) liquidity decay
+            <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+              Gaussian invariant with √(T − t) dynamic liquidity decay
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="btn-crisp p-1.5 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]"
+            className="btn-crisp p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" strokeWidth={1.5} />
           </button>
         </div>
 
@@ -151,43 +160,36 @@ export function CreateMarketModal({
                   `Will ${assetA} outperform ${assetB} over the next ${durationMins} minutes?`
                 );
               }}
-              className={`btn-crisp p-3 rounded-md border text-left ${
+              className={`btn-crisp p-3 rounded-lg border text-left ${
                 template === "tokens"
-                  ? "bg-[var(--lamb-muted)] border-[var(--lamb-border)] text-[var(--ink-primary)]"
-                  : "bg-[var(--bg-void)] border-[var(--border-mist)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)]"
+                  ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
+                  : "bg-[var(--bg-void)] border-[var(--border-hairline)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)]"
               }`}
             >
-              <div
-                className={`font-semibold ${
-                  template === "tokens" ? "text-[var(--lamb)]" : ""
-                }`}
-              >
-                1v1 Token Battle
+              <div className="font-medium text-[var(--ink-primary)]">
+                Token sprint
               </div>
-              <div className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+              <div className="text-xs text-[var(--ink-muted)] mt-0.5">
                 CoinGecko Onchain
               </div>
             </button>
+
             <button
               type="button"
               onClick={() => {
                 setTemplate("sports");
                 setQuestion("Will Knicks beat Heat in regulation?");
               }}
-              className={`btn-crisp p-3 rounded-md border text-left ${
+              className={`btn-crisp p-3 rounded-lg border text-left ${
                 template === "sports"
-                  ? "bg-[var(--wolf-muted)] border-[var(--wolf-border)] text-[var(--ink-primary)]"
-                  : "bg-[var(--bg-void)] border-[var(--border-mist)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)]"
+                  ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
+                  : "bg-[var(--bg-void)] border-[var(--border-hairline)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)]"
               }`}
             >
-              <div
-                className={`font-semibold ${
-                  template === "sports" ? "text-[var(--wolf)]" : ""
-                }`}
-              >
-                Sports / Live Event
+              <div className="font-medium text-[var(--ink-primary)]">
+                Live event
               </div>
-              <div className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+              <div className="text-xs text-[var(--ink-muted)] mt-0.5">
                 Continuous clock
               </div>
             </button>
@@ -196,8 +198,8 @@ export function CreateMarketModal({
           {template === "tokens" && (
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-medium text-[var(--ink-muted)] mb-1">
-                  Lamb Asset (YES)
+                <label className="block text-xs text-[var(--ink-muted)] mb-1.5">
+                  Asset A (Yes)
                 </label>
                 <input
                   value={assetA}
@@ -207,12 +209,12 @@ export function CreateMarketModal({
                       `Will ${e.target.value.toUpperCase()} outperform ${assetB.toUpperCase()} over the next ${durationMins} minutes?`
                     );
                   }}
-                  className="w-full rounded-md bg-[var(--bg-void)] border border-[var(--border-mist)] focus:border-[var(--lamb)] focus:bg-[var(--bg-surface)] focus:outline-none px-3 py-2 font-mono-num text-[var(--ink-primary)] transition-colors duration-150"
+                  className="w-full h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-xs text-[var(--ink-primary)] transition-colors duration-150"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-[var(--ink-muted)] mb-1">
-                  Wolf Asset (NO)
+                <label className="block text-xs text-[var(--ink-muted)] mb-1.5">
+                  Asset B (No)
                 </label>
                 <input
                   value={assetB}
@@ -222,32 +224,32 @@ export function CreateMarketModal({
                       `Will ${assetA.toUpperCase()} outperform ${e.target.value.toUpperCase()} over the next ${durationMins} minutes?`
                     );
                   }}
-                  className="w-full rounded-md bg-[var(--bg-void)] border border-[var(--border-mist)] focus:border-[var(--wolf)] focus:bg-[var(--bg-surface)] focus:outline-none px-3 py-2 font-mono-num text-[var(--ink-primary)] transition-colors duration-150"
+                  className="w-full h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-xs text-[var(--ink-primary)] transition-colors duration-150"
                 />
               </div>
             </div>
           )}
 
           <div>
-            <label className="block text-[11px] font-medium text-[var(--ink-muted)] mb-1">
-              Binary Question
+            <label className="block text-xs text-[var(--ink-muted)] mb-1.5">
+              Market question
             </label>
             <input
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              className="w-full rounded-md bg-[var(--bg-void)] border border-[var(--border-mist)] focus:border-[var(--lamb)] focus:bg-[var(--bg-surface)] focus:outline-none px-3 py-2 text-sm text-[var(--ink-primary)] transition-colors duration-150"
+              className="w-full h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 text-sm text-[var(--ink-primary)] transition-colors duration-150"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-medium text-[var(--ink-muted)] mb-1">
-                Countdown Horizon (T)
+              <label className="block text-xs text-[var(--ink-muted)] mb-1.5">
+                Duration
               </label>
               <select
                 value={durationMins}
                 onChange={(e) => setDurationMins(Number(e.target.value))}
-                className="w-full rounded-md bg-[var(--bg-void)] border border-[var(--border-mist)] focus:border-[var(--lamb)] focus:bg-[var(--bg-surface)] focus:outline-none px-3 py-2 font-mono-num text-[var(--ink-primary)] transition-colors duration-150"
+                className="w-full h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-xs text-[var(--ink-primary)] transition-colors duration-150"
               >
                 <option value={15}>15 minutes</option>
                 <option value={60}>60 minutes</option>
@@ -255,34 +257,34 @@ export function CreateMarketModal({
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-[var(--ink-muted)] mb-1">
-                CoinGecko Vol (σ %)
+              <label className="block text-xs text-[var(--ink-muted)] mb-1.5">
+                Realized volatility (σ %)
               </label>
               <input
                 type="number"
                 value={volPct}
                 onChange={(e) => setVolPct(Number(e.target.value))}
-                className="w-full rounded-md bg-[var(--bg-void)] border border-[var(--border-mist)] focus:border-[var(--lamb)] focus:bg-[var(--bg-surface)] focus:outline-none px-3 py-2 font-mono-num text-[var(--ink-primary)] transition-colors duration-150"
+                className="w-full h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-xs text-[var(--ink-primary)] transition-colors duration-150"
               />
             </div>
           </div>
 
-          <div className="rounded-md bg-[var(--bg-void)] border border-[var(--border-mist)] px-3.5 py-3 space-y-1.5 font-mono-num">
+          <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] px-3.5 py-3 space-y-2 font-mono-num">
             <div className="flex justify-between text-[var(--ink-secondary)]">
-              <span>Risk Tier</span>
-              <span className="font-semibold text-[var(--ink-primary)]">
+              <span className="font-sans text-[var(--ink-muted)]">Risk tier</span>
+              <span className="font-medium text-[var(--ink-primary)]">
                 {calibration.riskTier}
               </span>
             </div>
             <div className="flex justify-between text-[var(--ink-secondary)]">
-              <span>Calibrated Depth L₀</span>
-              <span className="font-semibold text-[var(--ink-primary)]">
-                ${calibration.recommendedL0.toLocaleString()}
+              <span className="font-sans text-[var(--ink-muted)]">Initial depth L₀</span>
+              <span className="font-medium text-[var(--ink-primary)]">
+                ${calibration.recommendedL0.toLocaleString("en-US")}
               </span>
             </div>
             <div className="flex justify-between text-[var(--ink-secondary)]">
-              <span>LP Protection Fee</span>
-              <span className="font-semibold text-[var(--lamb)]">
+              <span className="font-sans text-[var(--ink-muted)]">LP protection fee</span>
+              <span className="font-medium text-[var(--kindred-lamb)]">
                 {(calibration.recommendedFeeBps / 100).toFixed(2)}%
               </span>
             </div>
@@ -290,9 +292,9 @@ export function CreateMarketModal({
 
           <button
             type="submit"
-            className="btn-crisp w-full py-2.5 rounded-md bg-[var(--lamb)] hover:bg-[var(--lamb-hover)] text-white font-semibold text-sm"
+            className="btn-crisp w-full h-10 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] font-medium text-sm"
           >
-            Launch Arena on pm-AMM
+            Create market
           </button>
         </form>
       </div>
