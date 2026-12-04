@@ -186,11 +186,11 @@ export function KindredApp() {
         onOpenCreate={() => setCreateOpen(true)}
       />
 
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-5 py-6">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
         {!activeMarket ? (
           /* ===================== CRISP LOBBY VIEW ===================== */
           <div className="space-y-6">
-            {/* Asymmetric Hero with REAL Animated Live Court Monitor */}
+            {/* Asymmetric Hero with Animated Live Court Monitor */}
             <FeaturedHero
               market={featuredMarket}
               phase={heroPhase}
@@ -198,9 +198,13 @@ export function KindredApp() {
               onOpenArena={handleOpenArena}
             />
 
-            {/* Filter & Action Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-mist)]">
-              <div className="flex flex-wrap items-center gap-1.5">
+            {/* Subtle Segmented Filter Bar & Action */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div
+                role="tablist"
+                aria-label="Filter markets"
+                className="inline-flex flex-wrap items-center gap-0.5 p-1 rounded-md bg-[var(--bg-elevated)]"
+              >
                 {[
                   { id: "all", label: "All Arenas" },
                   { id: "sports", label: "Sports" },
@@ -212,11 +216,13 @@ export function KindredApp() {
                   <button
                     key={item.id}
                     type="button"
+                    role="tab"
+                    aria-selected={filter === item.id}
                     onClick={() => setFilter(item.id as FilterKey)}
-                    className={`px-3 py-1 rounded-md text-xs font-semibold border transition-colors duration-150 ${
+                    className={`px-3 py-1.5 rounded-sm text-xs transition-colors duration-150 ${
                       filter === item.id
-                        ? "bg-[var(--ink-primary)] border-[var(--ink-primary)] text-white"
-                        : "bg-[var(--bg-surface)] border-[var(--border-mist)] text-[var(--ink-secondary)] hover:border-[var(--ink-primary)]"
+                        ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] font-semibold shadow-[0_1px_2px_rgba(20,18,43,0.06)]"
+                        : "font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                     }`}
                   >
                     {item.label}
@@ -227,7 +233,7 @@ export function KindredApp() {
               <button
                 type="button"
                 onClick={() => setCreateOpen(true)}
-                className="sakuga-btn inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold bg-[var(--bg-surface)] border-[1.5px] border-[var(--ink-primary)] text-[var(--ink-primary)]"
+                className="btn-crisp inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-[var(--bg-surface)] border border-[var(--border-mist)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
               >
                 <Plus className="w-3.5 h-3.5 text-[var(--lamb)]" />
                 Launch Market
@@ -248,27 +254,27 @@ export function KindredApp() {
         ) : (
           /* ===================== CRISP LIVE ARENA WORKSTATION ===================== */
           <div className="space-y-4">
-            {/* Compact Top Switcher Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Compact Breadcrumb & Quick-Switcher Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={() => setActiveMarketId(null)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 All Markets
               </button>
 
-              <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5">
+              <div className="flex items-center gap-0.5 p-0.5 rounded-md bg-[var(--bg-elevated)] overflow-x-auto max-w-full">
                 {markets.slice(0, 5).map((m) => (
                   <button
                     key={m.id}
                     type="button"
                     onClick={() => setActiveMarketId(m.id)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-mono-num font-medium whitespace-nowrap border transition-colors duration-150 ${
+                    className={`px-2.5 py-1 rounded-sm text-[11px] font-mono-num whitespace-nowrap transition-colors duration-150 ${
                       m.id === activeMarket.id
-                        ? "bg-[var(--ink-primary)] border-[var(--ink-primary)] text-white"
-                        : "bg-[var(--bg-surface)] border-[var(--border-mist)] text-[var(--ink-secondary)] hover:border-[var(--ink-primary)]"
+                        ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] font-semibold shadow-[0_1px_2px_rgba(20,18,43,0.06)]"
+                        : "font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                     }`}
                   >
                     {m.categoryLabel} · {(m.yesProb * 100).toFixed(0)}¢
@@ -278,16 +284,25 @@ export function KindredApp() {
             </div>
 
             {/* Tight Architectural Arena Header */}
-            <div className="rounded-lg bg-[var(--bg-surface)] border-[1.5px] border-[var(--border-mist)] px-5 py-4 space-y-3">
+            <div className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-mist)] px-5 py-4 space-y-3.5">
               <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="space-y-1 max-w-3xl">
-                  <div className="flex flex-wrap items-center gap-2.5 text-xs font-mono-num">
+                <div className="space-y-1.5 max-w-3xl">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-mono-num">
+                    {activeMarket.status === "live" && (
+                      <>
+                        <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--wolf)]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[var(--wolf-bright)] animate-live-dot" />
+                          LIVE
+                        </span>
+                        <span className="text-[var(--border-strong)]">·</span>
+                      </>
+                    )}
                     <span className="font-semibold text-[var(--lamb)]">
                       {activeMarket.categoryLabel}
                     </span>
                     <span className="text-[var(--border-strong)]">·</span>
                     <span className="inline-flex items-center gap-1 text-[var(--ink-primary)] font-semibold">
-                      <Clock className="w-3.5 h-3.5 text-[var(--wolf-bright)]" />
+                      <Clock className="w-3.5 h-3.5 text-[var(--wolf)]" />
                       T-{formatCountdown(activeMarket.remainingSec)}
                     </span>
                     <span className="text-[var(--border-strong)]">·</span>
@@ -296,14 +311,14 @@ export function KindredApp() {
                       {activeMarket.viewersCount}
                     </span>
                   </div>
-                  <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--ink-primary)] leading-tight tracking-[-0.02em]">
+                  <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--ink-primary)] leading-tight">
                     {activeMarket.question}
                   </h1>
                 </div>
 
                 <div className="flex items-center gap-4 text-right font-mono-num">
                   <div>
-                    <div className="text-[10px] uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+                    <div className="text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
                       Volume
                     </div>
                     <div className="text-sm font-bold text-[var(--ink-primary)]">
@@ -312,7 +327,7 @@ export function KindredApp() {
                   </div>
                   <div className="h-7 w-px bg-[var(--border-mist)]" />
                   <div>
-                    <div className="text-[10px] uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+                    <div className="text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
                       Active L(t)
                     </div>
                     <div className="text-sm font-bold text-[var(--lamb)]">
@@ -342,7 +357,7 @@ export function KindredApp() {
                 <LiveStage market={activeMarket} liveSim={liveSim} />
                 <ArenaCharts market={activeMarket} />
 
-                <div className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-mist)] px-4 py-2.5 flex items-start gap-2.5 text-xs text-[var(--ink-muted)]">
+                <div className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-mist)] px-4 py-3 flex items-start gap-2.5 text-xs text-[var(--ink-muted)]">
                   <Shield className="w-4 h-4 text-[var(--lamb)] shrink-0 mt-0.5" />
                   <div>
                     <span className="text-[var(--ink-primary)] font-semibold">
@@ -369,10 +384,10 @@ export function KindredApp() {
         )}
       </main>
 
-      <footer className="border-t border-[var(--border-mist)] bg-[var(--bg-surface)] mt-10">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-5 py-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[var(--ink-muted)]">
+      <footer className="border-t border-[var(--border-mist)] bg-[var(--bg-surface)] mt-12">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[var(--ink-muted)]">
           <div className="flex items-center gap-2.5">
-            <span className="font-brand font-bold tracking-[0.18em] text-[var(--ink-primary)]">
+            <span className="font-brand font-bold text-[var(--ink-primary)]">
               KINDRED
             </span>
             <span>·</span>
@@ -381,7 +396,9 @@ export function KindredApp() {
           <div className="flex items-center gap-3 font-mono-num">
             <span>PREDICT pm-AMM</span>
             <span>·</span>
-            <span className="text-[var(--lamb)] font-medium">Data by CoinGecko API</span>
+            <span className="text-[var(--ink-secondary)] font-medium">
+              Data by CoinGecko API
+            </span>
           </div>
         </div>
       </footer>
@@ -416,28 +433,29 @@ function FeaturedHero({
   const noCents = ((1 - market.yesProb) * 100).toFixed(1);
 
   return (
-    <section className="rounded-lg bg-[var(--bg-surface)] border-[1.5px] border-[var(--ink-primary)] sakuga-card p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-6 items-center">
+    <section className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-mist)] p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-[1.12fr_0.88fr] gap-6 lg:gap-8 items-center">
       {/* Left: Crisp Binary Market Thesis */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2 text-xs font-mono-num">
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-xs bg-[var(--wolf-bright)] text-white font-semibold uppercase tracking-[0.06em] text-[10px]">
-            <span className="w-1.5 h-1.5 rounded-full bg-white animate-live-dot" />
+          <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--wolf)]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--wolf-bright)] animate-live-dot" />
             LIVE NOW
           </span>
+          <span className="text-[var(--border-strong)]">·</span>
           <span className="font-semibold text-[var(--ink-primary)]">
             {market.categoryLabel}
           </span>
-          <span className="text-[var(--ink-muted)]">·</span>
+          <span className="text-[var(--border-strong)]">·</span>
           <span className="text-[var(--ink-secondary)]">
             T-{formatCountdown(market.remainingSec)}
           </span>
-          <span className="text-[var(--ink-muted)]">·</span>
+          <span className="text-[var(--border-strong)]">·</span>
           <span className="text-[var(--lamb)] font-semibold">
             L(t) {formatCompactUsd(activeL)}
           </span>
         </div>
 
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-[var(--ink-primary)] leading-[1.08] tracking-[-0.02em] max-w-xl">
+        <h1 className="font-display text-3xl sm:text-4xl font-bold text-[var(--ink-primary)] leading-[1.08] max-w-xl">
           {market.question}
         </h1>
 
@@ -454,7 +472,7 @@ function FeaturedHero({
           <button
             type="button"
             onClick={() => onOpenArena(market.id, "YES")}
-            className="sakuga-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[var(--lamb)] text-white border-[1.5px] border-[var(--ink-primary)] font-bold text-xs"
+            className="btn-crisp inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[var(--lamb)] hover:bg-[var(--lamb-hover)] text-white font-semibold text-xs"
           >
             <LambMark className="w-3.5 h-3.5 text-white" />
             <span>Buy YES</span>
@@ -464,7 +482,7 @@ function FeaturedHero({
           <button
             type="button"
             onClick={() => onOpenArena(market.id, "NO")}
-            className="sakuga-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[var(--wolf-bright)] text-white border-[1.5px] border-[var(--ink-primary)] font-bold text-xs"
+            className="btn-crisp inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[var(--wolf)] hover:bg-[var(--wolf-hover)] text-white font-semibold text-xs"
           >
             <WolfMark className="w-3.5 h-3.5 text-white" />
             <span>Buy NO</span>
@@ -474,14 +492,15 @@ function FeaturedHero({
           <button
             type="button"
             onClick={() => onOpenArena(market.id)}
-            className="px-3.5 py-2.5 rounded-md bg-[var(--bg-void)] hover:bg-[var(--bg-elevated)] border border-[var(--border-mist)] text-xs font-semibold text-[var(--ink-primary)] transition-colors duration-150"
+            className="btn-crisp inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-md border border-[var(--border-mist)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
           >
-            Enter Live Arena →
+            <span>Enter Arena</span>
+            <span aria-hidden="true">→</span>
           </button>
         </div>
       </div>
 
-      {/* Right: ACTUAL Animated Live Court Broadcast Preview right on Lobby */}
+      {/* Right: Compact Animated Live Court Broadcast Preview */}
       <div
         onClick={() => onOpenArena(market.id)}
         role="button"
@@ -492,7 +511,7 @@ function FeaturedHero({
             onOpenArena(market.id);
           }
         }}
-        className="cursor-pointer group"
+        className="cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lamb)] rounded-lg"
       >
         {market.liveFeed.kind === "sports" && (
           <LiveCourtBroadcast
@@ -512,7 +531,7 @@ function FeaturedHero({
         )}
         <div className="flex items-center justify-between text-[11px] font-mono-num text-[var(--ink-muted)] mt-2 px-0.5">
           <span>Click broadcast to open full stream &amp; pm-AMM terminal</span>
-          <span className="text-[var(--lamb)] font-semibold group-hover:underline">
+          <span className="text-[var(--ink-secondary)] group-hover:text-[var(--lamb)] font-semibold transition-colors duration-150">
             Vol {formatCompactUsd(market.volumeUsdc)}
           </span>
         </div>

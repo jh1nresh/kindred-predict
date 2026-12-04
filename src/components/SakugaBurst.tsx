@@ -2,8 +2,8 @@
 
 /**
  * Lightweight Sakuga VFX impact burst canvas overlay
- * Palette directly inspired by finktheartist/sakuga-vfx:
- * fill: #ffffff | shade: #b8b3ff | line: #5a4fd8 | accent: #ff5fa8 | ink: #1d1a4a
+ * Palette synced with Kindred crisp Sakuga tokens:
+ * #4338CA (Indigo) / #E11D6F (Sakuga Pink-Crimson) / #FFFFFF / #14122B
  */
 
 interface Particle {
@@ -13,7 +13,7 @@ interface Particle {
   vy: number;
   size: number;
   angle: number;
-  kind: "wedge" | "puff" | "ring";
+  kind: "wedge" | "ring";
   color: string;
   life: number;
   maxLife: number;
@@ -65,35 +65,23 @@ function tick() {
     ctx.globalAlpha = Math.max(0, 1 - t);
 
     if (p.kind === "ring") {
-      const r = p.size + ease * 54;
+      const r = p.size + ease * 46;
       ctx.beginPath();
       ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
       ctx.strokeStyle = p.color;
-      ctx.lineWidth = Math.max(1, 3 * (1 - t));
+      ctx.lineWidth = Math.max(1, 2.2 * (1 - t));
       ctx.stroke();
-    } else if (p.kind === "wedge") {
+    } else {
       ctx.translate(p.x, p.y);
       ctx.rotate(p.angle);
       const len = p.size * (1 - t * 0.45);
       ctx.beginPath();
       ctx.moveTo(len, 0);
-      ctx.lineTo(-len * 0.45, len * 0.34);
-      ctx.lineTo(-len * 0.45, -len * 0.34);
+      ctx.lineTo(-len * 0.4, len * 0.28);
+      ctx.lineTo(-len * 0.4, -len * 0.28);
       ctx.closePath();
       ctx.fillStyle = p.color;
       ctx.fill();
-      ctx.strokeStyle = "#1D1A4A";
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-    } else {
-      const r = p.size * (0.6 + ease * 0.7) * (1 - t * 0.4);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, Math.max(1, r), 0, Math.PI * 2);
-      ctx.fillStyle = "#FFFFFF";
-      ctx.fill();
-      ctx.strokeStyle = "#5A4FD8";
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
     }
 
     ctx.restore();
@@ -111,56 +99,36 @@ export function fireSakugaBurst(x: number, y: number, side: "YES" | "NO") {
   const canvas = ensureCanvas();
   if (!canvas) return;
 
-  const primary = side === "YES" ? "#5A4FD8" : "#FF5FA8";
-  const secondary = side === "YES" ? "#B8B3FF" : "#FFFFFF";
+  const primary = side === "YES" ? "#4338CA" : "#E11D6F";
+  const secondary = side === "YES" ? "#818CF8" : "#FF3B8D";
 
-  // Crisp impact ring
   particles.push({
     x,
     y,
     vx: 0,
     vy: 0,
-    size: 14,
+    size: 12,
     angle: 0,
     kind: "ring",
     color: primary,
     life: 0,
-    maxLife: 18,
+    maxLife: 16,
   });
 
-  // 10 crisp sakuga impact wedges
-  for (let i = 0; i < 10; i++) {
-    const angle = (Math.PI * 2 * i) / 10 + (Math.random() - 0.5) * 0.25;
-    const speed = 4.5 + Math.random() * 4.5;
+  for (let i = 0; i < 8; i++) {
+    const angle = (Math.PI * 2 * i) / 8 + (Math.random() - 0.5) * 0.2;
+    const speed = 4.2 + Math.random() * 4;
     particles.push({
       x,
       y,
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed,
-      size: 9 + Math.random() * 6,
+      size: 8 + Math.random() * 4,
       angle,
       kind: "wedge",
       color: i % 2 === 0 ? primary : secondary,
       life: 0,
-      maxLife: 20 + Math.floor(Math.random() * 8),
-    });
-  }
-
-  // 5 cel smoke puffs
-  for (let i = 0; i < 5; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const speed = 1.8 + Math.random() * 2.5;
-    particles.push({
-      x: x + Math.cos(angle) * 8,
-      y: y + Math.sin(angle) * 8,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - 0.6,
-      size: 8 + Math.random() * 6,
-      angle: 0,
-      kind: "puff",
-      color: "#FFFFFF",
-      life: 0,
-      maxLife: 24 + Math.floor(Math.random() * 8),
+      maxLife: 16 + Math.floor(Math.random() * 6),
     });
   }
 

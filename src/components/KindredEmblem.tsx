@@ -1,6 +1,6 @@
 import React from "react";
 
-export function KindredEmblem({ className = "w-7 h-7" }: { className?: string }) {
+export function KindredEmblem({ className = "w-6 h-6" }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 40 40"
@@ -9,23 +9,18 @@ export function KindredEmblem({ className = "w-7 h-7" }: { className?: string })
       className={className}
       aria-hidden="true"
     >
-      {/* Crisp white cel badge with deep indigo ink outline */}
-      <circle cx="20" cy="20" r="18" fill="#FFFFFF" stroke="#1D1A4A" strokeWidth="2.2" />
-      {/* Lamb (YES) — Left Indigo/Periwinkle Mask */}
+      <circle cx="20" cy="20" r="18" fill="#FFFFFF" stroke="#14122B" strokeWidth="2" />
       <path
         d="M20 5.5C12.3 5.5 6.5 11.8 6.5 20C6.5 28.2 12.3 34.5 20 34.5C15.8 31.2 14.4 25.8 16.7 20C14.4 14.2 15.8 8.8 20 5.5Z"
-        fill="#5A4FD8"
+        fill="#4338CA"
       />
-      {/* Wolf (NO) — Right Sakuga Pink Mask */}
       <path
         d="M20 5.5C27.7 5.5 33.5 11.8 33.5 20C33.5 28.2 27.7 34.5 20 34.5C24.2 31.2 25.6 25.8 23.3 20C25.6 14.2 24.2 8.8 20 5.5Z"
-        fill="#FF5FA8"
+        fill="#E11D6F"
       />
-      {/* Eye Slits */}
       <circle cx="12.6" cy="18.3" r="1.4" fill="#FFFFFF" />
-      <path d="M25.5 17.3L29.2 18.8L26.1 19.9Z" fill="#1D1A4A" />
-      {/* Center Cel Spark */}
-      <path d="M20 16L21.8 20L20 24L18.2 20Z" fill="#1D1A4A" />
+      <path d="M25.5 17.3L29.2 18.8L26.1 19.9Z" fill="#FFFFFF" />
+      <path d="M20 16.5L21.5 20L20 23.5L18.5 20Z" fill="#14122B" />
     </svg>
   );
 }
@@ -49,7 +44,7 @@ export function WolfMark({ className = "w-3.5 h-3.5" }: { className?: string }) 
         d="M6 2C10 2.2 13 4.9 13 8C13 11.1 10 13.8 6 14C8.1 12.2 9 10.2 8.2 8C9 5.8 8.1 3.8 6 2Z"
         fill="currentColor"
       />
-      <path d="M9 7.1L11.3 8L9.3 8.7Z" fill="#1D1A4A" />
+      <path d="M9 7.1L11.3 8L9.3 8.7Z" fill="#FFFFFF" />
     </svg>
   );
 }
