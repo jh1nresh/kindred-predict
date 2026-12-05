@@ -18,6 +18,8 @@ import {
   formatCompactUsd,
   formatCountdown,
   formatCountLabel,
+  formatProbCents,
+  formatSignedCentsDelta,
   formatSignedPct,
   safeNumber,
   safeProb,
@@ -1253,6 +1255,65 @@ export function KindredApp() {
                   <span className="font-mono-num whitespace-nowrap">
                     {formatCountLabel(activeMarket.tradersCount, "trader", "traders")}
                   </span>
+                  {activeMarket.externalRef &&
+                  Number.isFinite(activeMarket.externalRef.yesProb) ? (
+                    (() => {
+                      const refProb = Math.min(
+                        1,
+                        Math.max(0, activeMarket.externalRef.yesProb)
+                      );
+                      const deltaCents =
+                        (safeProb(activeMarket.yesProb, 0.5) - refProb) * 100;
+                      const deltaClass =
+                        Math.abs(deltaCents) < 0.05
+                          ? "text-[var(--ink-muted)]"
+                          : deltaCents > 0
+                            ? "text-[var(--yes-text)]"
+                            : "text-[var(--no-text)]";
+                      return (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            title={`Polymarket Yes ref ${formatProbCents(refProb)} vs Kindred ${formatProbCents(safeProb(activeMarket.yesProb, 0.5))}`}
+                            className="inline-flex items-center gap-1 font-mono-num whitespace-nowrap"
+                          >
+                            {activeMarket.externalRef.url ? (
+                              <a
+                                href={activeMarket.externalRef.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150"
+                              >
+                                <span className="font-sans">Polymarket ref</span>
+                                <span>{formatProbCents(refProb)}</span>
+                                <ExternalLink
+                                  className="w-3 h-3 shrink-0"
+                                  strokeWidth={1.5}
+                                />
+                              </a>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[var(--ink-secondary)]">
+                                <span className="font-sans">Polymarket ref</span>
+                                <span>{formatProbCents(refProb)}</span>
+                              </span>
+                            )}
+                            <span className={deltaClass}>
+                              (Δ {formatSignedCentsDelta(deltaCents)})
+                            </span>
+                          </span>
+                        </>
+                      );
+                    })()
+                  ) : activeMarket.category === "tokens" ||
+                    activeMarket.category === "poker" ||
+                    activeMarket.isOnchain ? (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-[var(--ink-muted)] whitespace-nowrap">
+                        pm-AMM native
+                      </span>
+                    </>
+                  ) : null}
                 </div>
 
                 <h1 className="text-xl sm:text-2xl font-medium text-[var(--ink-primary)] leading-snug break-words">

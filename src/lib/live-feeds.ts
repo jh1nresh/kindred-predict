@@ -11,6 +11,11 @@ import {
   type TradeFill,
 } from "@/data/markets";
 import { calibrateFromVolatility, normalCdf } from "@/lib/pm-amm";
+import {
+  fetchPolymarketMarkets,
+  matchPolymarketRef,
+  resetPolymarketCache,
+} from "@/lib/polymarket";
 
 const FETCH_TIMEOUT_MS = 5000;
 const MARKETS_CACHE_TTL_MS = 20_000;
@@ -52,12 +57,14 @@ function getCacheStore(): LiveFeedsCacheStore {
 
 export function resetLiveFeedsCache(): void {
   globalForLiveFeeds.__kindredLiveFeedsCache = undefined;
+  resetPolymarketCache();
 }
 
 export interface LiveMarketsSources {
   espn: { ok: boolean; count: number };
   coingecko: { ok: boolean; count: number; mode: "pro" | "public" | "fallback" };
   esports: { ok: boolean; count: number };
+  polymarket: { ok: boolean; matched: number };
 }
 
 export interface LiveMarketsResponse {
@@ -1658,10 +1665,11 @@ export async function getLiveMarketsPayload(): Promise<LiveMarketsResponse> {
 async function computeLiveMarketsPayload(
   store: LiveFeedsCacheStore
 ): Promise<{ payload: LiveMarketsResponse; degraded: boolean }> {
-  const [espnSettled, cgSettled, esportsSettled] = await Promise.allSettled([
+  const [espnSettled, cgSettled, esportsSettled, polySettled] = await Promise.allSettled([
     fetchEspnMarkets(),
     fetchCoinGeckoTokenSprints(),
     fetchEsportsAndWsop(),
+    fetchPolymarketMarkets(),
   ]);
 
   const now = Date.now();
@@ -1745,11 +1753,25 @@ async function computeLiveMarketsPayload(
     }
   }
 
-  // Mark the #1 highest-priority live market as featured
-  const markets = deduped.map((m, idx) => ({
-    ...m,
-    featured: idx === 0,
-  }));
+  const polyResult =
+    polySettled.status === "fulfilled"
+      ? polySettled.value
+      : { ok: false, markets: [] };
+
+  let polymarketMatched = 0;
+  // Mark the #1 highest-priority live market as featured and enrich with Polymarket ref when matched
+  const markets = deduped.map((m, idx) => {
+    const externalRef =
+      polyResult.markets.length > 0
+        ? matchPolymarketRef(m, polyResult.markets)
+        : null;
+    if (externalRef) polymarketMatched += 1;
+    return {
+      ...m,
+      featured: idx === 0,
+      ...(externalRef ? { externalRef } : {}),
+    };
+  });
 
   return {
     degraded: espnDegraded || cgDegraded || !esportsResult.ok,
@@ -1763,6 +1785,7 @@ async function computeLiveMarketsPayload(
           mode: cgResult.ok ? cgResult.mode : "fallback",
         },
         esports: { ok: esportsResult.ok, count: esportsResult.esports.length + 1 },
+        polymarket: { ok: polyResult.ok, matched: polymarketMatched },
       },
       updatedAt: new Date().toISOString(),
     },

@@ -18,6 +18,7 @@ export interface MarketSourcesMeta {
     mode: "pro" | "public" | "fallback";
   };
   esports: { ok: boolean; count: number };
+  polymarket?: { ok: boolean; matched: number };
 }
 
 interface TodaySlateProps {
