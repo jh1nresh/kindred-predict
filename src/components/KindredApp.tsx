@@ -8,7 +8,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
-import { ArrowLeft, ArrowUpRight, Search } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ExternalLink, Search } from "lucide-react";
 import {
   INITIAL_MARKETS,
   KindredMarket,
@@ -23,6 +23,11 @@ import {
   safeProb,
 } from "@/lib/format";
 import { dynamicLiquidity } from "@/lib/pm-amm";
+import {
+  shortenAddress,
+  solscanAccountUrl,
+  type SolanaNetwork,
+} from "@/lib/solana-config";
 import type { EspnSummaryResponse, LiveMarketsResponse } from "@/lib/live-feeds";
 import { TopNav } from "./TopNav";
 import { DualityBar } from "./DualityBar";
@@ -31,9 +36,11 @@ import { ArenaCharts, buildSmoothSvgPath } from "./ArenaCharts";
 import { TradeTicket, UserPosition } from "./TradeTicket";
 import { CreateMarketModal } from "./CreateMarketModal";
 import { MarketSourcesMeta, TodaySlate } from "./TodaySlate";
+import { useKindredWallet } from "./KindredWalletProvider";
 
 type FilterKey =
   | "all"
+  | "onchain"
   | "NBA"
   | "NHL"
   | "NFL"
@@ -41,6 +48,14 @@ type FilterKey =
   | "poker"
   | "esports"
   | "vault";
+
+interface OnchainMarketsApiResponse {
+  markets?: KindredMarket[];
+  network?: SolanaNetwork;
+  count?: number;
+  ok?: boolean;
+  updatedAt?: string;
+}
 
 function matchesLeagueFilter(
   market: KindredMarket,
@@ -120,6 +135,9 @@ const SETTLED_24H_OFFSET_USDC = 1_300_000;
 const BASE_OPEN_INTEREST_USDC = 4_200_000;
 
 function getShortMarketTitle(market: KindredMarket): string {
+  if (market.isOnchain) {
+    return market.question;
+  }
   if (market.liveFeed.kind === "sports") {
     return `${market.liveFeed.homeTeam.code} vs ${market.liveFeed.awayTeam.code}`;
   }
@@ -136,6 +154,11 @@ function getShortMarketTitle(market: KindredMarket): string {
 }
 
 function getLiveContextLine(market: KindredMarket): string {
+  if (market.isOnchain) {
+    const vaultUsdc = market.onchainCollateralVaultUsdc ?? market.volumeUsdc;
+    const feePct = (safeNumber(market.feeBps, 200) / 100).toFixed(2);
+    return `Vault ${formatCompactUsd(vaultUsdc)} · ${feePct}% fee`;
+  }
   const feed = market.liveFeed;
   if (feed.kind === "sports") {
     if (market.status === "vault") {
@@ -185,15 +208,20 @@ function getServerDevFixture(): DevFixtureMode {
 }
 
 export function KindredApp() {
-  const [markets, setMarkets] = useState<KindredMarket[]>(INITIAL_MARKETS);
+  const { network, shortAddress, setDemoUsdcBalance } = useKindredWallet();
+
+  const [offchainMarkets, setOffchainMarkets] =
+    useState<KindredMarket[]>(INITIAL_MARKETS);
+  const [onchainState, setOnchainState] = useState<{
+    network: SolanaNetwork;
+    items: KindredMarket[];
+  }>({ network: "devnet", items: [] });
+  const [customMarkets, setCustomMarkets] = useState<KindredMarket[]>([]);
   const [activeMarketId, setActiveMarketId] = useState<string | null>(null);
   const [selectedSide, setSelectedSide] = useState<"YES" | "NO">("YES");
   const [filter, setFilter] = useState<FilterKey>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [network, setNetwork] = useState<"devnet" | "mainnet">("devnet");
   const [liveSim, setLiveSim] = useState<boolean>(true);
-  const [walletConnected, setWalletConnected] = useState<boolean>(true);
-  const [usdcBalance, setUsdcBalance] = useState<number>(12500);
   const [positions, setPositions] = useState<UserPosition[]>([]);
   const [createOpen, setCreateOpen] = useState<boolean>(false);
   const [sources, setSources] = useState<MarketSourcesMeta | null>(null);
@@ -215,11 +243,38 @@ export function KindredApp() {
     }
   };
 
+  const activeOnchainMarkets = useMemo(
+    () => (onchainState.network === network ? onchainState.items : []),
+    [onchainState, network]
+  );
+
+  const markets = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: KindredMarket[] = [];
+    for (const group of [customMarkets, offchainMarkets, activeOnchainMarkets]) {
+      for (const m of group) {
+        if (m.isOnchain && m.onchainNetwork && m.onchainNetwork !== network) {
+          continue;
+        }
+        if (!seen.has(m.id)) {
+          seen.add(m.id);
+          combined.push(m);
+        }
+      }
+    }
+    return combined;
+  }, [customMarkets, offchainMarkets, activeOnchainMarkets, network]);
+
   const displayMarkets = useMemo(() => {
     if (devFixture === "worst") return WORST_CASE_MARKETS;
     if (devFixture === "empty") return [];
     return markets;
   }, [devFixture, markets]);
+
+  const onchainCount = useMemo(
+    () => displayMarkets.filter((m) => m.isOnchain).length,
+    [displayMarkets]
+  );
 
   const customMarketIdsRef = useRef<Set<string>>(new Set());
   const tradedMarketIdsRef = useRef<Set<string>>(new Set());
@@ -229,7 +284,7 @@ export function KindredApp() {
     activeMarketIdRef.current = activeMarketId;
   }, [activeMarketId]);
 
-  const fetchLiveMarkets = useCallback(async (signal?: AbortSignal) => {
+  const fetchOffchainMarkets = useCallback(async (signal?: AbortSignal) => {
     try {
       const res = await fetch("/api/markets", {
         cache: "no-store",
@@ -239,7 +294,7 @@ export function KindredApp() {
       const data = (await res.json()) as Partial<LiveMarketsResponse>;
       if (Array.isArray(data.markets) && data.markets.length > 0) {
         const incomingMarkets = data.markets;
-        setMarkets((prev) =>
+        setOffchainMarkets((prev) =>
           mergeIncomingMarkets(
             prev,
             incomingMarkets,
@@ -260,50 +315,116 @@ export function KindredApp() {
     }
   }, []);
 
+  const fetchOnchainMarkets = useCallback(
+    async (targetNetwork: SolanaNetwork, signal?: AbortSignal) => {
+      try {
+        const res = await fetch(
+          `/api/onchain/markets?network=${encodeURIComponent(targetNetwork)}`,
+          {
+            cache: "no-store",
+            signal,
+          }
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as OnchainMarketsApiResponse;
+        const incoming = Array.isArray(data.markets)
+          ? data.markets.map((m) => ({
+              ...m,
+              isOnchain: true,
+              onchainNetwork: m.onchainNetwork ?? targetNetwork,
+            }))
+          : [];
+        setOnchainState((prev) => {
+          const prevById =
+            prev.network === targetNetwork
+              ? new Map(prev.items.map((item) => [item.id, item]))
+              : new Map<string, KindredMarket>();
+          const merged = incoming.map((inc) => {
+            const existing = prevById.get(inc.id);
+            if (!existing) return inc;
+            return {
+              ...inc,
+              recentFills:
+                existing.recentFills.length > inc.recentFills.length
+                  ? existing.recentFills
+                  : inc.recentFills,
+              history:
+                existing.history.length > inc.history.length
+                  ? existing.history
+                  : inc.history,
+            };
+          });
+          return { network: targetNetwork, items: merged };
+        });
+      } catch {
+        // Keep current on-chain state gracefully if aborted or RPC offline
+      }
+    },
+    []
+  );
+
+  const fetchAllMarkets = useCallback(
+    async (targetNetwork: SolanaNetwork, signal?: AbortSignal) => {
+      await Promise.all([
+        fetchOffchainMarkets(signal),
+        fetchOnchainMarkets(targetNetwork, signal),
+      ]);
+    },
+    [fetchOffchainMarkets, fetchOnchainMarkets]
+  );
+
   const handleManualRefresh = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      await fetchLiveMarkets();
+      await fetchAllMarkets(network);
     } finally {
       setIsRefreshing(false);
     }
-  }, [fetchLiveMarkets]);
+  }, [fetchAllMarkets, network]);
 
-  // Fetch live /api/markets on mount and auto-refresh every 30 seconds
+  // Fetch /api/markets & /api/onchain/markets in parallel on mount, on network switch, and every 30s
   useEffect(() => {
     const controller = new AbortController();
-    void fetchLiveMarkets(controller.signal);
+    const initialFetch = Promise.resolve().then(() =>
+      fetchAllMarkets(network, controller.signal)
+    );
+    void initialFetch;
     const interval = setInterval(() => {
-      void fetchLiveMarkets();
+      void fetchAllMarkets(network);
     }, 30_000);
     return () => {
       controller.abort();
       clearInterval(interval);
     };
-  }, [fetchLiveMarkets]);
+  }, [fetchAllMarkets, network]);
 
   // 1-second live countdown tick
   useEffect(() => {
     if (!liveSim) return;
-    const timer = setInterval(() => {
-      setMarkets((prev) =>
-        prev.map((m) =>
-          m.status === "live" && m.remainingSec > 10
-            ? { ...m, remainingSec: m.remainingSec - 1 }
-            : m
-        )
+    const tickRemaining = (prev: KindredMarket[]) =>
+      prev.map((m) =>
+        m.status === "live" && m.remainingSec > 10
+          ? { ...m, remainingSec: m.remainingSec - 1 }
+          : m
       );
+    const timer = setInterval(() => {
+      setOffchainMarkets(tickRemaining);
+      setCustomMarkets(tickRemaining);
+      setOnchainState((prev) => ({
+        ...prev,
+        items: tickRemaining(prev.items),
+      }));
     }, 1000);
     return () => clearInterval(timer);
   }, [liveSim]);
 
-  // Subtle live odds & token sprint ticks every 3s
+  // Subtle live odds & token sprint ticks every 3s (off-chain simulated markets only)
   useEffect(() => {
     if (!liveSim) return;
     const ticker = setInterval(() => {
-      setMarkets((prev) =>
+      setOffchainMarkets((prev) =>
         prev.map((m) => {
-          if (m.status !== "live") return m;
+          if (m.status !== "live" || m.isOnchain) return m;
           const jitter = (Math.random() - 0.5) * 0.008;
           const nextProb = Math.min(0.94, Math.max(0.06, m.yesProb + jitter));
           let nextFeed = m.liveFeed;
@@ -382,7 +503,7 @@ export function KindredApp() {
 
         if (plays.length === 0 && winProbHistory.length < 2) return;
 
-        setMarkets((prev) =>
+        setOffchainMarkets((prev) =>
           prev.map((m) => {
             if (m.id !== activeEspnId) return m;
             const nextFeed =
@@ -486,6 +607,7 @@ export function KindredApp() {
     if (activeMarketId) return [];
     const q = searchQuery.trim().toLowerCase();
     return displayMarkets.filter((m) => {
+      if (filter === "onchain" && !m.isOnchain) return false;
       if (filter === "vault" && m.status !== "vault") return false;
       if (filter === "NBA" && !matchesLeagueFilter(m, "NBA")) return false;
       if (filter === "NHL" && !matchesLeagueFilter(m, "NHL")) return false;
@@ -501,6 +623,7 @@ export function KindredApp() {
         m.question,
         m.categoryLabel,
         m.league ?? "",
+        m.onchainMarketPda ?? "",
         m.lambLabel,
         m.wolfLabel,
         getShortMarketTitle(m),
@@ -548,12 +671,16 @@ export function KindredApp() {
     sharesOut: number;
     newYesProb: number;
     avgPrice: number;
+    txSignature?: string;
+    isOnchainExecution?: boolean;
   }) => {
     if (!activeMarket) return;
     tradedMarketIdsRef.current.add(activeMarket.id);
-    setUsdcBalance((b) => Math.max(0, b - params.usdcIn));
+    if (!params.isOnchainExecution) {
+      setDemoUsdcBalance((b) => Math.max(0, b - params.usdcIn));
+    }
 
-    setMarkets((prev) =>
+    const applyTrade = (prev: KindredMarket[]) =>
       prev.map((m) => {
         if (m.id !== activeMarket.id) return m;
         const fillPriceCents =
@@ -569,9 +696,9 @@ export function KindredApp() {
           ],
           recentFills: [
             {
-              id: `fill-${Date.now()}`,
+              id: params.txSignature ?? `fill-${Date.now()}`,
               side: params.side,
-              wallet: "7xKp...9mQz",
+              wallet: shortAddress ?? "Paper",
               usdc: params.usdcIn,
               priceCents: fillPriceCents,
               timeAgo: "Now",
@@ -579,8 +706,18 @@ export function KindredApp() {
             ...m.recentFills.slice(0, 9),
           ],
         };
-      })
-    );
+      });
+
+    setOffchainMarkets(applyTrade);
+    setCustomMarkets(applyTrade);
+    setOnchainState((prev) => ({
+      ...prev,
+      items: applyTrade(prev.items),
+    }));
+
+    if (params.isOnchainExecution) {
+      void fetchOnchainMarkets(network);
+    }
 
     setPositions((prev) => [
       {
@@ -597,7 +734,7 @@ export function KindredApp() {
 
   const handleCreateMarket = (newMarket: KindredMarket) => {
     customMarketIdsRef.current.add(newMarket.id);
-    setMarkets((prev) => [newMarket, ...prev]);
+    setCustomMarkets((prev) => [newMarket, ...prev]);
     setActiveMarketId(newMarket.id);
     setSelectedSide("YES");
   };
@@ -611,11 +748,6 @@ export function KindredApp() {
         onGoLiquidity={handleGoLiquidity}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        network={network}
-        onToggleNetwork={setNetwork}
-        walletConnected={walletConnected}
-        usdcBalance={usdcBalance}
-        onToggleWallet={() => setWalletConnected((v) => !v)}
         onOpenCreate={() => setCreateOpen(true)}
       />
 
@@ -737,6 +869,7 @@ export function KindredApp() {
                 >
                   {[
                     { id: "all", label: "All" },
+                    { id: "onchain", label: "On-chain" },
                     { id: "NBA", label: "NBA" },
                     { id: "NHL", label: "NHL" },
                     { id: "NFL", label: "NFL" },
@@ -751,13 +884,21 @@ export function KindredApp() {
                       role="tab"
                       aria-selected={filter === item.id}
                       onClick={() => setFilter(item.id as FilterKey)}
-                      className={`h-9 sm:h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 ${
+                      className={`h-9 sm:h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors duration-150 ${
                         filter === item.id
                           ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
                           : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                       }`}
                     >
-                      {item.label}
+                      {item.id === "onchain" && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--kindred-lamb)] shrink-0" />
+                      )}
+                      <span>{item.label}</span>
+                      {item.id === "onchain" && onchainCount > 0 && (
+                        <span className="font-mono-num text-xs text-[var(--ink-muted)]">
+                          {onchainCount}
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -892,9 +1033,11 @@ export function KindredApp() {
                                 <div className="flex items-start gap-2.5 min-w-0">
                                   <span
                                     className={`w-1.5 h-1.5 rounded-full mt-2 shrink-0 ${
-                                      market.status === "live"
-                                        ? "bg-[var(--yes)] animate-live-dot"
-                                        : "bg-[var(--kindred-wolf)]"
+                                      market.isOnchain
+                                        ? "bg-[var(--kindred-lamb)]"
+                                        : market.status === "live"
+                                          ? "bg-[var(--yes)] animate-live-dot"
+                                          : "bg-[var(--kindred-wolf)]"
                                     }`}
                                   />
                                   <div className="min-w-0 flex-1">
@@ -905,9 +1048,43 @@ export function KindredApp() {
                                       {market.question}
                                     </div>
                                     <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)] mt-1 min-w-0">
-                                      <span className="shrink-0 whitespace-nowrap">
-                                        {market.categoryLabel}
-                                      </span>
+                                      {market.isOnchain ? (
+                                        <>
+                                          <span className="inline-flex items-center gap-1 text-[var(--kindred-lamb)] font-medium shrink-0 whitespace-nowrap">
+                                            <span>On-chain</span>
+                                          </span>
+                                          {market.onchainMarketPda && (
+                                            <>
+                                              <span className="shrink-0" aria-hidden="true">
+                                                ·
+                                              </span>
+                                              <a
+                                                href={solscanAccountUrl(
+                                                  market.onchainMarketPda,
+                                                  market.onchainNetwork ?? network
+                                                )}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                onClick={(e) => e.stopPropagation()}
+                                                title={`View ${market.onchainMarketPda} on Solscan`}
+                                                className="inline-flex items-center gap-1 font-mono-num text-[var(--ink-secondary)] hover:text-[var(--kindred-lamb)] shrink-0 whitespace-nowrap transition-colors duration-150"
+                                              >
+                                                <span>
+                                                  {shortenAddress(market.onchainMarketPda)}
+                                                </span>
+                                                <ExternalLink
+                                                  className="w-3 h-3"
+                                                  strokeWidth={1.5}
+                                                />
+                                              </a>
+                                            </>
+                                          )}
+                                        </>
+                                      ) : (
+                                        <span className="shrink-0 whitespace-nowrap">
+                                          {market.categoryLabel}
+                                        </span>
+                                      )}
                                       <span className="shrink-0" aria-hidden="true">
                                         ·
                                       </span>
@@ -1028,14 +1205,44 @@ export function KindredApp() {
                 <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-muted)]">
                   <span
                     className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      activeMarket.status === "live"
-                        ? "bg-[var(--yes)] animate-live-dot"
-                        : "bg-[var(--kindred-wolf)]"
+                      activeMarket.isOnchain
+                        ? "bg-[var(--kindred-lamb)]"
+                        : activeMarket.status === "live"
+                          ? "bg-[var(--yes)] animate-live-dot"
+                          : "bg-[var(--kindred-wolf)]"
                     }`}
                   />
-                  <span className="text-[var(--ink-secondary)] truncate max-w-48">
-                    {activeMarket.categoryLabel}
-                  </span>
+                  {activeMarket.isOnchain ? (
+                    <>
+                      <span className="text-[var(--kindred-lamb)] font-medium whitespace-nowrap">
+                        On-chain
+                      </span>
+                      {activeMarket.onchainMarketPda && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <a
+                            href={solscanAccountUrl(
+                              activeMarket.onchainMarketPda,
+                              activeMarket.onchainNetwork ?? network
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={`View ${activeMarket.onchainMarketPda} on Solscan`}
+                            className="inline-flex items-center gap-1 font-mono-num text-[var(--ink-secondary)] hover:text-[var(--kindred-lamb)] whitespace-nowrap transition-colors duration-150"
+                          >
+                            <span>
+                              {shortenAddress(activeMarket.onchainMarketPda)}
+                            </span>
+                            <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+                          </a>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-[var(--ink-secondary)] truncate max-w-48">
+                      {activeMarket.categoryLabel}
+                    </span>
+                  )}
                   <span aria-hidden="true">·</span>
                   <span className="font-mono-num text-[var(--ink-secondary)] whitespace-nowrap">
                     {activeMarket.status === "vault"
@@ -1091,10 +1298,6 @@ export function KindredApp() {
                 market={activeMarket}
                 selectedSide={selectedSide}
                 onSelectSide={setSelectedSide}
-                usdcBalance={usdcBalance}
-                walletConnected={walletConnected}
-                network={network}
-                onConnectWallet={() => setWalletConnected(true)}
                 onExecuteTrade={handleExecuteTrade}
                 positions={positions}
               />
