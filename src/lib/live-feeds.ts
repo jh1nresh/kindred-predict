@@ -8,7 +8,6 @@ import {
   type OddsPoint,
   type SportsLiveFeed,
   type TokenBattleFeed,
-  type TradeFill,
 } from "@/data/markets";
 import { calibrateFromVolatility, normalCdf } from "@/lib/pm-amm";
 import {
@@ -127,28 +126,6 @@ function makeProgramPda(seed: string): string {
     h2 = Math.floor(h2 / alphabet.length) + 31;
   }
   return `${head}...${tail}`;
-}
-
-function makeRecentFills(seed: string, yesProb: number, volumeUsdc: number): TradeFill[] {
-  const h = deterministicHash(seed);
-  const scale = Math.max(2500, Math.min(45000, Math.round(volumeUsdc * 0.012)));
-  const times = ["6s", "22s", "47s", "1m"];
-  return times.map((timeAgo, idx) => {
-    const bit = ((h >> idx) & 1) === 0;
-    const side: "YES" | "NO" = idx === 0 ? (yesProb >= 0.5 ? "YES" : "NO") : bit ? "YES" : "NO";
-    const jitter = (((h >> (idx * 3 + 4)) % 11) - 5) * 0.002;
-    const pYes = clamp(yesProb + jitter, 0.05, 0.95);
-    const priceCents = roundTo((side === "YES" ? pYes : 1 - pYes) * 100, 1);
-    const mult = 0.5 + (((h >> (idx * 4 + 1)) % 12) / 10);
-    return {
-      id: `${seed}-f${idx}`,
-      side,
-      wallet: makeProgramPda(`${seed}:w${idx}`),
-      usdc: Math.round((scale * mult) / 100) * 100,
-      priceCents,
-      timeAgo,
-    };
-  });
 }
 
 function buildSmoothHistory(
@@ -559,17 +536,10 @@ function mapEspnEventToMarket(
   const hash = deterministicHash(`espn:${cfg.league}:${event.id}`);
   const baseL = cfg.league === "nfl" ? 680000 : cfg.league === "nba" ? 560000 : 410000;
   const initialL = Math.round((baseL + (hash % 240000)) / 10000) * 10000;
-  const volumeUsdc =
-    status === "vault"
-      ? Math.round(initialL * (1.2 + ((hash % 8) / 10)))
-      : Math.round(initialL * (2.6 + ((hash % 20) / 10)));
-  const tradersCount = Math.round(volumeUsdc / 820);
-  const viewersCount =
-    state === "in"
-      ? 6200 + (hash % 11500)
-      : status === "vault"
-        ? 1800 + (hash % 4200)
-        : 3200 + (hash % 5400);
+  // Paper/reference ESPN markets do not have Kindred on-chain volume until deployed
+  const volumeUsdc = 0;
+  const tradersCount = 0;
+  const viewersCount = 0;
 
   const clockLabel = formatEspnClockLabel(event, cfg.league);
   const homeRec = home.records?.[0]?.summary;
@@ -662,7 +632,7 @@ function mapEspnEventToMarket(
         }
       : {}),
     history: buildSmoothHistory(`espn-hist:${event.id}`, yesProb, historyLabels, startPrior),
-    recentFills: makeRecentFills(`espn-fills:${event.id}`, yesProb, volumeUsdc),
+    recentFills: [],
     liveFeed: {
       kind: "sports",
       league: `${cfg.fullName}${broadcast ? ` · ${broadcast}` : ""}`,
@@ -1233,7 +1203,7 @@ function buildTokenSprintMarket(
     });
   }
 
-  const combinedVol24h = Math.max(120000, Math.round(tokenA.volume24hUsd + tokenB.volume24hUsd));
+  const combinedVol24h = Math.max(0, Math.round(tokenA.volume24hUsd + tokenB.volume24hUsd));
   const initialL = Math.max(220000, Math.min(680000, recommendedL0 * 28));
   const dexVenues = Array.from(new Set([tokenA.dexName, tokenB.dexName])).join(" & ");
   const cleanSymA = tokenA.symbol.toUpperCase();
@@ -1280,13 +1250,13 @@ function buildTokenSprintMarket(
     remainingSec,
     feeBps: recommendedFeeBps,
     volumeUsdc: combinedVol24h,
-    tradersCount: Math.max(640, Math.round(combinedVol24h / 680)),
-    viewersCount: 3400 + (deterministicHash(slug) % 5200),
+    tradersCount: 0,
+    viewersCount: 0,
     history:
       history.length >= 2
         ? history
         : buildSmoothHistory(slug, fairYesProb, ["-45m", "-30m", "-15m", "Now"]),
-    recentFills: makeRecentFills(`cg:${slug}`, fairYesProb, combinedVol24h),
+    recentFills: [],
     liveFeed: feed,
     resolutionRule: `Settled via CoinGecko Onchain Solana 5m OHLCV close return spread (${cleanSymA} vs ${cleanSymB}) at T = 0.`,
     programPda: makeProgramPda(`cg:${tokenA.poolAddress}:${tokenB.poolAddress}`),
@@ -1531,7 +1501,7 @@ export async function fetchEsportsAndWsop(): Promise<{
   const apiKey = process.env.PANDASCORE_API_KEY?.trim();
 
   if (!apiKey) {
-    return { ok: true, wsop: curated.wsop, esports: curated.esports };
+    return { ok: false, wsop: curated.wsop, esports: [] };
   }
 
   const headers = { Authorization: `Bearer ${apiKey}` };
@@ -1571,7 +1541,7 @@ export async function fetchEsportsAndWsop(): Promise<{
       m.streams_list?.find((s) => s.main && (s.raw_url || s.embed_url)) ?? m.streams_list?.[0];
     const streamUrl = mainStream?.raw_url || mainStream?.embed_url || undefined;
     const hash = deterministicHash(`ps:${m.id}`);
-    const volumeUsdc = 950000 + (hash % 1600000);
+    const volumeUsdc = 0;
     const initialL = 380000 + (hash % 180000);
 
     const feed: EsportsLiveFeed = {
@@ -1607,10 +1577,10 @@ export async function fetchEsportsAndWsop(): Promise<{
       remainingSec: isRunning ? 1400 : 3600,
       feeBps: 35,
       volumeUsdc,
-      tradersCount: Math.round(volumeUsdc / 780),
-      viewersCount: 6400 + (hash % 12000),
+      tradersCount: 0,
+      viewersCount: 0,
       history: buildSmoothHistory(`ps-h:${m.id}`, yesProb, ["-30m", "-20m", "-10m", "Now"]),
-      recentFills: makeRecentFills(`ps-f:${m.id}`, yesProb, volumeUsdc),
+      recentFills: [],
       liveFeed: feed,
       resolutionRule: `Resolves YES upon official PandaScore match #${m.id} victory for ${oppA.name}.`,
       programPda: makeProgramPda(`ps:${m.id}`),
@@ -1623,7 +1593,7 @@ export async function fetchEsportsAndWsop(): Promise<{
   }
 
   if (mapped.length === 0) {
-    return { ok: true, wsop: curated.wsop, esports: curated.esports };
+    return { ok: false, wsop: curated.wsop, esports: [] };
   }
 
   return { ok: true, wsop: curated.wsop, esports: mapped };
@@ -1717,32 +1687,31 @@ async function computeLiveMarketsPayload(
       ? esportsSettled.value
       : { ok: false, wsop: esportsFallback.wsop, esports: esportsFallback.esports };
 
-  const sportsMarkets =
-    espnResult.ok && espnResult.markets.length > 0
-      ? espnResult.markets
-      : INITIAL_MARKETS.filter((m) => m.category === "sports");
+  const hasLiveSports = espnResult.ok && espnResult.markets.length > 0;
+  const hasLiveTokens = cgResult.ok && cgResult.markets.length > 0;
+  const hasLiveEsports = esportsResult.ok && esportsResult.esports.length > 0;
+  const anyLiveUpstream = hasLiveSports || hasLiveTokens || hasLiveEsports;
 
-  const tokenMarkets =
-    cgResult.ok && cgResult.markets.length > 0
-      ? cgResult.markets
-      : INITIAL_MARKETS.filter((m) => m.category === "tokens");
+  // Only emit markets backed by live upstreams; degrade to INITIAL_MARKETS solely on total upstream outage
+  const sportsMarkets = hasLiveSports ? espnResult.markets : [];
+  const tokenMarkets = hasLiveTokens ? cgResult.markets : [];
+  const esportsMarkets = hasLiveEsports ? esportsResult.esports : [];
 
-  // Keep curated RWA sprint alongside live Solana DEX sprints when CoinGecko succeeds
-  const rwaMarket = INITIAL_MARKETS.find((m) => m.id === "cg-nvda-tsla-rwa");
-  const finalTokenMarkets =
-    cgResult.ok && rwaMarket && !tokenMarkets.some((m) => m.id === rwaMarket.id)
-      ? [...tokenMarkets, rwaMarket]
-      : tokenMarkets;
-
-  // Interleave top live items cleanly and enforce unique market IDs
-  const combined: KindredMarket[] = [
-    ...sportsMarkets.slice(0, 2),
-    ...finalTokenMarkets.slice(0, 2),
-    esportsResult.wsop,
-    ...esportsResult.esports,
-    ...sportsMarkets.slice(2),
-    ...finalTokenMarkets.slice(2),
-  ];
+  const combined: KindredMarket[] = anyLiveUpstream
+    ? [
+        ...sportsMarkets.slice(0, 2),
+        ...tokenMarkets.slice(0, 2),
+        ...esportsMarkets,
+        ...sportsMarkets.slice(2),
+        ...tokenMarkets.slice(2),
+      ]
+    : INITIAL_MARKETS.map((m) => ({
+        ...m,
+        volumeUsdc: 0,
+        tradersCount: 0,
+        viewersCount: 0,
+        recentFills: [],
+      }));
 
   const seenIds = new Set<string>();
   const deduped: KindredMarket[] = [];
@@ -1774,7 +1743,7 @@ async function computeLiveMarketsPayload(
   });
 
   return {
-    degraded: espnDegraded || cgDegraded || !esportsResult.ok,
+    degraded: espnDegraded || cgDegraded,
     payload: {
       markets,
       sources: {
@@ -1784,7 +1753,7 @@ async function computeLiveMarketsPayload(
           count: cgResult.markets.length,
           mode: cgResult.ok ? cgResult.mode : "fallback",
         },
-        esports: { ok: esportsResult.ok, count: esportsResult.esports.length + 1 },
+        esports: { ok: hasLiveEsports, count: esportsMarkets.length },
         polymarket: { ok: polyResult.ok, matched: polymarketMatched },
       },
       updatedAt: new Date().toISOString(),

@@ -183,6 +183,17 @@ test("live-feeds invariant: in-flight deduplication, cache reuse, and malformed 
     const ids = new Set(a.markets.map((m) => m.id));
     assert.equal(ids.size, a.markets.length);
     assert.equal(a.markets.filter((m) => m.featured).length, 1);
+
+    // Honesty invariants: zero synthetic recent fills, zero fabricated ESPN volume, no mock poker/esports fallback when live feeds succeed
+    for (const m of a.markets) {
+      assert.deepEqual(m.recentFills, [], `Live feed market ${m.id} must not emit synthetic fills`);
+      if (m.dataSource === "espn") {
+        assert.equal(m.volumeUsdc, 0, `ESPN paper market ${m.id} must not fabricate Kindred volume`);
+        assert.equal(m.tradersCount, 0, `ESPN paper market ${m.id} must not fabricate trader counts`);
+      }
+      assert.notEqual(m.category, "poker", "Healthy live feeds must not inject hardcoded mock poker market");
+      assert.notEqual(m.id, "cg-nvda-tsla-rwa", "Healthy live feeds must not inject hardcoded mock RWA market");
+    }
   } finally {
     globalThis.fetch = origFetch;
     resetLiveFeedsCache();

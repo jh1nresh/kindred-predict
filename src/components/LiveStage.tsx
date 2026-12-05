@@ -22,7 +22,6 @@ import { parseStreamEmbedUrl } from "@/lib/streams";
 
 interface LiveStageProps {
   market: KindredMarket;
-  liveSim: boolean;
 }
 
 interface StreamPreset {
@@ -64,7 +63,7 @@ const getClientHostname = () =>
     : "localhost";
 const getServerHostname = () => "localhost";
 
-export function LiveStage({ market, liveSim }: LiveStageProps) {
+export function LiveStage({ market }: LiveStageProps) {
   const { liveFeed } = market;
   const hostname = useSyncExternalStore(
     subscribeNoop,
@@ -121,7 +120,7 @@ export function LiveStage({ market, liveSim }: LiveStageProps) {
     [liveFeed.kind]
   );
 
-  const isLive = market.status === "live" && liveSim;
+  const isLive = market.status === "live";
   const isTokenMarket = liveFeed.kind === "tokens";
   const isVideoVisible = isTokenMarket ? tokenStreamOpen : showStream;
   const isRaceChartVisible = isTokenMarket && showRaceChart && !tokenStreamOpen;

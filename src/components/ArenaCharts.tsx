@@ -972,7 +972,9 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--ink-muted)]">Market account PDA</span>
                 <span className="font-mono text-[var(--ink-secondary)]">
-                  {market.programPda}
+                  {market.isOnchain && market.onchainMarketPda
+                    ? market.onchainMarketPda
+                    : "Paper · Ref (not deployed on-chain)"}
                 </span>
               </div>
 
