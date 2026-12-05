@@ -76,6 +76,13 @@ export interface TokenBattleFeed {
 
 export type LiveFeed = SportsLiveFeed | PokerLiveFeed | EsportsLiveFeed | TokenBattleFeed;
 
+export interface ExternalVenueRef {
+  venue: "Polymarket";
+  yesProb: number; // 0..1 aligned to Kindred's YES side
+  volumeUsd?: number;
+  url?: string;
+}
+
 export interface KindredMarket {
   id: string;
   slug: string;
@@ -119,6 +126,7 @@ export interface KindredMarket {
   onchainVaultPda?: string;
   onchainEffectiveL?: number;
   onchainCollateralVaultUsdc?: number;
+  externalRef?: ExternalVenueRef;
 }
 
 export const PREDICT_PROGRAM_ID = "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y";

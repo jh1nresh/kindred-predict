@@ -12,7 +12,9 @@ import { KindredMarket, PREDICT_PROGRAM_ID } from "@/data/markets";
 import {
   formatCompactUsd,
   formatCtaAmount,
+  formatProbCents,
   formatShares,
+  formatSignedCentsDelta,
   formatSignedUsd,
   formatUsdPrecise,
   safeNumber,
@@ -673,6 +675,48 @@ export function TradeTicket({
                   {formatUsdPrecise(quote.feeUsdc)} ({(safeFeeBps / 100).toFixed(2)}%)
                 </span>
               </div>
+              {market.externalRef &&
+                Number.isFinite(market.externalRef.yesProb) && (() => {
+                  const refProb = Math.min(
+                    1,
+                    Math.max(0, market.externalRef.yesProb)
+                  );
+                  const deltaCents = (safeYes - refProb) * 100;
+                  const deltaClass =
+                    Math.abs(deltaCents) < 0.05
+                      ? "text-[var(--ink-muted)]"
+                      : deltaCents > 0
+                        ? "text-[var(--yes-text)]"
+                        : "text-[var(--no-text)]";
+                  return (
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-hairline)]">
+                      {market.externalRef.url ? (
+                        <a
+                          href={market.externalRef.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)] shrink-0 transition-colors duration-150"
+                        >
+                          <span>Polymarket ref</span>
+                          <ExternalLink
+                            className="w-3 h-3 shrink-0"
+                            strokeWidth={1.5}
+                          />
+                        </a>
+                      ) : (
+                        <span className="text-[var(--ink-muted)] shrink-0">
+                          Polymarket ref
+                        </span>
+                      )}
+                      <span className="font-mono-num text-[var(--ink-secondary)] whitespace-nowrap">
+                        {formatProbCents(refProb)}{" "}
+                        <span className={deltaClass}>
+                          (Δ {formatSignedCentsDelta(deltaCents)})
+                        </span>
+                      </span>
+                    </div>
+                  );
+                })()}
               <div className="flex items-center justify-between gap-2 pt-1">
                 <span className="text-[var(--ink-primary)] font-medium shrink-0">
                   Potential payout

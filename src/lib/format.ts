@@ -128,6 +128,19 @@ export function formatSignedPct(val: number, decimals = 1): string {
   return `${sign}${normalized.toFixed(safeDec)}%`;
 }
 
+export function formatProbCents(prob: number): string {
+  const n = safeNumber(prob, 0.5);
+  const clamped = Math.min(1, Math.max(0, n));
+  return `${(clamped * 100).toFixed(1)}¢`;
+}
+
+export function formatSignedCentsDelta(deltaCents: number): string {
+  const n = safeNumber(deltaCents, 0);
+  const normalized = Math.abs(n) < 0.05 ? 0 : n;
+  const sign = normalized > 0 ? "+" : normalized < 0 ? "-" : "";
+  return `${sign}${Math.abs(normalized).toFixed(1)}¢`;
+}
+
 /**
  * Formats token spot prices cleanly across 12+ orders of magnitude,
  * including Solana micro-cap tokens like $0.0000000123 -> $0.0₇123.

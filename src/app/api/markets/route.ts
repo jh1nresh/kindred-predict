@@ -20,6 +20,7 @@ export async function GET() {
           espn: { ok: false, count: 0 },
           coingecko: { ok: false, count: 0, mode: "fallback" as const },
           esports: { ok: false, count: 0 },
+          polymarket: { ok: false, matched: 0 },
         },
         updatedAt: new Date().toISOString(),
       },
