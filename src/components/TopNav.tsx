@@ -30,13 +30,14 @@ import { KindredEmblem } from "./KindredEmblem";
 import { useKindredWallet, type WalletMode } from "./KindredWalletProvider";
 
 interface TopNavProps {
-  activeView: "lobby" | "arena";
-  activeNavSection: "markets" | "liquidity";
-  onGoLobby: () => void;
-  onGoLiquidity: () => void;
+  activeView: "lobby" | "portfolio" | "arena";
+  onGoMarkets: () => void;
+  onGoPortfolio: () => void;
+  positionCount: number;
   searchQuery: string;
   onSearchChange: (q: string) => void;
-  onOpenCreate: () => void;
+  curatorMode?: boolean;
+  onOpenCreate?: () => void;
 }
 
 function getWalletModeLabel(mode: WalletMode): string {
@@ -54,11 +55,12 @@ function getWalletModeDetail(mode: WalletMode): string {
 
 export function TopNav({
   activeView,
-  activeNavSection,
-  onGoLobby,
-  onGoLiquidity,
+  onGoMarkets,
+  onGoPortfolio,
+  positionCount,
   searchQuery,
   onSearchChange,
+  curatorMode = false,
   onOpenCreate,
 }: TopNavProps) {
   const {
@@ -109,8 +111,8 @@ export function TopNav({
 
       if (e.key === "/" && !isTyping && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
-        if (activeView === "arena") {
-          onGoLobby();
+        if (activeView !== "lobby") {
+          onGoMarkets();
         }
         searchInputRef.current?.focus();
       } else if (
@@ -129,7 +131,7 @@ export function TopNav({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeView, menuOpen, onGoLobby, onSearchChange, searchQuery]);
+  }, [activeView, menuOpen, onGoMarkets, onSearchChange, searchQuery]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -224,10 +226,10 @@ export function TopNav({
     <header className="sticky top-0 z-40 safe-top border-b border-[var(--border-hairline)] bg-[var(--bg-void)]/95 backdrop-blur-md">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
         {/* Left: Emblem + Wordmark + Quiet Navigation */}
-        <div className="flex items-center gap-6 min-w-0">
+        <div className="flex items-center gap-4 sm:gap-6 min-w-0">
           <button
             type="button"
-            onClick={onGoLobby}
+            onClick={onGoMarkets}
             className="flex items-center gap-2.5 shrink-0 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
           >
             <KindredEmblem className="w-6 h-6" />
@@ -236,12 +238,12 @@ export function TopNav({
             </span>
           </button>
 
-          <nav className="hidden md:flex items-center gap-5" aria-label="Primary">
+          <nav className="flex items-center gap-3 sm:gap-5" aria-label="Primary">
             <button
               type="button"
-              onClick={onGoLobby}
+              onClick={onGoMarkets}
               className={`rounded-md px-1 py-1 text-sm font-medium transition-colors duration-150 ${
-                activeView === "lobby" && activeNavSection === "markets"
+                activeView === "lobby"
                   ? "text-[var(--ink-primary)]"
                   : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
               }`}
@@ -250,22 +252,29 @@ export function TopNav({
             </button>
             <button
               type="button"
-              onClick={onGoLiquidity}
-              className={`rounded-md px-1 py-1 text-sm font-medium transition-colors duration-150 ${
-                activeView === "lobby" && activeNavSection === "liquidity"
+              onClick={onGoPortfolio}
+              className={`rounded-md px-1 py-1 text-sm font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ${
+                activeView === "portfolio"
                   ? "text-[var(--ink-primary)]"
                   : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
               }`}
             >
-              Liquidity
+              <span>Portfolio</span>
+              {positionCount > 0 && (
+                <span className="h-4 min-w-4 px-1 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-hairline)] font-mono-num text-xs text-[var(--ink-secondary)] inline-flex items-center justify-center leading-none">
+                  {positionCount}
+                </span>
+              )}
             </button>
-            <button
-              type="button"
-              onClick={onOpenCreate}
-              className="rounded-md px-1 py-1 text-sm font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition-colors duration-150"
-            >
-              New market
-            </button>
+            {curatorMode && onOpenCreate && (
+              <button
+                type="button"
+                onClick={onOpenCreate}
+                className="hidden md:inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-[var(--kindred-lamb)] bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] transition-colors duration-150"
+              >
+                <span>Curator · New market</span>
+              </button>
+            )}
           </nav>
         </div>
 
@@ -286,7 +295,7 @@ export function TopNav({
               autoCorrect="off"
               value={searchQuery}
               onChange={(e) => {
-                if (activeView === "arena") onGoLobby();
+                if (activeView !== "lobby") onGoMarkets();
                 onSearchChange(e.target.value);
               }}
               placeholder="Search markets"
@@ -343,16 +352,18 @@ export function TopNav({
             Data by CoinGecko API
           </span>
 
-          {/* Mobile New Market Trigger */}
-          <button
-            type="button"
-            onClick={onOpenCreate}
-            aria-label="New market"
-            title="Create pm-AMM market"
-            className="btn-crisp md:hidden h-10 w-10 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] shrink-0"
-          >
-            <Plus className="w-4 h-4" strokeWidth={1.5} />
-          </button>
+          {/* Mobile Curator-only New Market Trigger */}
+          {curatorMode && onOpenCreate && (
+            <button
+              type="button"
+              onClick={onOpenCreate}
+              aria-label="Curator: New market"
+              title="Curator: Create pm-AMM market"
+              className="btn-crisp md:hidden h-10 w-10 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center justify-center text-[var(--kindred-lamb)] shrink-0"
+            >
+              <Plus className="w-4 h-4" strokeWidth={1.5} />
+            </button>
+          )}
 
           {/* Wallet Trigger + Popover */}
           <div ref={walletMenuRef} className="relative shrink-0">

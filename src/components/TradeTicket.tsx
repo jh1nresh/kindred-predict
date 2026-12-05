@@ -29,16 +29,21 @@ import {
 import {
   PM_AMM_SWAP_FEE_BPS,
   solscanTxUrl,
+  type SolanaNetwork,
 } from "@/lib/solana-config";
 import { useKindredWallet } from "./KindredWalletProvider";
 
 export interface UserPosition {
+  id?: string;
   marketId: string;
   question: string;
   side: "YES" | "NO";
   shares: number;
   costUsdc: number;
   avgPrice: number;
+  isOnchain?: boolean;
+  txSignature?: string;
+  network?: SolanaNetwork;
 }
 
 interface TradeTicketProps {

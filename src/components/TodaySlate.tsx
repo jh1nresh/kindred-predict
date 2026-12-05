@@ -31,6 +31,7 @@ interface TodaySlateProps {
 }
 
 function getLeagueBadge(market: KindredMarket): string {
+  if (market.isOnchain) return "On-chain";
   if (market.league) return market.league;
   if (market.liveFeed.kind === "sports") {
     const raw = market.liveFeed.league.toUpperCase();
@@ -50,6 +51,9 @@ function getLeagueBadge(market: KindredMarket): string {
 }
 
 function getClockStatus(market: KindredMarket): string {
+  if (market.isOnchain) {
+    return market.onchainNetwork === "mainnet" ? "Mainnet" : "Devnet";
+  }
   const feed = market.liveFeed;
   if (feed.kind === "sports") {
     return feed.clockLabel.replace("·", "").replace(/\s+/g, " ").trim();
@@ -65,6 +69,7 @@ function getClockStatus(market: KindredMarket): string {
 }
 
 function getBucketKey(market: KindredMarket): string {
+  if (market.isOnchain) return "On-chain";
   const league = getLeagueBadge(market);
   if (league === "NBA" || league === "NHL" || league === "NFL") return league;
   if (market.category === "tokens") return "Solana DEX";
@@ -91,12 +96,31 @@ function formatUpdatedAgo(
   return `Updated ${Math.floor(hrs / 24)}d ago`;
 }
 
+function formatSlateRightMeta(market: KindredMarket): string {
+  if (market.isOnchain) {
+    return market.volumeUsdc > 0
+      ? `Vault ${formatCompactUsd(market.volumeUsdc)}`
+      : "On-chain";
+  }
+  if (
+    market.externalRef?.volumeUsd !== undefined &&
+    market.externalRef.volumeUsd > 0
+  ) {
+    return `Poly ${formatCompactUsd(market.externalRef.volumeUsd)}`;
+  }
+  if (market.dataSource === "coingecko" && market.volumeUsdc > 0) {
+    return `DEX ${formatCompactUsd(market.volumeUsdc)}`;
+  }
+  return "Paper · Ref";
+}
+
 function formatSourceSummary(sources: MarketSourcesMeta | null): string {
   if (!sources) return "Connecting live feeds";
   const active: string[] = [];
   if (sources.espn.ok) active.push("ESPN");
   if (sources.coingecko.ok) active.push("CoinGecko");
-  if (active.length === 0) return "Curated live slate";
+  if (sources.polymarket?.ok) active.push("Polymarket");
+  if (active.length === 0) return "On-chain · Live feeds";
   return `${active.join(" · ")} live`;
 }
 
@@ -123,6 +147,7 @@ export const TodaySlate = React.memo(function TodaySlate({
     const pool = preferred.length >= 4 ? preferred : markets;
 
     const bucketOrder = [
+      "On-chain",
       "NBA",
       "Solana DEX",
       "NHL",
@@ -258,9 +283,11 @@ export const TodaySlate = React.memo(function TodaySlate({
                 <span className="inline-flex items-center gap-1.5 min-w-0">
                   <span
                     className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      market.status === "live"
-                        ? "bg-[var(--yes)] animate-live-dot"
-                        : "bg-[var(--kindred-wolf)]"
+                      market.isOnchain
+                        ? "bg-[var(--kindred-lamb)]"
+                        : market.status === "live"
+                          ? "bg-[var(--yes)] animate-live-dot"
+                          : "bg-[var(--kindred-wolf)]"
                     }`}
                   />
                   <span
@@ -280,6 +307,20 @@ export const TodaySlate = React.memo(function TodaySlate({
 
               {/* Middle Row: Matchup / Pair */}
               <div className="w-full min-w-0 space-y-0.5">
+                {market.isOnchain ? (
+                  <>
+                    <div
+                      title={market.question}
+                      className="text-sm font-medium text-[var(--ink-primary)] truncate"
+                    >
+                      {market.question}
+                    </div>
+                    <div className="text-xs text-[var(--ink-muted)] truncate">
+                      pm-AMM · 2.00% fee
+                    </div>
+                  </>
+                ) : (
+                  <>
                 {feed.kind === "sports" && (
                   <>
                     <div
@@ -374,6 +415,8 @@ export const TodaySlate = React.memo(function TodaySlate({
                     </div>
                   </>
                 )}
+                  </>
+                )}
               </div>
 
               {/* Bottom Row: Inline Yes/No Odds + Quiet Volume */}
@@ -387,7 +430,7 @@ export const TodaySlate = React.memo(function TodaySlate({
                   </span>
                 </div>
                 <span className="text-[var(--ink-muted)] shrink-0 whitespace-nowrap">
-                  {formatCompactUsd(market.volumeUsdc)}
+                  {formatSlateRightMeta(market)}
                 </span>
               </div>
             </button>
