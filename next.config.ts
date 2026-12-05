@@ -5,6 +5,11 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
+    resolveAlias: {
+      fs: { browser: false },
+      os: { browser: false },
+      path: { browser: false },
+    },
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],

@@ -110,6 +110,15 @@ export interface KindredMarket {
   dataSource?: MarketDataSource;
   trending?: boolean;
   startsAtIso?: string;
+  onchainMarketPda?: string;
+  onchainNetwork?: "devnet" | "mainnet";
+  isOnchain?: boolean;
+  onchainMarketId?: string;
+  onchainCreator?: string;
+  onchainEndTs?: number;
+  onchainVaultPda?: string;
+  onchainEffectiveL?: number;
+  onchainCollateralVaultUsdc?: number;
 }
 
 export const PREDICT_PROGRAM_ID = "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y";

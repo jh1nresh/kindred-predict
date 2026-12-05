@@ -1,9 +1,30 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  ExternalLink,
+  Loader2,
+  X,
+} from "lucide-react";
 import { KindredMarket } from "@/data/markets";
+import { formatUsdPrecise, safeNumber } from "@/lib/format";
 import { calibrateFromVolatility } from "@/lib/pm-amm";
+import {
+  buildCreateMarketTransaction,
+  decodePmAmmError,
+} from "@/lib/pm-amm-onchain";
+import {
+  PM_AMM_MAX_NAME_BYTES,
+  PM_AMM_PROGRAM_ID,
+  PM_AMM_SWAP_FEE_BPS,
+  shortenAddress,
+  solscanAccountUrl,
+  solscanTxUrl,
+  type SolanaNetwork,
+} from "@/lib/solana-config";
+import { useKindredWallet } from "./KindredWalletProvider";
 
 interface CreateMarketModalProps {
   open: boolean;
@@ -11,11 +32,30 @@ interface CreateMarketModalProps {
   onCreate: (market: KindredMarket) => void;
 }
 
+interface DeployedReceipt {
+  marketPda: string;
+  signature: string;
+  network: SolanaNetwork;
+  question: string;
+}
+
 export function CreateMarketModal({
   open,
   onClose,
   onCreate,
 }: CreateMarketModalProps) {
+  const {
+    authenticated,
+    privyEnabled,
+    walletMode,
+    address,
+    network,
+    usdcBalance,
+    login,
+    signAndSendTransaction,
+    refreshBalances,
+  } = useKindredWallet();
+
   const [template, setTemplate] = useState<"tokens" | "sports">("tokens");
   const [question, setQuestion] = useState(
     "Will JUP outperform RAY over the next 60 minutes?"
@@ -24,26 +64,167 @@ export function CreateMarketModal({
   const [assetB, setAssetB] = useState("RAY");
   const [durationMins, setDurationMins] = useState(60);
   const [volPct, setVolPct] = useState(58);
+  const [initialLiqStr, setInitialLiqStr] = useState("10");
+  const [deploying, setDeploying] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<DeployedReceipt | null>(null);
   const seqRef = useRef(1);
 
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !deploying) onClose();
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [open, onClose]);
+  }, [open, deploying, onClose]);
 
   if (!open) return null;
 
+  const canDeployOnchain = Boolean(
+    authenticated && walletMode !== "demo" && address
+  );
+  const usdcSymbol =
+    canDeployOnchain && network === "devnet" ? "mUSDC" : "USDC";
+
   const safeAssetA = assetA.trim().toUpperCase() || "TOKENA";
   const safeAssetB = assetB.trim().toUpperCase() || "TOKENB";
-  const safeVol = Number.isFinite(volPct) ? Math.min(300, Math.max(10, volPct)) : 45;
+  const safeVol = Number.isFinite(volPct)
+    ? Math.min(300, Math.max(10, volPct))
+    : 45;
   const calibration = calibrateFromVolatility(safeVol, durationMins);
+  const initialLiqUsdc = Math.max(0, Number.parseFloat(initialLiqStr) || 0);
+  const safeBalance = Math.max(0, safeNumber(usdcBalance, 0));
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const resolvedQuestion =
+    question.trim() ||
+    (template === "tokens"
+      ? `Will ${safeAssetA} outperform ${safeAssetB} in ${durationMins}m?`
+      : "Custom live match outcome");
+
+  const handleClose = () => {
+    if (deploying) return;
+    setErrorMsg(null);
+    setReceipt(null);
+    onClose();
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (deploying) return;
+    setErrorMsg(null);
+
+    if (canDeployOnchain && address) {
+      if (initialLiqUsdc > safeBalance) {
+        setErrorMsg(
+          `Initial liquidity (${formatUsdPrecise(initialLiqUsdc)}) exceeds available ${usdcSymbol} balance.`
+        );
+        return;
+      }
+
+      setDeploying(true);
+      try {
+        const durationSec = Math.max(300, durationMins * 60);
+        const built = await buildCreateMarketTransaction({
+          network,
+          creatorPubkey: address,
+          question: resolvedQuestion,
+          durationSec,
+          initialYesProb: 0.5,
+          initialLiquidityUsdc: initialLiqUsdc,
+        });
+
+        const signature = await signAndSendTransaction(built.transaction);
+        await refreshBalances();
+
+        const clusterLabel =
+          network === "devnet" ? "Solana Devnet" : "Solana Mainnet";
+        const newOnchainMarket: KindredMarket = {
+          id: `onchain-${network}-${built.marketPda}`,
+          slug: built.marketPda.toLowerCase(),
+          category: template === "tokens" ? "tokens" : "sports",
+          categoryLabel:
+            network === "devnet" ? "On-chain Devnet" : "On-chain Mainnet",
+          status: "live",
+          question: resolvedQuestion,
+          lambLabel:
+            template === "tokens" ? `${safeAssetA} leads` : "YES outcome",
+          wolfLabel:
+            template === "tokens" ? `${safeAssetB} leads` : "NO outcome",
+          yesProb: 0.5,
+          change24hPct: 0,
+          initialL: Math.max(1, initialLiqUsdc || 100),
+          totalDurationSec: durationSec,
+          remainingSec: durationSec,
+          feeBps: PM_AMM_SWAP_FEE_BPS,
+          volumeUsdc: initialLiqUsdc,
+          tradersCount: 1,
+          viewersCount: 1,
+          history: [
+            { t: "Seed", yesProb: 0.5 },
+            { t: "Now", yesProb: 0.5 },
+          ],
+          recentFills: [],
+          liveFeed: {
+            kind: "tokens",
+            dexVenue: `pm-AMM · ${clusterLabel}`,
+            assetA: {
+              symbol: "YES",
+              name: "YES Outcome Token",
+              priceUsd: 0.5,
+              changePct: 0,
+              series: [0, 0],
+            },
+            assetB: {
+              symbol: "NO",
+              name: "NO Outcome Token",
+              priceUsd: 0.5,
+              changePct: 0,
+              series: [0, 0],
+            },
+            realizedVolPct: safeVol,
+            fairYesProb: 0.5,
+            calibratedFeeBps: PM_AMM_SWAP_FEE_BPS,
+          },
+          resolutionRule: `Settled on-chain via pm-AMM program (${shortenAddress(PM_AMM_PROGRAM_ID)}) by market authority ${shortenAddress(address)}.`,
+          programPda: built.marketPda,
+          league: "Solana DEX",
+          onchainMarketPda: built.marketPda,
+          onchainNetwork: network,
+          isOnchain: true,
+          onchainMarketId: String(built.marketId),
+          onchainCreator: address,
+          onchainEndTs: built.endTs,
+          onchainCollateralVaultUsdc: initialLiqUsdc,
+        };
+
+        onCreate(newOnchainMarket);
+        setReceipt({
+          marketPda: built.marketPda,
+          signature,
+          network,
+          question: resolvedQuestion,
+        });
+      } catch (err) {
+        const msg = decodePmAmmError(err);
+        const lower = msg.toLowerCase();
+        if (
+          lower.includes("rejected") ||
+          lower.includes("canceled") ||
+          lower.includes("cancelled")
+        ) {
+          setErrorMsg("Transaction canceled in wallet.");
+        } else if (lower.includes("insufficient") || lower.includes("0x1")) {
+          setErrorMsg("Insufficient SOL or USDC balance to deploy market.");
+        } else {
+          setErrorMsg(msg);
+        }
+      } finally {
+        setDeploying(false);
+      }
+      return;
+    }
+
     const id = `custom-${seqRef.current++}`;
     const newMarket: KindredMarket = {
       id,
@@ -51,11 +232,7 @@ export function CreateMarketModal({
       category: template === "tokens" ? "tokens" : "sports",
       categoryLabel: template === "tokens" ? "Token sprint" : "Live sports",
       status: "live",
-      question:
-        question.trim() ||
-        (template === "tokens"
-          ? `Will ${safeAssetA} outperform ${safeAssetB} in ${durationMins}m?`
-          : "Custom live match outcome"),
+      question: resolvedQuestion,
       lambLabel: template === "tokens" ? `${safeAssetA} leads` : "Yes outcome",
       wolfLabel: template === "tokens" ? `${safeAssetB} leads` : "No outcome",
       yesProb: 0.5,
@@ -98,7 +275,8 @@ export function CreateMarketModal({
               clockLabel: "Q1 12:00",
               homeTeam: { name: "Home", code: "HOM", score: 0 },
               awayTeam: { name: "Away", code: "AWY", score: 0 },
-              momentumNote: "Fresh pm-AMM pool initialized via Commitment Vault",
+              momentumNote:
+                "Fresh pm-AMM pool initialized via Commitment Vault",
               playByPlay: [
                 {
                   clock: "00:00",
@@ -116,12 +294,12 @@ export function CreateMarketModal({
     };
 
     onCreate(newMarket);
-    onClose();
+    handleClose();
   };
 
   return (
     <div
-      onClick={onClose}
+      onClick={handleClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-market-title"
@@ -132,12 +310,14 @@ export function CreateMarketModal({
         className="modal-panel-enter w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto modal-scroll rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)]"
       >
         <div className="px-5 py-4 border-b border-[var(--border-hairline)] flex items-center justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <h2
               id="create-market-title"
               className="text-base font-medium text-[var(--ink-primary)]"
             >
-              New pm-AMM market
+              {canDeployOnchain
+                ? "Deploy on Solana (pm-AMM)"
+                : "New pm-AMM market"}
             </h2>
             <p className="text-xs text-[var(--ink-muted)] mt-0.5">
               Gaussian invariant with √(T − t) dynamic liquidity decay
@@ -145,194 +325,375 @@ export function CreateMarketModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
+            disabled={deploying}
             aria-label="Close modal"
-            className="btn-crisp h-10 w-10 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] shrink-0"
+            className="btn-crisp h-10 w-10 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] shrink-0 disabled:opacity-40"
           >
             <X className="w-4 h-4" strokeWidth={1.5} />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setTemplate("tokens");
-                setQuestion(
-                  `Will ${assetA} outperform ${assetB} over the next ${durationMins} minutes?`
-                );
-              }}
-              className={`btn-crisp p-3 rounded-lg border text-left ${
-                template === "tokens"
-                  ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
-                  : "bg-[var(--bg-void)] border-[var(--border-hairline)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)]"
-              }`}
-            >
-              <div className="font-medium text-[var(--ink-primary)]">
-                Token sprint
+        {receipt ? (
+          <div className="p-5 space-y-4 text-xs">
+            <div className="rounded-xl bg-[var(--yes-muted)] border border-[var(--yes-border)] p-4 space-y-2">
+              <div className="flex items-center gap-2 text-sm font-medium text-[var(--yes-text)]">
+                <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.5} />
+                <span>Market deployed on Solana</span>
               </div>
-              <div className="text-xs text-[var(--ink-muted)] mt-0.5">
-                CoinGecko Onchain
+              <p className="text-xs text-[var(--ink-primary)] leading-relaxed break-words">
+                {receipt.question}
+              </p>
+            </div>
+
+            <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] px-3.5 py-3 space-y-2 font-mono-num">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-sans text-[var(--ink-muted)]">Network</span>
+                <span className="text-[var(--ink-primary)]">
+                  {receipt.network === "devnet"
+                    ? "Solana Devnet"
+                    : "Solana Mainnet"}
+                </span>
               </div>
-            </button>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-sans text-[var(--ink-muted)]">
+                  Market PDA
+                </span>
+                <a
+                  href={solscanAccountUrl(receipt.marketPda, receipt.network)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={receipt.marketPda}
+                  className="inline-flex items-center gap-1 text-[var(--kindred-lamb)] hover:underline"
+                >
+                  <span>{shortenAddress(receipt.marketPda, 6)}</span>
+                  <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+                </a>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-sans text-[var(--ink-muted)]">
+                  Transaction
+                </span>
+                <a
+                  href={solscanTxUrl(receipt.signature, receipt.network)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[var(--ink-primary)] hover:underline"
+                >
+                  <span>{shortenAddress(receipt.signature, 6)}</span>
+                  <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+                </a>
+              </div>
+            </div>
 
             <button
               type="button"
-              onClick={() => {
-                setTemplate("sports");
-                setQuestion("Will Knicks beat Heat in regulation?");
-              }}
-              className={`btn-crisp p-3 rounded-lg border text-left ${
-                template === "sports"
-                  ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
-                  : "bg-[var(--bg-void)] border-[var(--border-hairline)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)]"
-              }`}
+              onClick={handleClose}
+              className="btn-crisp w-full h-11 sm:h-10 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] font-medium text-sm"
             >
-              <div className="font-medium text-[var(--ink-primary)]">
-                Live event
-              </div>
-              <div className="text-xs text-[var(--ink-muted)] mt-0.5">
-                Continuous clock
-              </div>
+              Open arena
             </button>
           </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
+            {/* Execution Mode Banner */}
+            <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] px-3 py-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    canDeployOnchain
+                      ? "bg-[var(--kindred-lamb)]"
+                      : "bg-[var(--ink-muted)]"
+                  }`}
+                />
+                <span className="text-xs text-[var(--ink-secondary)] truncate">
+                  {canDeployOnchain
+                    ? `Live on-chain deploy · ${network === "devnet" ? "Devnet" : "Mainnet"}`
+                    : "Paper mode · Local preview arena"}
+                </span>
+              </div>
+              {!canDeployOnchain && (
+                <button
+                  type="button"
+                  onClick={login}
+                  className="text-xs font-medium text-[var(--kindred-lamb)] hover:underline shrink-0"
+                >
+                  {privyEnabled ? "Sign in" : "Connect wallet"}
+                </button>
+              )}
+            </div>
 
-          {template === "tokens" && (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setTemplate("tokens");
+                  setQuestion(
+                    `Will ${assetA} outperform ${assetB} over the next ${durationMins} minutes?`
+                  );
+                }}
+                className={`btn-crisp p-3 rounded-lg border text-left ${
+                  template === "tokens"
+                    ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
+                    : "bg-[var(--bg-void)] border-[var(--border-hairline)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)]"
+                }`}
+              >
+                <div className="font-medium text-[var(--ink-primary)]">
+                  Token sprint
+                </div>
+                <div className="text-xs text-[var(--ink-muted)] mt-0.5">
+                  CoinGecko Onchain
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setTemplate("sports");
+                  setQuestion("Will Knicks beat Heat in regulation?");
+                }}
+                className={`btn-crisp p-3 rounded-lg border text-left ${
+                  template === "sports"
+                    ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
+                    : "bg-[var(--bg-void)] border-[var(--border-hairline)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)]"
+                }`}
+              >
+                <div className="font-medium text-[var(--ink-primary)]">
+                  Live event
+                </div>
+                <div className="text-xs text-[var(--ink-muted)] mt-0.5">
+                  Continuous clock
+                </div>
+              </button>
+            </div>
+
+            {template === "tokens" && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="min-w-0">
+                  <label
+                    htmlFor="create-asset-a"
+                    className="block text-xs text-[var(--ink-muted)] mb-1.5"
+                  >
+                    Asset A (Yes)
+                  </label>
+                  <input
+                    id="create-asset-a"
+                    maxLength={16}
+                    autoCapitalize="characters"
+                    autoCorrect="off"
+                    value={assetA}
+                    onChange={(e) => {
+                      setAssetA(e.target.value);
+                      setQuestion(
+                        `Will ${e.target.value.toUpperCase()} outperform ${assetB.toUpperCase()} over the next ${durationMins} minutes?`
+                      );
+                    }}
+                    className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label
+                    htmlFor="create-asset-b"
+                    className="block text-xs text-[var(--ink-muted)] mb-1.5"
+                  >
+                    Asset B (No)
+                  </label>
+                  <input
+                    id="create-asset-b"
+                    maxLength={16}
+                    autoCapitalize="characters"
+                    autoCorrect="off"
+                    value={assetB}
+                    onChange={(e) => {
+                      setAssetB(e.target.value);
+                      setQuestion(
+                        `Will ${assetA.toUpperCase()} outperform ${e.target.value.toUpperCase()} over the next ${durationMins} minutes?`
+                      );
+                    }}
+                    className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label
+                  htmlFor="create-market-question"
+                  className="text-xs text-[var(--ink-muted)]"
+                >
+                  Market question
+                </label>
+                {canDeployOnchain && (
+                  <span className="font-mono-num text-xs text-[var(--ink-muted)]">
+                    {Math.min(question.length, PM_AMM_MAX_NAME_BYTES)}/{PM_AMM_MAX_NAME_BYTES}B
+                  </span>
+                )}
+              </div>
+              <input
+                id="create-market-question"
+                maxLength={canDeployOnchain ? PM_AMM_MAX_NAME_BYTES : 160}
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 text-base sm:text-sm text-[var(--ink-primary)] transition-colors duration-150"
+              />
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div className="min-w-0">
                 <label
-                  htmlFor="create-asset-a"
+                  htmlFor="create-duration"
                   className="block text-xs text-[var(--ink-muted)] mb-1.5"
                 >
-                  Asset A (Yes)
+                  Duration
                 </label>
-                <input
-                  id="create-asset-a"
-                  maxLength={16}
-                  autoCapitalize="characters"
-                  autoCorrect="off"
-                  value={assetA}
-                  onChange={(e) => {
-                    setAssetA(e.target.value);
-                    setQuestion(
-                      `Will ${e.target.value.toUpperCase()} outperform ${assetB.toUpperCase()} over the next ${durationMins} minutes?`
-                    );
-                  }}
+                <select
+                  id="create-duration"
+                  value={durationMins}
+                  onChange={(e) => setDurationMins(Number(e.target.value))}
                   className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
-                />
-              </div>
-              <div className="min-w-0">
-                <label
-                  htmlFor="create-asset-b"
-                  className="block text-xs text-[var(--ink-muted)] mb-1.5"
                 >
-                  Asset B (No)
-                </label>
-                <input
-                  id="create-asset-b"
-                  maxLength={16}
-                  autoCapitalize="characters"
-                  autoCorrect="off"
-                  value={assetB}
-                  onChange={(e) => {
-                    setAssetB(e.target.value);
-                    setQuestion(
-                      `Will ${assetA.toUpperCase()} outperform ${e.target.value.toUpperCase()} over the next ${durationMins} minutes?`
-                    );
-                  }}
-                  className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
-                />
+                  <option value={15}>15 minutes</option>
+                  <option value={60}>60 minutes</option>
+                  <option value={120}>2 hours</option>
+                  <option value={1440}>24 hours</option>
+                </select>
               </div>
+              {canDeployOnchain ? (
+                <div className="min-w-0">
+                  <label
+                    htmlFor="create-initial-liq"
+                    className="block text-xs text-[var(--ink-muted)] mb-1.5"
+                  >
+                    Seed liquidity ({usdcSymbol})
+                  </label>
+                  <input
+                    id="create-initial-liq"
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step={5}
+                    value={initialLiqStr}
+                    onChange={(e) => setInitialLiqStr(e.target.value)}
+                    className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
+                  />
+                </div>
+              ) : (
+                <div className="min-w-0">
+                  <label
+                    htmlFor="create-vol-pct"
+                    className="block text-xs text-[var(--ink-muted)] mb-1.5"
+                  >
+                    Realized volatility (σ %)
+                  </label>
+                  <input
+                    id="create-vol-pct"
+                    type="number"
+                    inputMode="numeric"
+                    min={10}
+                    max={300}
+                    value={Number.isFinite(volPct) ? volPct : ""}
+                    onChange={(e) => {
+                      const parsed = Number.parseFloat(e.target.value);
+                      setVolPct(Number.isFinite(parsed) ? parsed : 10);
+                    }}
+                    className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
+                  />
+                </div>
+              )}
             </div>
-          )}
 
-          <div>
-            <label
-              htmlFor="create-market-question"
-              className="block text-xs text-[var(--ink-muted)] mb-1.5"
+            <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] px-3.5 py-3 space-y-2 font-mono-num">
+              {canDeployOnchain ? (
+                <>
+                  <div className="flex justify-between text-[var(--ink-secondary)]">
+                    <span className="font-sans text-[var(--ink-muted)]">
+                      Program
+                    </span>
+                    <span
+                      title={PM_AMM_PROGRAM_ID}
+                      className="font-medium text-[var(--ink-primary)]"
+                    >
+                      {shortenAddress(PM_AMM_PROGRAM_ID)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[var(--ink-secondary)]">
+                    <span className="font-sans text-[var(--ink-muted)]">
+                      Seed deposit
+                    </span>
+                    <span className="font-medium text-[var(--ink-primary)]">
+                      {formatUsdPrecise(initialLiqUsdc)} {usdcSymbol}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[var(--ink-secondary)]">
+                    <span className="font-sans text-[var(--ink-muted)]">
+                      Protocol swap fee
+                    </span>
+                    <span className="font-medium text-[var(--kindred-lamb)]">
+                      {(PM_AMM_SWAP_FEE_BPS / 100).toFixed(2)}%
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex justify-between text-[var(--ink-secondary)]">
+                    <span className="font-sans text-[var(--ink-muted)]">
+                      Risk tier
+                    </span>
+                    <span className="font-medium text-[var(--ink-primary)]">
+                      {calibration.riskTier}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[var(--ink-secondary)]">
+                    <span className="font-sans text-[var(--ink-muted)]">
+                      Initial depth L₀
+                    </span>
+                    <span className="font-medium text-[var(--ink-primary)]">
+                      ${calibration.recommendedL0.toLocaleString("en-US")}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[var(--ink-secondary)]">
+                    <span className="font-sans text-[var(--ink-muted)]">
+                      LP protection fee
+                    </span>
+                    <span className="font-medium text-[var(--kindred-lamb)]">
+                      {(calibration.recommendedFeeBps / 100).toFixed(2)}%
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {errorMsg && (
+              <div
+                role="alert"
+                className="rounded-lg bg-[var(--no-muted)] border border-[var(--no-border)] px-3 py-2 flex items-start gap-2 text-xs text-[var(--no-text)]"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
+                <span className="break-words">{errorMsg}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={deploying}
+              className="btn-crisp w-full h-11 sm:h-10 px-4 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] font-medium text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
             >
-              Market question
-            </label>
-            <input
-              id="create-market-question"
-              maxLength={160}
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 text-base sm:text-sm text-[var(--ink-primary)] transition-colors duration-150"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="min-w-0">
-              <label
-                htmlFor="create-duration"
-                className="block text-xs text-[var(--ink-muted)] mb-1.5"
-              >
-                Duration
-              </label>
-              <select
-                id="create-duration"
-                value={durationMins}
-                onChange={(e) => setDurationMins(Number(e.target.value))}
-                className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
-              >
-                <option value={15}>15 minutes</option>
-                <option value={60}>60 minutes</option>
-                <option value={120}>2 hours</option>
-              </select>
-            </div>
-            <div className="min-w-0">
-              <label
-                htmlFor="create-vol-pct"
-                className="block text-xs text-[var(--ink-muted)] mb-1.5"
-              >
-                Realized volatility (σ %)
-              </label>
-              <input
-                id="create-vol-pct"
-                type="number"
-                inputMode="numeric"
-                min={10}
-                max={300}
-                value={Number.isFinite(volPct) ? volPct : ""}
-                onChange={(e) => {
-                  const parsed = Number.parseFloat(e.target.value);
-                  setVolPct(Number.isFinite(parsed) ? parsed : 10);
-                }}
-                className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
-              />
-            </div>
-          </div>
-
-          <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] px-3.5 py-3 space-y-2 font-mono-num">
-            <div className="flex justify-between text-[var(--ink-secondary)]">
-              <span className="font-sans text-[var(--ink-muted)]">Risk tier</span>
-              <span className="font-medium text-[var(--ink-primary)]">
-                {calibration.riskTier}
-              </span>
-            </div>
-            <div className="flex justify-between text-[var(--ink-secondary)]">
-              <span className="font-sans text-[var(--ink-muted)]">Initial depth L₀</span>
-              <span className="font-medium text-[var(--ink-primary)]">
-                ${calibration.recommendedL0.toLocaleString("en-US")}
-              </span>
-            </div>
-            <div className="flex justify-between text-[var(--ink-secondary)]">
-              <span className="font-sans text-[var(--ink-muted)]">LP protection fee</span>
-              <span className="font-medium text-[var(--kindred-lamb)]">
-                {(calibration.recommendedFeeBps / 100).toFixed(2)}%
-              </span>
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            className="btn-crisp w-full h-11 sm:h-10 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] font-medium text-sm"
-          >
-            Create market
-          </button>
-        </form>
+              {deploying ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" strokeWidth={1.5} />
+                  <span>Deploying on Solana...</span>
+                </>
+              ) : canDeployOnchain ? (
+                <span>Deploy on Solana (pm-AMM)</span>
+              ) : (
+                <span className="truncate">
+                  Create paper arena (connect wallet to deploy on-chain)
+                </span>
+              )}
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );

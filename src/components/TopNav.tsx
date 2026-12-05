@@ -1,9 +1,33 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
-import { Plus, Search, X } from "lucide-react";
-import { formatCompactUsd, safeNumber } from "@/lib/format";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Droplets,
+  ExternalLink,
+  LogOut,
+  Plus,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react";
+import {
+  formatCompactUsd,
+  formatUsdPrecise,
+  safeNumber,
+} from "@/lib/format";
+import { requestDevnetAirdrop } from "@/lib/pm-amm-onchain";
+import {
+  PM_AMM_DEVNET_APP_URL,
+  SOLANA_FAUCET_URL,
+  shortenAddress,
+  solscanAccountUrl,
+  solscanTxUrl,
+} from "@/lib/solana-config";
 import { KindredEmblem } from "./KindredEmblem";
+import { useKindredWallet, type WalletMode } from "./KindredWalletProvider";
 
 interface TopNavProps {
   activeView: "lobby" | "arena";
@@ -12,12 +36,20 @@ interface TopNavProps {
   onGoLiquidity: () => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
-  network: "devnet" | "mainnet";
-  onToggleNetwork: (n: "devnet" | "mainnet") => void;
-  walletConnected: boolean;
-  usdcBalance: number;
-  onToggleWallet: () => void;
   onOpenCreate: () => void;
+}
+
+function getWalletModeLabel(mode: WalletMode): string {
+  if (mode === "privy-embedded" || mode === "privy-external") return "Privy";
+  if (mode === "browser") return "Phantom";
+  return "Paper";
+}
+
+function getWalletModeDetail(mode: WalletMode): string {
+  if (mode === "privy-embedded") return "Privy embedded";
+  if (mode === "privy-external") return "Privy external";
+  if (mode === "browser") return "Phantom wallet";
+  return "Paper account";
 }
 
 export function TopNav({
@@ -27,14 +59,44 @@ export function TopNav({
   onGoLiquidity,
   searchQuery,
   onSearchChange,
-  network,
-  onToggleNetwork,
-  walletConnected,
-  usdcBalance,
-  onToggleWallet,
   onOpenCreate,
 }: TopNavProps) {
+  const {
+    ready,
+    privyEnabled,
+    authenticated,
+    walletMode,
+    address,
+    shortAddress,
+    network,
+    setNetwork,
+    solBalance,
+    usdcBalance,
+    login,
+    logout,
+    refreshBalances,
+    walletError,
+  } = useKindredWallet();
+
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const walletMenuRef = useRef<HTMLDivElement>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [refreshingBalances, setRefreshingBalances] = useState(false);
+  const [airdropping, setAirdropping] = useState(false);
+  const [airdropStatus, setAirdropStatus] = useState<{
+    ok: boolean;
+    message: string;
+    txUrl?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -60,12 +122,103 @@ export function TopNav({
         } else {
           searchInputRef.current?.blur();
         }
+      } else if (e.key === "Escape" && menuOpen) {
+        setMenuOpen(false);
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeView, onGoLobby, onSearchChange, searchQuery]);
+  }, [activeView, menuOpen, onGoLobby, onSearchChange, searchQuery]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        walletMenuRef.current &&
+        !walletMenuRef.current.contains(e.target as Node)
+      ) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+  }, [menuOpen]);
+
+  const safeUsdc = Math.max(0, safeNumber(usdcBalance, 0));
+  const usdcSymbol =
+    network === "devnet" && address ? "mUSDC" : "USDC";
+  const modeLabel = getWalletModeLabel(walletMode);
+  const compactUsdc =
+    safeUsdc >= 100_000
+      ? formatCompactUsd(safeUsdc)
+      : `$${Math.round(safeUsdc).toLocaleString("en-US")}`;
+
+  const handleWalletButtonClick = () => {
+    if (!authenticated) {
+      login();
+      return;
+    }
+    setMenuOpen((prev) => !prev);
+  };
+
+  const handleCopyAddress = async () => {
+    if (!address) return;
+    try {
+      await navigator.clipboard.writeText(address);
+      setCopied(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
+
+  const handleRefreshBalances = async () => {
+    setRefreshingBalances(true);
+    try {
+      await refreshBalances();
+    } finally {
+      setRefreshingBalances(false);
+    }
+  };
+
+  const handleDevnetAirdrop = async () => {
+    if (!address || airdropping) return;
+    setAirdropping(true);
+    setAirdropStatus(null);
+    try {
+      const result = await requestDevnetAirdrop(address);
+      const sig = result.faucetSignature ?? result.solAirdropSignature;
+      setAirdropStatus({
+        ok: result.ok,
+        message: result.message,
+        txUrl: sig ? solscanTxUrl(sig, "devnet") : undefined,
+      });
+      await refreshBalances();
+    } catch (err) {
+      setAirdropStatus({
+        ok: false,
+        message:
+          err instanceof Error && err.message
+            ? err.message
+            : "Devnet airdrop failed — try the faucet link below.",
+      });
+    } finally {
+      setAirdropping(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    setMenuOpen(false);
+    setAirdropStatus(null);
+    await logout();
+  };
+
+  const handleSwitchNetwork = (next: "devnet" | "mainnet") => {
+    setAirdropStatus(null);
+    setNetwork(next);
+  };
 
   return (
     <header className="sticky top-0 z-40 safe-top border-b border-[var(--border-hairline)] bg-[var(--bg-void)]/95 backdrop-blur-md">
@@ -164,7 +317,7 @@ export function TopNav({
           >
             <button
               type="button"
-              onClick={() => onToggleNetwork("devnet")}
+              onClick={() => handleSwitchNetwork("devnet")}
               className={`h-full px-2.5 rounded-md text-xs font-mono-num font-medium transition-colors duration-150 ${
                 network === "devnet"
                   ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
@@ -175,7 +328,7 @@ export function TopNav({
             </button>
             <button
               type="button"
-              onClick={() => onToggleNetwork("mainnet")}
+              onClick={() => handleSwitchNetwork("mainnet")}
               className={`h-full px-2.5 rounded-md text-xs font-mono-num font-medium transition-colors duration-150 ${
                 network === "mainnet"
                   ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
@@ -201,28 +354,290 @@ export function TopNav({
             <Plus className="w-4 h-4" strokeWidth={1.5} />
           </button>
 
-          {/* Single Crisp Off-White Primary Wallet Button */}
-          <button
-            type="button"
-            onClick={onToggleWallet}
-            title={
-              walletConnected
-                ? `$${safeNumber(usdcBalance, 0).toLocaleString("en-US", { maximumFractionDigits: 2 })} USDC · 7xKp...9mQz`
-                : "Connect Solana wallet"
-            }
-            className="btn-crisp h-10 sm:h-8 max-w-48 px-3.5 sm:px-3 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] text-xs font-medium whitespace-nowrap truncate shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
-          >
-            {walletConnected ? (
-              <span className="font-mono-num">
-                {safeNumber(usdcBalance, 0) >= 100_000
-                  ? formatCompactUsd(usdcBalance)
-                  : `$${Math.round(safeNumber(usdcBalance, 0)).toLocaleString("en-US")}`}{" "}
-                · 7xKp..9m
-              </span>
-            ) : (
-              <span>Connect wallet</span>
+          {/* Wallet Trigger + Popover */}
+          <div ref={walletMenuRef} className="relative shrink-0">
+            <button
+              type="button"
+              disabled={!ready}
+              onClick={handleWalletButtonClick}
+              aria-expanded={authenticated ? menuOpen : undefined}
+              aria-haspopup={authenticated ? "dialog" : undefined}
+              title={
+                authenticated
+                  ? `${formatUsdPrecise(safeUsdc)} ${usdcSymbol} · ${address ?? "Paper mode"} (${modeLabel})`
+                  : privyEnabled
+                    ? "Sign in with Privy or Solana wallet"
+                    : "Connect Solana wallet"
+              }
+              className="btn-crisp h-10 sm:h-8 max-w-60 px-3.5 sm:px-3 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] text-xs font-medium whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
+            >
+              {authenticated ? (
+                <>
+                  <span className="font-mono-num truncate">
+                    {compactUsdc} · {shortAddress ?? "Paper"}
+                  </span>
+                  {shortAddress && (
+                    <span className="hidden sm:inline text-xs text-[#3b4252] border-l border-[#0b0d13]/15 pl-1.5">
+                      {modeLabel}
+                    </span>
+                  )}
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-[#3b4252] shrink-0 transition-transform duration-150 ${
+                      menuOpen ? "rotate-180" : ""
+                    }`}
+                    strokeWidth={1.5}
+                  />
+                </>
+              ) : (
+                <span>{privyEnabled ? "Sign in" : "Connect wallet"}</span>
+              )}
+            </button>
+
+            {authenticated && menuOpen && (
+              <div
+                role="dialog"
+                aria-label="Wallet menu"
+                className="modal-panel-enter absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-xl overflow-hidden z-50"
+              >
+                {/* Header: Mode + Network */}
+                <div className="px-4 py-3 border-b border-[var(--border-hairline)] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        walletMode === "demo"
+                          ? "bg-[var(--ink-muted)]"
+                          : "bg-[var(--kindred-lamb)]"
+                      }`}
+                    />
+                    <span className="text-xs font-medium text-[var(--ink-primary)] truncate">
+                      {getWalletModeDetail(walletMode)}
+                    </span>
+                  </div>
+                  <span className="font-mono-num text-xs text-[var(--ink-muted)] shrink-0">
+                    {network === "devnet" ? "Devnet" : "Mainnet"}
+                  </span>
+                </div>
+
+                {/* Address Row (when real Solana wallet connected) */}
+                {address ? (
+                  <div className="px-4 py-3 border-b border-[var(--border-hairline)] space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        title={address}
+                        className="font-mono-num text-xs text-[var(--ink-primary)] truncate min-w-0"
+                      >
+                        {shortenAddress(address, 6)}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleCopyAddress}
+                          className="btn-crisp h-8 sm:h-7 px-2 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center gap-1 text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                        >
+                          {copied ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-[var(--yes-text)]" strokeWidth={1.5} />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                        <a
+                          href={solscanAccountUrl(address, network)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn-crisp h-8 sm:h-7 px-2 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center gap-1 text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                        >
+                          <span>Solscan</span>
+                          <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="px-4 py-3 border-b border-[var(--border-hairline)] text-xs text-[var(--ink-muted)] leading-relaxed">
+                    Simulated paper account active. Connect Phantom or configure Privy to sign live Solana transactions.
+                  </div>
+                )}
+
+                {/* Balances + Refresh */}
+                <div className="px-4 py-3 border-b border-[var(--border-hairline)] space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[var(--ink-muted)]">Balances</span>
+                    {address && (
+                      <button
+                        type="button"
+                        onClick={handleRefreshBalances}
+                        disabled={refreshingBalances}
+                        className="inline-flex items-center gap-1 text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${
+                            refreshingBalances ? "animate-spin" : ""
+                          }`}
+                          strokeWidth={1.5}
+                        />
+                        <span>Refresh</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] px-3 py-2 min-w-0">
+                      <div className="text-xs text-[var(--ink-muted)]">
+                        {usdcSymbol}
+                      </div>
+                      <div
+                        title={`${formatUsdPrecise(safeUsdc)} ${usdcSymbol}`}
+                        className="font-mono-num text-sm font-medium text-[var(--ink-primary)] mt-0.5 truncate"
+                      >
+                        {formatUsdPrecise(safeUsdc)}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] px-3 py-2 min-w-0">
+                      <div className="text-xs text-[var(--ink-muted)]">SOL</div>
+                      <div className="font-mono-num text-sm font-medium text-[var(--ink-primary)] mt-0.5 truncate">
+                        {address
+                          ? solBalance !== null
+                            ? `${safeNumber(solBalance, 0).toFixed(3)} SOL`
+                            : "Loading..."
+                          : "—"}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Mobile Network Switcher inside Popover */}
+                <div className="md:hidden px-4 py-3 border-b border-[var(--border-hairline)] flex items-center justify-between gap-2">
+                  <span className="text-xs text-[var(--ink-muted)]">Network</span>
+                  <div
+                    role="group"
+                    aria-label="Solana network"
+                    className="flex items-center h-8 p-0.5 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchNetwork("devnet")}
+                      className={`h-full px-2.5 rounded-md text-xs font-mono-num font-medium transition-colors duration-150 ${
+                        network === "devnet"
+                          ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
+                          : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
+                      }`}
+                    >
+                      Devnet
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchNetwork("mainnet")}
+                      className={`h-full px-2.5 rounded-md text-xs font-mono-num font-medium transition-colors duration-150 ${
+                        network === "mainnet"
+                          ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
+                          : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
+                      }`}
+                    >
+                      Mainnet
+                    </button>
+                  </div>
+                </div>
+
+                {/* Devnet Faucet Actions */}
+                {network === "devnet" && (
+                  <div className="px-4 py-3 border-b border-[var(--border-hairline)] space-y-2">
+                    <div className="text-xs text-[var(--ink-muted)]">
+                      Devnet funding
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={handleDevnetAirdrop}
+                        disabled={!address || airdropping}
+                        title={
+                          address
+                            ? "Request Devnet mUSDC and 1 SOL drip"
+                            : "Connect a Solana wallet to airdrop on Devnet"
+                        }
+                        className="btn-crisp h-9 sm:h-8 px-2.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[var(--ink-primary)] disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        <Droplets className="w-3.5 h-3.5 text-[var(--kindred-lamb)] shrink-0" strokeWidth={1.5} />
+                        <span className="truncate">
+                          {airdropping ? "Funding..." : "Airdrop 1 SOL"}
+                        </span>
+                      </button>
+
+                      <a
+                        href={PM_AMM_DEVNET_APP_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn-crisp h-9 sm:h-8 px-2.5 rounded-lg bg-[var(--bg-void)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center justify-center gap-1 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                      >
+                        <span className="truncate">mUSDC faucet</span>
+                        <ExternalLink className="w-3 h-3 shrink-0" strokeWidth={1.5} />
+                      </a>
+                    </div>
+
+                    {airdropStatus && (
+                      <div
+                        role="status"
+                        className={`rounded-lg px-2.5 py-2 border text-xs leading-snug ${
+                          airdropStatus.ok
+                            ? "bg-[var(--yes-muted)] border-[var(--yes-border)] text-[var(--yes-text)]"
+                            : "bg-[var(--no-muted)] border-[var(--no-border)] text-[var(--no-text)]"
+                        }`}
+                      >
+                        <p className="break-words">{airdropStatus.message}</p>
+                        <div className="mt-1 flex items-center gap-3">
+                          {airdropStatus.txUrl && (
+                            <a
+                              href={airdropStatus.txUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 underline"
+                            >
+                              <span>View on Solscan</span>
+                              <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+                            </a>
+                          )}
+                          {!airdropStatus.ok && (
+                            <a
+                              href={SOLANA_FAUCET_URL}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 underline"
+                            >
+                              <span>Solana faucet</span>
+                              <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {walletError && (
+                  <div className="px-4 py-2 border-b border-[var(--border-hairline)] text-xs text-[var(--no-text)] break-words">
+                    {walletError}
+                  </div>
+                )}
+
+                {/* Disconnect / Sign out */}
+                <div className="p-2">
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="btn-crisp w-full h-9 sm:h-8 px-3 rounded-lg hover:bg-[var(--bg-hover)] inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                  >
+                    <LogOut className="w-3.5 h-3.5" strokeWidth={1.5} />
+                    <span>{privyEnabled ? "Sign out" : "Disconnect"}</span>
+                  </button>
+                </div>
+              </div>
             )}
-          </button>
+          </div>
         </div>
       </div>
     </header>

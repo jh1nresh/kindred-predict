@@ -74,6 +74,11 @@ const GUARDS = {
     regex: /\b(?:COINGECKO_API_KEY|PANDASCORE_API_KEY)\b/,
     clientOnly: true,
   },
+  noPrivyOrSolanaSecretsInClient: {
+    description: "No Privy app secret or Solana private key env vars in 'use client' files",
+    regex: /\b(?:PRIVY_APP_SECRET|SOLANA_PRIVATE_KEY|WALLET_PRIVATE_KEY|ANCHOR_WALLET)\b/,
+    clientOnly: true,
+  },
   noDateNowInInitialUseState: {
     description: "No Date.now() in initial useState(...) inside 'use client' files",
     regex: /\buseState\s*(?:<[^>]*>)?\s*\([^)]*Date\.now\s*\(/,
@@ -156,6 +161,7 @@ test("repo guard self-test: every guard demonstrably catches synthetic violation
     noMinHScreen: `<main className="min-h-screen" />`,
     noForbiddenMotion: `.bad { transform: scale(0); transition: opacity 150ms ease-in; }`,
     noServerSecretsInClient: `"use client";\nconst k = process.env.COINGECKO_API_KEY;\nconst p = process.env.PANDASCORE_API_KEY;`,
+    noPrivyOrSolanaSecretsInClient: `"use client";\nconst s = process.env.PRIVY_APP_SECRET;\nconst pk = process.env.SOLANA_PRIVATE_KEY;`,
     noDateNowInInitialUseState: `"use client";\nconst [now] = useState<number>(Date.now());`,
   };
 
