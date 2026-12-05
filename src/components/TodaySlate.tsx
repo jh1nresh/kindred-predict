@@ -3,7 +3,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { KindredMarket } from "@/data/markets";
-import { formatCompactUsd } from "./KindredEmblem";
+import {
+  formatCompactUsd,
+  formatSignedPct,
+  safeNumber,
+  safeProb,
+} from "@/lib/format";
 
 export interface MarketSourcesMeta {
   espn: { ok: boolean; count: number };
@@ -52,7 +57,8 @@ function getClockStatus(market: KindredMarket): string {
     return market.totalDurationSec <= 3600 ? "1h sprint" : "Live sprint";
   }
   if (feed.kind === "poker") {
-    return `${feed.playersRemaining} left`;
+    const rem = Math.max(0, Math.floor(safeNumber(feed.playersRemaining, 0)));
+    return `${rem} left`;
   }
   return feed.gameClock || "Live map";
 }
@@ -78,7 +84,10 @@ function formatUpdatedAgo(
   if (diffSec < 5) return "Updated just now";
   if (diffSec < 60) return `Updated ${diffSec}s ago`;
   const mins = Math.floor(diffSec / 60);
-  return `Updated ${mins}m ago`;
+  if (mins < 60) return `Updated ${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `Updated ${hrs}h ago`;
+  return `Updated ${Math.floor(hrs / 24)}d ago`;
 }
 
 function formatSourceSummary(sources: MarketSourcesMeta | null): string {
@@ -91,8 +100,7 @@ function formatSourceSummary(sources: MarketSourcesMeta | null): string {
 }
 
 function formatSignedShortPct(val: number): string {
-  const sign = val >= 0 ? "+" : "";
-  return `${sign}${val.toFixed(1)}%`;
+  return formatSignedPct(val, 1);
 }
 
 export function TodaySlate({
@@ -173,8 +181,6 @@ export function TodaySlate({
     return picked;
   }, [markets]);
 
-  if (slateItems.length === 0) return null;
-
   const sourceLabel = formatSourceSummary(sources);
   const updatedLabel = formatUpdatedAgo(updatedAt, nowMs);
 
@@ -182,18 +188,18 @@ export function TodaySlate({
     <section aria-label="Trending and today's slate" className="space-y-3">
       {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="w-1.5 h-1.5 rounded-full bg-[var(--yes)] animate-live-dot" />
-          <h2 className="text-sm font-medium text-[var(--ink-primary)]">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--yes)] animate-live-dot shrink-0" />
+          <h2 className="text-sm font-medium text-[var(--ink-primary)] truncate">
             Trending &amp; today&apos;s slate
           </h2>
         </div>
 
-        <div className="flex items-center gap-2.5 text-xs text-[var(--ink-muted)]">
+        <div className="flex items-center gap-2.5 text-xs text-[var(--ink-muted)] shrink-0">
           <div className="flex items-center gap-1.5">
-            <span className="text-[var(--ink-secondary)]">{sourceLabel}</span>
+            <span className="text-[var(--ink-secondary)] whitespace-nowrap">{sourceLabel}</span>
             <span aria-hidden="true">·</span>
-            <span className="font-mono-num">{updatedLabel}</span>
+            <span className="font-mono-num whitespace-nowrap">{updatedLabel}</span>
           </div>
 
           <button
@@ -202,10 +208,10 @@ export function TodaySlate({
             disabled={isRefreshing}
             aria-label="Refresh live slate"
             title="Refresh live data"
-            className="btn-crisp h-7 w-7 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+            className="btn-crisp h-10 w-10 sm:h-7 sm:w-7 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-50"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`}
+              className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin-crisp" : ""}`}
               strokeWidth={1.5}
             />
           </button>
@@ -213,12 +219,34 @@ export function TodaySlate({
       </div>
 
       {/* Compact Uniform-Height Horizontal Scrollable Cards */}
-      <div className="flex items-stretch gap-3 overflow-x-auto pb-1">
+      <div className="min-h-34">
+      {slateItems.length === 0 ? (
+        <div className="h-32 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="text-sm font-medium text-[var(--ink-primary)]">
+              No live markets in today&apos;s slate
+            </div>
+            <div className="text-xs text-[var(--ink-muted)]">
+              Refresh to sync live ESPN scoreboards and Solana token sprints.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={isRefreshing}
+            className="btn-crisp h-8 px-3 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-xs font-medium text-[var(--ink-primary)] disabled:opacity-50"
+          >
+            Refresh slate
+          </button>
+        </div>
+      ) : (
+      <div className="flex items-stretch gap-3 overflow-x-auto pb-2 scroll-strip snap-x snap-proximity">
         {slateItems.map((market) => {
           const leagueLabel = getLeagueBadge(market);
           const clockStatus = getClockStatus(market);
-          const yesCents = (market.yesProb * 100).toFixed(1);
-          const noCents = ((1 - market.yesProb) * 100).toFixed(1);
+          const prob = safeProb(market.yesProb, 0.5);
+          const yesCents = (prob * 100).toFixed(1);
+          const noCents = ((1 - prob) * 100).toFixed(1);
           const feed = market.liveFeed;
 
           return (
@@ -226,10 +254,10 @@ export function TodaySlate({
               key={market.id}
               type="button"
               onClick={() => onSelectMarket(market.id)}
-              className="w-64 shrink-0 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] p-3.5 text-left flex flex-col justify-between gap-2.5 transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
+              className="btn-crisp snap-start w-64 h-32 shrink-0 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] p-3.5 text-left flex flex-col justify-between gap-2.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
             >
               {/* Top Row: Status Dot + League + Clock */}
-              <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center justify-between gap-2 text-xs w-full min-w-0">
                 <span className="inline-flex items-center gap-1.5 min-w-0">
                   <span
                     className={`w-1.5 h-1.5 rounded-full shrink-0 ${
@@ -238,27 +266,39 @@ export function TodaySlate({
                         : "bg-[var(--kindred-wolf)]"
                     }`}
                   />
-                  <span className="text-[var(--ink-secondary)] font-medium truncate">
+                  <span
+                    title={leagueLabel}
+                    className="text-[var(--ink-secondary)] font-medium truncate"
+                  >
                     {leagueLabel}
                   </span>
                 </span>
-                <span className="font-mono-num text-[var(--ink-muted)] shrink-0 truncate max-w-28">
+                <span
+                  title={clockStatus}
+                  className="font-mono-num text-[var(--ink-muted)] shrink-0 truncate max-w-28"
+                >
                   {clockStatus}
                 </span>
               </div>
 
               {/* Middle Row: Matchup / Pair */}
-              <div className="min-w-0 space-y-0.5">
+              <div className="w-full min-w-0 space-y-0.5">
                 {feed.kind === "sports" && (
                   <>
-                    <div className="font-mono-num text-sm font-medium text-[var(--ink-primary)] truncate">
+                    <div
+                      title={`${feed.homeTeam.code} ${safeNumber(feed.homeTeam.score)} – ${safeNumber(feed.awayTeam.score)} ${feed.awayTeam.code}`}
+                      className="font-mono-num text-sm font-medium text-[var(--ink-primary)] truncate"
+                    >
                       {market.status === "vault" &&
-                      feed.homeTeam.score === 0 &&
-                      feed.awayTeam.score === 0
+                      safeNumber(feed.homeTeam.score) === 0 &&
+                      safeNumber(feed.awayTeam.score) === 0
                         ? `${feed.homeTeam.code} vs ${feed.awayTeam.code}`
-                        : `${feed.homeTeam.code} ${feed.homeTeam.score} – ${feed.awayTeam.score} ${feed.awayTeam.code}`}
+                        : `${feed.homeTeam.code} ${safeNumber(feed.homeTeam.score)} – ${safeNumber(feed.awayTeam.score)} ${feed.awayTeam.code}`}
                     </div>
-                    <div className="text-xs text-[var(--ink-muted)] truncate">
+                    <div
+                      title={`${feed.homeTeam.name} vs ${feed.awayTeam.name}`}
+                      className="text-xs text-[var(--ink-muted)] truncate"
+                    >
                       {feed.homeTeam.name} vs {feed.awayTeam.name}
                     </div>
                   </>
@@ -266,33 +306,38 @@ export function TodaySlate({
 
                 {feed.kind === "tokens" && (
                   <>
-                    <div className="font-mono-num text-sm font-medium text-[var(--ink-primary)] truncate">
-                      <span>{feed.assetA.symbol} </span>
+                    <div
+                      title={`${feed.assetA.symbol} ${formatSignedShortPct(feed.assetA.changePct)} vs ${feed.assetB.symbol} ${formatSignedShortPct(feed.assetB.changePct)}`}
+                      className="flex items-center gap-1 font-mono-num text-sm font-medium text-[var(--ink-primary)] min-w-0"
+                    >
+                      <span className="truncate max-w-16">{feed.assetA.symbol}</span>
                       <span
-                        className={
-                          feed.assetA.changePct >= 0
+                        className={`shrink-0 ${
+                          safeNumber(feed.assetA.changePct) >= 0
                             ? "text-[var(--yes-text)]"
                             : "text-[var(--no-text)]"
-                        }
+                        }`}
                       >
                         {formatSignedShortPct(feed.assetA.changePct)}
                       </span>
-                      <span className="text-[var(--ink-muted)] font-sans font-normal">
-                        {" "}
-                        vs{" "}
+                      <span className="text-[var(--ink-muted)] font-sans font-normal shrink-0">
+                        vs
                       </span>
-                      <span>{feed.assetB.symbol} </span>
+                      <span className="truncate max-w-16">{feed.assetB.symbol}</span>
                       <span
-                        className={
-                          feed.assetB.changePct >= 0
+                        className={`shrink-0 ${
+                          safeNumber(feed.assetB.changePct) >= 0
                             ? "text-[var(--yes-text)]"
                             : "text-[var(--no-text)]"
-                        }
+                        }`}
                       >
                         {formatSignedShortPct(feed.assetB.changePct)}
                       </span>
                     </div>
-                    <div className="text-xs text-[var(--ink-muted)] truncate">
+                    <div
+                      title={feed.dexVenue}
+                      className="text-xs text-[var(--ink-muted)] truncate"
+                    >
                       {feed.dexVenue.split("·")[0]?.trim() || "Solana DEX"}
                     </div>
                   </>
@@ -300,22 +345,34 @@ export function TodaySlate({
 
                 {feed.kind === "poker" && (
                   <>
-                    <div className="font-mono-num text-sm font-medium text-[var(--ink-primary)] truncate">
+                    <div
+                      title={feed.eventSeries}
+                      className="font-mono-num text-sm font-medium text-[var(--ink-primary)] truncate"
+                    >
                       {feed.eventSeries.split("·")[0]?.trim() || "WSOP Paradise"}
                     </div>
-                    <div className="text-xs text-[var(--ink-muted)] truncate">
-                      {feed.featuredPlayer} · {feed.chipStack}
+                    <div
+                      title={`${feed.featuredPlayer} · ${feed.chipStack}`}
+                      className="text-xs text-[var(--ink-muted)] truncate"
+                    >
+                      {feed.featuredPlayer || "Feature table"} · {feed.chipStack || "—"}
                     </div>
                   </>
                 )}
 
                 {feed.kind === "esports" && (
                   <>
-                    <div className="font-mono-num text-sm font-medium text-[var(--ink-primary)] truncate">
-                      {feed.teamA.name} {feed.teamA.kills} – {feed.teamB.kills}{" "}
-                      {feed.teamB.name}
+                    <div
+                      title={`${feed.teamA.name} ${safeNumber(feed.teamA.kills)} – ${safeNumber(feed.teamB.kills)} ${feed.teamB.name}`}
+                      className="font-mono-num text-sm font-medium text-[var(--ink-primary)] truncate"
+                    >
+                      {feed.teamA.name} {safeNumber(feed.teamA.kills)} –{" "}
+                      {safeNumber(feed.teamB.kills)} {feed.teamB.name}
                     </div>
-                    <div className="text-xs text-[var(--ink-muted)] truncate">
+                    <div
+                      title={feed.tournament}
+                      className="text-xs text-[var(--ink-muted)] truncate"
+                    >
                       {feed.tournament}
                     </div>
                   </>
@@ -323,8 +380,8 @@ export function TodaySlate({
               </div>
 
               {/* Bottom Row: Inline Yes/No Odds + Quiet Volume */}
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-hairline)] font-mono-num text-xs">
-                <div className="flex items-center gap-2 min-w-0">
+              <div className="w-full flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-hairline)] font-mono-num text-xs">
+                <div className="flex items-center gap-2 min-w-0 whitespace-nowrap">
                   <span className="text-[var(--yes-text)] font-medium">
                     Yes {yesCents}¢
                   </span>
@@ -332,13 +389,15 @@ export function TodaySlate({
                     No {noCents}¢
                   </span>
                 </div>
-                <span className="text-[var(--ink-muted)] shrink-0">
+                <span className="text-[var(--ink-muted)] shrink-0 whitespace-nowrap">
                   {formatCompactUsd(market.volumeUsdc)}
                 </span>
               </div>
             </button>
           );
         })}
+      </div>
+      )}
       </div>
     </section>
   );

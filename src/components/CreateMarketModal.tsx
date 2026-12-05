@@ -37,7 +37,10 @@ export function CreateMarketModal({
 
   if (!open) return null;
 
-  const calibration = calibrateFromVolatility(volPct, durationMins);
+  const safeAssetA = assetA.trim().toUpperCase() || "TOKENA";
+  const safeAssetB = assetB.trim().toUpperCase() || "TOKENB";
+  const safeVol = Number.isFinite(volPct) ? Math.min(300, Math.max(10, volPct)) : 45;
+  const calibration = calibrateFromVolatility(safeVol, durationMins);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,10 +54,10 @@ export function CreateMarketModal({
       question:
         question.trim() ||
         (template === "tokens"
-          ? `Will ${assetA} outperform ${assetB} in ${durationMins}m?`
+          ? `Will ${safeAssetA} outperform ${safeAssetB} in ${durationMins}m?`
           : "Custom live match outcome"),
-      lambLabel: template === "tokens" ? `${assetA} leads` : "Yes outcome",
-      wolfLabel: template === "tokens" ? `${assetB} leads` : "No outcome",
+      lambLabel: template === "tokens" ? `${safeAssetA} leads` : "Yes outcome",
+      wolfLabel: template === "tokens" ? `${safeAssetB} leads` : "No outcome",
       yesProb: 0.5,
       change24hPct: 0,
       initialL: calibration.recommendedL0,
@@ -72,20 +75,20 @@ export function CreateMarketModal({
               kind: "tokens",
               dexVenue: "Raydium & Orca · Solana Mainnet",
               assetA: {
-                symbol: assetA.toUpperCase(),
-                name: assetA.toUpperCase(),
+                symbol: safeAssetA,
+                name: safeAssetA,
                 priceUsd: 1.12,
                 changePct: 0.15,
                 series: [0, 0.08, 0.12, 0.15],
               },
               assetB: {
-                symbol: assetB.toUpperCase(),
-                name: assetB.toUpperCase(),
+                symbol: safeAssetB,
+                name: safeAssetB,
                 priceUsd: 3.45,
                 changePct: 0.09,
                 series: [0, 0.04, 0.11, 0.09],
               },
-              realizedVolPct: volPct,
+              realizedVolPct: safeVol,
               fairYesProb: 0.51,
               calibratedFeeBps: calibration.recommendedFeeBps,
             }
@@ -122,11 +125,11 @@ export function CreateMarketModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-market-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0b0d13]/75 backdrop-blur-xs"
+      className="modal-backdrop-enter fixed inset-0 z-50 flex items-center justify-center p-4 safe-bottom bg-[#0b0d13]/75 backdrop-blur-xs"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] overflow-hidden"
+        className="modal-panel-enter w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto modal-scroll rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)]"
       >
         <div className="px-5 py-4 border-b border-[var(--border-hairline)] flex items-center justify-between gap-3">
           <div>
@@ -144,7 +147,7 @@ export function CreateMarketModal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="btn-crisp p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+            className="btn-crisp h-10 w-10 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] shrink-0"
           >
             <X className="w-4 h-4" strokeWidth={1.5} />
           </button>
@@ -197,11 +200,18 @@ export function CreateMarketModal({
 
           {template === "tokens" && (
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs text-[var(--ink-muted)] mb-1.5">
+              <div className="min-w-0">
+                <label
+                  htmlFor="create-asset-a"
+                  className="block text-xs text-[var(--ink-muted)] mb-1.5"
+                >
                   Asset A (Yes)
                 </label>
                 <input
+                  id="create-asset-a"
+                  maxLength={16}
+                  autoCapitalize="characters"
+                  autoCorrect="off"
                   value={assetA}
                   onChange={(e) => {
                     setAssetA(e.target.value);
@@ -209,14 +219,21 @@ export function CreateMarketModal({
                       `Will ${e.target.value.toUpperCase()} outperform ${assetB.toUpperCase()} over the next ${durationMins} minutes?`
                     );
                   }}
-                  className="w-full h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-xs text-[var(--ink-primary)] transition-colors duration-150"
+                  className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
                 />
               </div>
-              <div>
-                <label className="block text-xs text-[var(--ink-muted)] mb-1.5">
+              <div className="min-w-0">
+                <label
+                  htmlFor="create-asset-b"
+                  className="block text-xs text-[var(--ink-muted)] mb-1.5"
+                >
                   Asset B (No)
                 </label>
                 <input
+                  id="create-asset-b"
+                  maxLength={16}
+                  autoCapitalize="characters"
+                  autoCorrect="off"
                   value={assetB}
                   onChange={(e) => {
                     setAssetB(e.target.value);
@@ -224,47 +241,66 @@ export function CreateMarketModal({
                       `Will ${assetA.toUpperCase()} outperform ${e.target.value.toUpperCase()} over the next ${durationMins} minutes?`
                     );
                   }}
-                  className="w-full h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-xs text-[var(--ink-primary)] transition-colors duration-150"
+                  className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
                 />
               </div>
             </div>
           )}
 
           <div>
-            <label className="block text-xs text-[var(--ink-muted)] mb-1.5">
+            <label
+              htmlFor="create-market-question"
+              className="block text-xs text-[var(--ink-muted)] mb-1.5"
+            >
               Market question
             </label>
             <input
+              id="create-market-question"
+              maxLength={160}
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              className="w-full h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 text-sm text-[var(--ink-primary)] transition-colors duration-150"
+              className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 text-base sm:text-sm text-[var(--ink-primary)] transition-colors duration-150"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs text-[var(--ink-muted)] mb-1.5">
+            <div className="min-w-0">
+              <label
+                htmlFor="create-duration"
+                className="block text-xs text-[var(--ink-muted)] mb-1.5"
+              >
                 Duration
               </label>
               <select
+                id="create-duration"
                 value={durationMins}
                 onChange={(e) => setDurationMins(Number(e.target.value))}
-                className="w-full h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-xs text-[var(--ink-primary)] transition-colors duration-150"
+                className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
               >
                 <option value={15}>15 minutes</option>
                 <option value={60}>60 minutes</option>
                 <option value={120}>2 hours</option>
               </select>
             </div>
-            <div>
-              <label className="block text-xs text-[var(--ink-muted)] mb-1.5">
+            <div className="min-w-0">
+              <label
+                htmlFor="create-vol-pct"
+                className="block text-xs text-[var(--ink-muted)] mb-1.5"
+              >
                 Realized volatility (σ %)
               </label>
               <input
+                id="create-vol-pct"
                 type="number"
-                value={volPct}
-                onChange={(e) => setVolPct(Number(e.target.value))}
-                className="w-full h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-xs text-[var(--ink-primary)] transition-colors duration-150"
+                inputMode="numeric"
+                min={10}
+                max={300}
+                value={Number.isFinite(volPct) ? volPct : ""}
+                onChange={(e) => {
+                  const parsed = Number.parseFloat(e.target.value);
+                  setVolPct(Number.isFinite(parsed) ? parsed : 10);
+                }}
+                className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
               />
             </div>
           </div>
@@ -292,7 +328,7 @@ export function CreateMarketModal({
 
           <button
             type="submit"
-            className="btn-crisp w-full h-10 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] font-medium text-sm"
+            className="btn-crisp w-full h-11 sm:h-10 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] font-medium text-sm"
           >
             Create market
           </button>

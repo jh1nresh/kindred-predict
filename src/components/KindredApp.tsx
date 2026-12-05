@@ -1,11 +1,27 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { ArrowLeft, ArrowUpRight, Search } from "lucide-react";
 import {
   INITIAL_MARKETS,
   KindredMarket,
 } from "@/data/markets";
+import { WORST_CASE_MARKETS } from "@/data/worst-case-markets";
+import {
+  formatCompactUsd,
+  formatCountdown,
+  formatCountLabel,
+  formatSignedPct,
+  safeNumber,
+  safeProb,
+} from "@/lib/format";
 import { dynamicLiquidity } from "@/lib/pm-amm";
 import { TopNav } from "./TopNav";
 import { DualityBar } from "./DualityBar";
@@ -13,7 +29,6 @@ import { LiveStage } from "./LiveStage";
 import { ArenaCharts } from "./ArenaCharts";
 import { TradeTicket, UserPosition } from "./TradeTicket";
 import { CreateMarketModal } from "./CreateMarketModal";
-import { formatCompactUsd, formatCountdown } from "./KindredEmblem";
 import { MarketSourcesMeta, TodaySlate } from "./TodaySlate";
 
 type FilterKey =
@@ -140,14 +155,12 @@ function getLiveContextLine(market: KindredMarket): string {
     return `${feed.homeTeam.code} ${feed.homeTeam.score} – ${feed.awayTeam.score} ${feed.awayTeam.code} · ${feed.clockLabel}`;
   }
   if (feed.kind === "tokens") {
-    const aSign = feed.assetA.changePct >= 0 ? "+" : "";
-    const bSign = feed.assetB.changePct >= 0 ? "+" : "";
-    return `${feed.assetA.symbol} ${aSign}${feed.assetA.changePct.toFixed(2)}% vs ${feed.assetB.symbol} ${bSign}${feed.assetB.changePct.toFixed(2)}% · σ ${feed.realizedVolPct}%`;
+    return `${feed.assetA.symbol} ${formatSignedPct(feed.assetA.changePct, 2)} vs ${feed.assetB.symbol} ${formatSignedPct(feed.assetB.changePct, 2)} · σ ${Math.round(safeNumber(feed.realizedVolPct))}%`;
   }
   if (feed.kind === "poker") {
-    return `${feed.blinds} · Pot ${feed.potChips} · ${feed.playersRemaining} left`;
+    return `${feed.blinds || "—"} · Pot ${feed.potChips || "—"} · ${Math.max(0, Math.floor(safeNumber(feed.playersRemaining)))} left`;
   }
-  return `${feed.teamA.name} ${feed.teamA.kills} – ${feed.teamB.kills} ${feed.teamB.name} · ${feed.gameClock}`;
+  return `${feed.teamA.name} ${safeNumber(feed.teamA.kills)} – ${safeNumber(feed.teamB.kills)} ${feed.teamB.name} · ${feed.gameClock || "Live"}`;
 }
 
 function buildSmoothPath(points: { x: number; y: number }[]): string {
@@ -174,6 +187,38 @@ function buildSmoothPath(points: { x: number; y: number }[]): string {
   return d;
 }
 
+type DevFixtureMode = "live" | "worst" | "empty" | null;
+
+const devFixtureListeners = new Set<() => void>();
+
+function subscribeDevFixture(callback: () => void) {
+  devFixtureListeners.add(callback);
+  if (typeof window !== "undefined") {
+    window.addEventListener("popstate", callback);
+  }
+  return () => {
+    devFixtureListeners.delete(callback);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("popstate", callback);
+    }
+  };
+}
+
+function getClientDevFixture(): DevFixtureMode {
+  if (process.env.NODE_ENV !== "development" || typeof window === "undefined") {
+    return null;
+  }
+  const param = new URLSearchParams(window.location.search).get("data");
+  if (param === "worst" || param === "empty" || param === "live") {
+    return param;
+  }
+  return null;
+}
+
+function getServerDevFixture(): DevFixtureMode {
+  return null;
+}
+
 export function KindredApp() {
   const [markets, setMarkets] = useState<KindredMarket[]>(INITIAL_MARKETS);
   const [activeMarketId, setActiveMarketId] = useState<string | null>(null);
@@ -189,6 +234,27 @@ export function KindredApp() {
   const [sources, setSources] = useState<MarketSourcesMeta | null>(null);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const devFixture = useSyncExternalStore(
+    subscribeDevFixture,
+    getClientDevFixture,
+    getServerDevFixture
+  );
+
+  const handleSelectDevFixture = (mode: "live" | "worst" | "empty") => {
+    setActiveMarketId(null);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("data", mode);
+      window.history.replaceState({}, "", url.toString());
+      devFixtureListeners.forEach((listener) => listener());
+    }
+  };
+
+  const displayMarkets = useMemo(() => {
+    if (devFixture === "worst") return WORST_CASE_MARKETS;
+    if (devFixture === "empty") return [];
+    return markets;
+  }, [devFixture, markets]);
 
   const customMarketIdsRef = useRef<Set<string>>(new Set());
   const tradedMarketIdsRef = useRef<Set<string>>(new Set());
@@ -307,7 +373,7 @@ export function KindredApp() {
   }, [liveSim]);
 
   const activeMarket = activeMarketId
-    ? markets.find((m) => m.id === activeMarketId) ?? null
+    ? displayMarkets.find((m) => m.id === activeMarketId) ?? null
     : null;
 
   // Fetch live ESPN play-by-play and win-probability history while viewing an ESPN arena
@@ -395,34 +461,39 @@ export function KindredApp() {
   }, [activeEspnId, activeEspnSport, activeEspnLeague, activeEspnEventId]);
 
   const featuredMarket =
-    markets.find((m) => m.featured && m.status === "live") ??
-    markets.find((m) => m.featured) ??
-    markets.find((m) => m.status === "live") ??
-    markets[0];
+    displayMarkets.find((m) => m.featured && m.status === "live") ??
+    displayMarkets.find((m) => m.featured) ??
+    displayMarkets.find((m) => m.status === "live") ??
+    displayMarkets[0] ??
+    null;
 
   const venueStats = useMemo(() => {
-    const activeVolume = markets.reduce((sum, m) => sum + m.volumeUsdc, 0);
-    const total24hVolume = activeVolume + SETTLED_24H_OFFSET_USDC;
-    const activeDepth = markets.reduce(
+    const activeVolume = displayMarkets.reduce(
+      (sum, m) => sum + Math.max(0, safeNumber(m.volumeUsdc, 0)),
+      0
+    );
+    const total24hVolume =
+      displayMarkets.length > 0 ? activeVolume + SETTLED_24H_OFFSET_USDC : 0;
+    const activeDepth = displayMarkets.reduce(
       (sum, m) =>
         sum + dynamicLiquidity(m.initialL, m.remainingSec, m.totalDurationSec),
       0
     );
-    const liveCount = markets.filter((m) => m.status === "live").length;
-    const vaultCount = markets.filter((m) => m.status === "vault").length;
+    const liveCount = displayMarkets.filter((m) => m.status === "live").length;
+    const vaultCount = displayMarkets.filter((m) => m.status === "vault").length;
 
     return {
       total24hVolume,
-      openInterest: BASE_OPEN_INTEREST_USDC,
+      openInterest: displayMarkets.length > 0 ? BASE_OPEN_INTEREST_USDC : 0,
       activeDepth,
-      totalCount: markets.length,
+      totalCount: displayMarkets.length,
       liveCount,
       vaultCount,
     };
-  }, [markets]);
+  }, [displayMarkets]);
 
   const liveFlowItems = useMemo(() => {
-    const flattened = markets.flatMap((m) =>
+    const flattened = displayMarkets.flatMap((m) =>
       m.recentFills.map((fill, idx) => ({
         ...fill,
         marketId: m.id,
@@ -433,11 +504,11 @@ export function KindredApp() {
     return flattened
       .sort((a, b) => a.sortRank - b.sortRank || b.usdc - a.usdc)
       .slice(0, 8);
-  }, [markets]);
+  }, [displayMarkets]);
 
   const filteredMarkets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return markets.filter((m) => {
+    return displayMarkets.filter((m) => {
       if (filter === "vault" && m.status !== "vault") return false;
       if (filter === "NBA" && !matchesLeagueFilter(m, "NBA")) return false;
       if (filter === "NHL" && !matchesLeagueFilter(m, "NHL")) return false;
@@ -462,20 +533,26 @@ export function KindredApp() {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [markets, filter, searchQuery]);
+  }, [displayMarkets, filter, searchQuery]);
 
   const switcherMarkets = useMemo(() => {
-    const base = markets.slice(0, 7);
+    const base = displayMarkets.slice(0, 7);
     if (activeMarket && !base.some((m) => m.id === activeMarket.id)) {
       return [activeMarket, ...base.slice(0, 6)];
     }
     return base;
-  }, [markets, activeMarket]);
+  }, [displayMarkets, activeMarket]);
 
   const handleOpenArena = (marketId: string, side?: "YES" | "NO") => {
     setActiveMarketId(marketId);
     if (side) setSelectedSide(side);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({
+      top: 0,
+      behavior: prefersReducedMotion ? "auto" : "smooth",
+    });
   };
 
   const handleGoLobby = () => {
@@ -549,7 +626,7 @@ export function KindredApp() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-dvh flex flex-col">
       <TopNav
         activeView={activeMarket ? "arena" : "lobby"}
         activeNavSection={filter === "vault" ? "liquidity" : "markets"}
@@ -574,48 +651,48 @@ export function KindredApp() {
               aria-label="Exchange summary"
               className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[var(--border-hairline)]"
             >
-              <div className="px-5 py-4">
-                <div className="text-xs text-[var(--ink-muted)]">24h volume</div>
-                <div className="font-mono-num text-2xl font-medium text-[var(--ink-primary)] mt-1 leading-none">
-                  ${(venueStats.total24hVolume / 1_000_000).toFixed(1)}M
+              <div className="px-5 py-4 min-w-0">
+                <div className="text-xs text-[var(--ink-muted)] truncate">24h volume</div>
+                <div className="font-mono-num text-2xl font-medium text-[var(--ink-primary)] mt-1 leading-none truncate">
+                  {formatCompactUsd(venueStats.total24hVolume)}
                 </div>
-                <div className="font-mono-num text-xs text-[var(--yes-text)] mt-1.5">
-                  +18.4% vs prior 24h
+                <div className="font-mono-num text-xs text-[var(--yes-text)] mt-1.5 truncate">
+                  {venueStats.total24hVolume > 0 ? "+18.4% vs prior 24h" : "No 24h flow"}
                 </div>
               </div>
 
-              <div className="px-5 py-4">
-                <div className="text-xs text-[var(--ink-muted)]">
+              <div className="px-5 py-4 min-w-0">
+                <div className="text-xs text-[var(--ink-muted)] truncate">
                   Open interest
                 </div>
-                <div className="font-mono-num text-2xl font-medium text-[var(--ink-primary)] mt-1 leading-none">
-                  ${(venueStats.openInterest / 1_000_000).toFixed(1)}M
+                <div className="font-mono-num text-2xl font-medium text-[var(--ink-primary)] mt-1 leading-none truncate">
+                  {formatCompactUsd(venueStats.openInterest)}
                 </div>
-                <div className="font-mono-num text-xs text-[var(--yes-text)] mt-1.5">
-                  +6.2% vs prior 24h
+                <div className="font-mono-num text-xs text-[var(--yes-text)] mt-1.5 truncate">
+                  {venueStats.openInterest > 0 ? "+6.2% vs prior 24h" : "No open interest"}
                 </div>
               </div>
 
-              <div className="px-5 py-4">
-                <div className="text-xs text-[var(--ink-muted)]">
+              <div className="px-5 py-4 min-w-0">
+                <div className="text-xs text-[var(--ink-muted)] truncate">
                   Active pm-AMM depth
                 </div>
-                <div className="font-mono-num text-2xl font-medium text-[var(--kindred-lamb)] mt-1 leading-none">
-                  ${(venueStats.activeDepth / 1_000_000).toFixed(1)}M
+                <div className="font-mono-num text-2xl font-medium text-[var(--kindred-lamb)] mt-1 leading-none truncate">
+                  {formatCompactUsd(venueStats.activeDepth)}
                 </div>
-                <div className="font-mono-num text-xs text-[var(--ink-muted)] mt-1.5">
+                <div className="font-mono-num text-xs text-[var(--ink-muted)] mt-1.5 truncate">
                   Dynamic √(T − t) pools
                 </div>
               </div>
 
-              <div className="px-5 py-4">
-                <div className="text-xs text-[var(--ink-muted)]">
+              <div className="px-5 py-4 min-w-0">
+                <div className="text-xs text-[var(--ink-muted)] truncate">
                   Live arenas
                 </div>
-                <div className="font-mono-num text-2xl font-medium text-[var(--ink-primary)] mt-1 leading-none">
+                <div className="font-mono-num text-2xl font-medium text-[var(--ink-primary)] mt-1 leading-none truncate">
                   {venueStats.totalCount} active
                 </div>
-                <div className="font-mono-num text-xs text-[var(--ink-muted)] mt-1.5">
+                <div className="font-mono-num text-xs text-[var(--ink-muted)] mt-1.5 truncate">
                   {venueStats.liveCount} live · {venueStats.vaultCount} vault
                 </div>
               </div>
@@ -623,7 +700,7 @@ export function KindredApp() {
 
             {/* Horizontal Trending & Today's Slate Strip */}
             <TodaySlate
-              markets={markets}
+              markets={displayMarkets}
               sources={sources}
               updatedAt={updatedAt}
               isRefreshing={isRefreshing}
@@ -633,10 +710,37 @@ export function KindredApp() {
 
             {/* Asymmetric 2-Column Showcase: 65% Featured Live Market / 35% Live Flow */}
             <section className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] gap-4 items-stretch">
-              <FeaturedLiveMarket
-                market={featuredMarket}
-                onOpenArena={handleOpenArena}
-              />
+              {featuredMarket ? (
+                <FeaturedLiveMarket
+                  market={featuredMarket}
+                  onOpenArena={handleOpenArena}
+                />
+              ) : (
+                <article className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] p-6 min-h-80 flex flex-col items-center justify-center text-center gap-3">
+                  <div className="text-base font-medium text-[var(--ink-primary)]">
+                    No active markets loaded
+                  </div>
+                  <p className="text-xs text-[var(--ink-muted)] max-w-sm leading-relaxed">
+                    Live ESPN scoreboards and Solana token sprints appear here automatically, or you can launch a custom pm-AMM pool.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleManualRefresh}
+                      className="btn-crisp h-9 px-4 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-xs font-medium text-[var(--ink-primary)]"
+                    >
+                      Refresh feeds
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCreateOpen(true)}
+                      className="btn-crisp h-9 px-4 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] text-xs font-medium"
+                    >
+                      New market
+                    </button>
+                  </div>
+                </article>
+              )}
 
               <LiveFlowPanel
                 items={liveFlowItems}
@@ -652,7 +756,7 @@ export function KindredApp() {
                 <div
                   role="tablist"
                   aria-label="Filter markets"
-                  className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)]"
+                  className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-x-auto max-w-full scroll-strip"
                 >
                   {[
                     { id: "all", label: "All" },
@@ -670,10 +774,10 @@ export function KindredApp() {
                       role="tab"
                       aria-selected={filter === item.id}
                       onClick={() => setFilter(item.id as FilterKey)}
-                      className={`h-7 px-3 rounded-md text-xs transition-colors duration-150 ${
+                      className={`h-9 sm:h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 ${
                         filter === item.id
-                          ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-medium"
-                          : "font-normal text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                          ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
+                          : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                       }`}
                     >
                       {item.label}
@@ -682,18 +786,23 @@ export function KindredApp() {
                 </div>
 
                 {/* Mobile Search + Market Count */}
-                <div className="flex items-center gap-3">
-                  <div className="flex sm:hidden items-center h-8 w-44 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-2.5 gap-2">
+                <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
+                  <div className="flex sm:hidden items-center h-10 flex-1 max-w-60 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus-within:border-[var(--border-strong)] px-3 gap-2">
                     <Search
                       className="w-4 h-4 text-[var(--ink-muted)] shrink-0"
                       strokeWidth={1.5}
+                      aria-hidden="true"
                     />
                     <input
                       type="text"
+                      enterKeyHint="search"
+                      autoCapitalize="none"
+                      autoCorrect="off"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Search markets"
-                      className="w-full bg-transparent text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+                      aria-label="Search markets"
+                      className="w-full min-w-0 bg-transparent text-base sm:text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
                     />
                   </div>
                   <span className="hidden md:inline text-xs text-[var(--ink-muted)]">
@@ -705,7 +814,7 @@ export function KindredApp() {
                   >
                     ·
                   </span>
-                  <span className="font-mono-num text-xs text-[var(--ink-muted)]">
+                  <span className="font-mono-num text-xs text-[var(--ink-muted)] whitespace-nowrap">
                     {filteredMarkets.length}{" "}
                     {filteredMarkets.length === 1 ? "market" : "markets"}
                   </span>
@@ -714,8 +823,8 @@ export function KindredApp() {
 
               {/* Markets Table */}
               <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-left">
+                <div className="overflow-x-auto scroll-strip">
+                  <table className="w-full min-w-196 table-fixed border-collapse text-left">
                     <thead>
                       <tr className="border-b border-[var(--border-hairline)] text-xs text-[var(--ink-muted)]">
                         <th className="py-3 pl-5 pr-4 font-normal">Market</th>
@@ -734,7 +843,7 @@ export function KindredApp() {
                         <th className="py-3 px-3 font-normal text-right w-28">
                           Depth L(t)
                         </th>
-                        <th className="py-3 pl-3 pr-5 font-normal text-right w-24">
+                        <th className="py-3 pl-3 pr-5 font-normal text-right w-28">
                           Closes
                         </th>
                       </tr>
@@ -744,40 +853,66 @@ export function KindredApp() {
                         <tr>
                           <td
                             colSpan={7}
-                            className="py-10 px-5 text-center text-sm text-[var(--ink-muted)]"
+                            className="py-12 px-5 text-center text-sm text-[var(--ink-muted)]"
                           >
-                            <div>No markets match your current filter</div>
+                            <div className="font-medium text-[var(--ink-primary)]">
+                              {displayMarkets.length === 0
+                                ? "No markets available right now"
+                                : "No markets match your current filter"}
+                            </div>
+                            <div className="text-xs text-[var(--ink-muted)] mt-1">
+                              {displayMarkets.length === 0
+                                ? "Sync live scoreboards and Solana token sprints or launch a new market."
+                                : searchQuery.trim()
+                                  ? `No results for "${searchQuery.trim()}". Try clearing your search or switching tabs.`
+                                  : "Switch back to All markets to browse active live pools."}
+                            </div>
                             <button
                               type="button"
                               onClick={() => {
-                                setFilter("all");
-                                setSearchQuery("");
+                                if (displayMarkets.length === 0) {
+                                  void handleManualRefresh();
+                                } else {
+                                  setFilter("all");
+                                  setSearchQuery("");
+                                }
                               }}
-                              className="mt-2 text-xs text-[var(--ink-primary)] underline underline-offset-4 hover:text-[var(--ink-secondary)]"
+                              className="btn-crisp mt-3 h-8 px-3.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-xs font-medium text-[var(--ink-primary)]"
                             >
-                              Reset filters
+                              {displayMarkets.length === 0
+                                ? "Refresh live feeds"
+                                : "Reset filters"}
                             </button>
                           </td>
                         </tr>
                       ) : (
                         filteredMarkets.map((market) => {
-                          const yesCents = (market.yesProb * 100).toFixed(1);
-                          const noCents = ((1 - market.yesProb) * 100).toFixed(1);
+                          const prob = safeProb(market.yesProb, 0.5);
+                          const yesCents = (prob * 100).toFixed(1);
+                          const noCents = ((1 - prob) * 100).toFixed(1);
                           const activeL = dynamicLiquidity(
                             market.initialL,
                             market.remainingSec,
                             market.totalDurationSec
                           );
-                          const delta = market.change24hPct ?? 0;
+                          const delta = safeNumber(market.change24hPct, 0);
+                          const contextLine = getLiveContextLine(market);
 
                           return (
                             <tr
                               key={market.id}
+                              tabIndex={0}
                               onClick={() => handleOpenArena(market.id)}
-                              className="hover:bg-[var(--bg-hover)] transition-colors duration-150 cursor-pointer group"
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  handleOpenArena(market.id);
+                                }
+                              }}
+                              className="hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] transition-colors duration-150 cursor-pointer group"
                             >
-                              <td className="py-3.5 pl-5 pr-4 min-w-72">
-                                <div className="flex items-start gap-2.5">
+                              <td className="py-3.5 pl-5 pr-4 min-w-72 max-w-md">
+                                <div className="flex items-start gap-2.5 min-w-0">
                                   <span
                                     className={`w-1.5 h-1.5 rounded-full mt-2 shrink-0 ${
                                       market.status === "live"
@@ -785,15 +920,25 @@ export function KindredApp() {
                                         : "bg-[var(--kindred-wolf)]"
                                     }`}
                                   />
-                                  <div className="min-w-0">
-                                    <div className="text-sm font-medium text-[var(--ink-primary)] leading-snug">
+                                  <div className="min-w-0 flex-1">
+                                    <div
+                                      title={market.question}
+                                      className="text-sm font-medium text-[var(--ink-primary)] leading-snug line-clamp-2 break-words"
+                                    >
                                       {market.question}
                                     </div>
-                                    <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-muted)] mt-1">
-                                      <span>{market.categoryLabel}</span>
-                                      <span aria-hidden="true">·</span>
-                                      <span className="font-mono-num text-[var(--ink-secondary)]">
-                                        {getLiveContextLine(market)}
+                                    <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)] mt-1 min-w-0">
+                                      <span className="shrink-0 whitespace-nowrap">
+                                        {market.categoryLabel}
+                                      </span>
+                                      <span className="shrink-0" aria-hidden="true">
+                                        ·
+                                      </span>
+                                      <span
+                                        title={contextLine}
+                                        className="font-mono-num text-[var(--ink-secondary)] truncate min-w-0"
+                                      >
+                                        {contextLine}
                                       </span>
                                     </div>
                                   </div>
@@ -807,7 +952,7 @@ export function KindredApp() {
                                     e.stopPropagation();
                                     handleOpenArena(market.id, "YES");
                                   }}
-                                  className="btn-crisp inline-flex items-center justify-center h-8 w-20 rounded-md bg-[var(--yes-muted)] hover:bg-[var(--yes)]/20 border border-[var(--yes-border)] font-mono-num text-xs font-medium text-[var(--yes-text)]"
+                                  className="btn-crisp inline-flex items-center justify-center h-10 sm:h-8 w-20 rounded-md bg-[var(--yes-muted)] hover:bg-[var(--yes)]/20 border border-[var(--yes-border)] font-mono-num text-xs font-medium text-[var(--yes-text)]"
                                 >
                                   {yesCents}¢
                                 </button>
@@ -820,7 +965,7 @@ export function KindredApp() {
                                     e.stopPropagation();
                                     handleOpenArena(market.id, "NO");
                                   }}
-                                  className="btn-crisp inline-flex items-center justify-center h-8 w-20 rounded-md bg-[var(--no-muted)] hover:bg-[var(--no)]/20 border border-[var(--no-border)] font-mono-num text-xs font-medium text-[var(--no-text)]"
+                                  className="btn-crisp inline-flex items-center justify-center h-10 sm:h-8 w-20 rounded-md bg-[var(--no-muted)] hover:bg-[var(--no)]/20 border border-[var(--no-border)] font-mono-num text-xs font-medium text-[var(--no-text)]"
                                 >
                                   {noCents}¢
                                 </button>
@@ -834,8 +979,7 @@ export function KindredApp() {
                                       : "text-[var(--no-text)]"
                                   }
                                 >
-                                  {delta >= 0 ? "+" : ""}
-                                  {delta.toFixed(1)}%
+                                  {formatSignedPct(delta, 1)}
                                 </span>
                               </td>
 
@@ -870,27 +1014,31 @@ export function KindredApp() {
               <button
                 type="button"
                 onClick={() => setActiveMarketId(null)}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150"
+                className="btn-crisp min-h-10 sm:min-h-8 px-2 -ml-2 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               >
                 <ArrowLeft className="w-4 h-4" strokeWidth={1.5} />
                 Markets
               </button>
 
-              <div className="flex items-center gap-1 overflow-x-auto max-w-full">
+              <div className="flex items-center gap-1 overflow-x-auto max-w-full scroll-strip">
                 {switcherMarkets.map((m) => {
                   const isCurrent = m.id === activeMarket.id;
+                  const shortTitle = getShortMarketTitle(m);
+                  const prob = safeProb(m.yesProb, 0.5);
                   return (
                     <button
                       key={m.id}
                       type="button"
+                      title={m.question}
                       onClick={() => setActiveMarketId(m.id)}
-                      className={`h-7 px-2.5 rounded-md border font-mono-num text-xs whitespace-nowrap transition-colors duration-150 ${
+                      className={`btn-crisp h-9 sm:h-7 max-w-48 px-2.5 rounded-md border font-mono-num text-xs font-medium whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 ${
                         isCurrent
-                          ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)] font-medium"
+                          ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
                           : "bg-transparent border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-surface)]"
                       }`}
                     >
-                      {getShortMarketTitle(m)} · {(m.yesProb * 100).toFixed(1)}¢
+                      <span className="truncate">{shortTitle}</span>
+                      <span className="shrink-0">· {(prob * 100).toFixed(1)}¢</span>
                     </button>
                   );
                 })}
@@ -898,38 +1046,38 @@ export function KindredApp() {
             </div>
 
             {/* Clean 1-Row Market Header */}
-            <section className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-5 py-4 flex flex-wrap items-center justify-between gap-4">
-              <div className="min-w-0 space-y-1">
+            <section className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-muted)]">
                   <span
-                    className={`w-1.5 h-1.5 rounded-full ${
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                       activeMarket.status === "live"
                         ? "bg-[var(--yes)] animate-live-dot"
                         : "bg-[var(--kindred-wolf)]"
                     }`}
                   />
-                  <span className="text-[var(--ink-secondary)]">
+                  <span className="text-[var(--ink-secondary)] truncate max-w-48">
                     {activeMarket.categoryLabel}
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span className="font-mono-num text-[var(--ink-secondary)]">
+                  <span className="font-mono-num text-[var(--ink-secondary)] whitespace-nowrap">
                     {activeMarket.status === "vault"
                       ? "Vault open"
                       : `Closes in ${formatCountdown(activeMarket.remainingSec)}`}
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span className="font-mono-num">
-                    {activeMarket.tradersCount.toLocaleString("en-US")} traders
+                  <span className="font-mono-num whitespace-nowrap">
+                    {formatCountLabel(activeMarket.tradersCount, "trader", "traders")}
                   </span>
                 </div>
 
-                <h1 className="text-xl sm:text-2xl font-medium text-[var(--ink-primary)] leading-snug">
+                <h1 className="text-xl sm:text-2xl font-medium text-[var(--ink-primary)] leading-snug break-words">
                   {activeMarket.question}
                 </h1>
               </div>
 
               <div className="flex items-center gap-6 shrink-0 font-mono-num">
-                <div className="text-right">
+                <div className="text-left sm:text-right">
                   <div className="font-sans text-xs text-[var(--ink-muted)]">
                     24h volume
                   </div>
@@ -938,7 +1086,7 @@ export function KindredApp() {
                   </div>
                 </div>
                 <div className="h-8 w-px bg-[var(--border-hairline)]" />
-                <div className="text-right">
+                <div className="text-left sm:text-right">
                   <div className="font-sans text-xs text-[var(--ink-muted)]">
                     Active depth
                   </div>
@@ -978,7 +1126,7 @@ export function KindredApp() {
         )}
       </main>
 
-      <footer className="border-t border-[var(--border-hairline)] mt-12">
+      <footer className="border-t border-[var(--border-hairline)] mt-12 safe-bottom">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--ink-muted)]">
           <div className="flex items-center gap-2.5">
             <span className="font-medium text-[var(--ink-primary)]">
@@ -1002,6 +1150,36 @@ export function KindredApp() {
         onClose={() => setCreateOpen(false)}
         onCreate={handleCreateMarket}
       />
+
+      {/* Dev-only break-ui dataset switcher (only mounted when ?data= is present in development) */}
+      {process.env.NODE_ENV === "development" && devFixture !== null && (
+        <div
+          role="region"
+          aria-label="Dev dataset switcher"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1 p-1 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-xs font-mono-num"
+        >
+          {(
+            [
+              { id: "live", label: "Demo data" },
+              { id: "worst", label: "Worst case" },
+              { id: "empty", label: "Empty" },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => handleSelectDevFixture(opt.id)}
+              className={`h-7 px-3 rounded-full whitespace-nowrap ${
+                devFixture === opt.id
+                  ? "bg-[#eef1f7] text-[#0b0d13] font-medium"
+                  : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -1016,21 +1194,25 @@ function FeaturedLiveMarket({
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
+  const safeYes = safeProb(market.yesProb, 0.5);
   const activeL = dynamicLiquidity(
     market.initialL,
     market.remainingSec,
     market.totalDurationSec
   );
-  const yesCents = (market.yesProb * 100).toFixed(1);
-  const noCents = ((1 - market.yesProb) * 100).toFixed(1);
+  const yesCents = (safeYes * 100).toFixed(1);
+  const noCents = ((1 - safeYes) * 100).toFixed(1);
 
   const series = useMemo(() => {
-    const base = market.history.slice(0, -1);
-    return [...base, { t: "Now", yesProb: market.yesProb }];
-  }, [market.history, market.yesProb]);
+    const cleanBase = market.history
+      .slice(0, -1)
+      .filter((pt) => Number.isFinite(pt.yesProb))
+      .map((pt) => ({ ...pt, yesProb: safeProb(pt.yesProb, safeYes) }));
+    return [...cleanBase, { t: "Now", yesProb: safeYes }];
+  }, [market.history, safeYes]);
 
   const startProb = series[0]?.yesProb ?? 0.5;
-  const deltaCents = (market.yesProb - startProb) * 100;
+  const deltaCents = (safeYes - startProb) * 100;
 
   // Clean 192px (h-48) probability chart geometry
   const w = 720;
@@ -1065,25 +1247,32 @@ function FeaturedLiveMarket({
       : getLiveContextLine(market);
 
   return (
-    <article className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] p-5 flex flex-col justify-between gap-4">
+    <article className="min-h-104 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] p-5 flex flex-col justify-between gap-4">
       {/* Header Row: Live Score + Title + Spot Price */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--yes)] animate-live-dot" />
-            <span className="text-[var(--ink-secondary)]">
+      <div className="space-y-3 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--yes)] animate-live-dot shrink-0" />
+            <span className="text-[var(--ink-secondary)] shrink-0 whitespace-nowrap">
               {market.categoryLabel}
             </span>
-            <span className="text-[var(--border-strong)]" aria-hidden="true">
+            <span className="text-[var(--border-strong)] shrink-0" aria-hidden="true">
               ·
             </span>
-            <span className="font-mono-num text-[var(--ink-primary)] font-medium">
+            <span
+              title={liveScoreLine}
+              className="font-mono-num text-[var(--ink-primary)] font-medium truncate min-w-0"
+            >
               {liveScoreLine}
             </span>
           </div>
 
-          <div className="flex items-center gap-3 font-mono-num text-[var(--ink-muted)]">
-            <span>Closes in {formatCountdown(market.remainingSec)}</span>
+          <div className="flex items-center gap-3 font-mono-num text-[var(--ink-muted)] shrink-0 whitespace-nowrap">
+            <span>
+              {market.status === "vault"
+                ? "Vault open"
+                : `Closes in ${formatCountdown(market.remainingSec)}`}
+            </span>
             <span aria-hidden="true">·</span>
             <span className="text-[var(--ink-secondary)]">
               Vol {formatCompactUsd(market.volumeUsdc)}
@@ -1091,11 +1280,14 @@ function FeaturedLiveMarket({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-baseline justify-between gap-4">
-          <h1 className="text-xl sm:text-2xl font-medium text-[var(--ink-primary)] leading-snug">
+        <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2 sm:gap-4 min-w-0 min-h-14">
+          <h1
+            title={market.question}
+            className="text-xl sm:text-2xl font-medium text-[var(--ink-primary)] leading-snug min-w-0 flex-1 line-clamp-2 break-words"
+          >
             {market.question}
           </h1>
-          <div className="flex items-baseline gap-2.5 shrink-0 font-mono-num">
+          <div className="flex items-baseline gap-2.5 shrink-0 font-mono-num whitespace-nowrap">
             <span className="text-2xl font-medium text-[var(--yes-text)]">
               {yesCents}¢
             </span>
@@ -1114,23 +1306,26 @@ function FeaturedLiveMarket({
       </div>
 
       {/* Clean 190px Smooth Emerald Probability Chart */}
-      <div className="relative">
-        <div className="flex items-center justify-between text-xs font-mono-num mb-1">
-          <div className="flex items-center gap-2.5 text-[var(--ink-muted)]">
-            <span>{activeCoord.pt.t}</span>
-            <span className="text-[var(--yes-text)]">
+      <div className="relative min-w-0">
+        <div className="flex items-center justify-between gap-3 text-xs font-mono-num mb-1 min-w-0">
+          <div className="flex items-center gap-2.5 text-[var(--ink-muted)] min-w-0 flex-1 overflow-hidden">
+            <span className="shrink-0 whitespace-nowrap">{activeCoord.pt.t}</span>
+            <span className="text-[var(--yes-text)] shrink-0 whitespace-nowrap">
               Yes {(activeCoord.pt.yesProb * 100).toFixed(1)}¢
             </span>
-            <span className="text-[var(--no-text)]">
+            <span className="text-[var(--no-text)] shrink-0 whitespace-nowrap">
               No {((1 - activeCoord.pt.yesProb) * 100).toFixed(1)}¢
             </span>
             {activeCoord.pt.event && (
-              <span className="text-[var(--ink-secondary)] font-sans">
+              <span
+                title={activeCoord.pt.event}
+                className="text-[var(--ink-secondary)] font-sans truncate min-w-0"
+              >
                 · {activeCoord.pt.event}
               </span>
             )}
           </div>
-          <span className="text-[var(--kindred-lamb)]">
+          <span className="text-[var(--kindred-lamb)] shrink-0 whitespace-nowrap">
             L(t) {formatCompactUsd(activeL)}
           </span>
         </div>
@@ -1240,7 +1435,7 @@ function FeaturedLiveMarket({
           <button
             type="button"
             onClick={() => onOpenArena(market.id, "YES")}
-            className="btn-crisp h-9 px-4 rounded-lg bg-[var(--yes-muted)] hover:bg-[var(--yes)]/20 border border-[var(--yes-border)] text-[var(--yes-text)] text-xs font-medium font-mono-num"
+            className="btn-crisp h-11 sm:h-9 px-4 rounded-lg bg-[var(--yes-muted)] hover:bg-[var(--yes)]/20 border border-[var(--yes-border)] text-[var(--yes-text)] text-xs font-medium font-mono-num"
           >
             Trade Yes {yesCents}¢
           </button>
@@ -1248,7 +1443,7 @@ function FeaturedLiveMarket({
           <button
             type="button"
             onClick={() => onOpenArena(market.id, "NO")}
-            className="btn-crisp h-9 px-4 rounded-lg bg-[var(--no-muted)] hover:bg-[var(--no)]/20 border border-[var(--no-border)] text-[var(--no-text)] text-xs font-medium font-mono-num"
+            className="btn-crisp h-11 sm:h-9 px-4 rounded-lg bg-[var(--no-muted)] hover:bg-[var(--no)]/20 border border-[var(--no-border)] text-[var(--no-text)] text-xs font-medium font-mono-num"
           >
             Trade No {noCents}¢
           </button>
@@ -1256,7 +1451,7 @@ function FeaturedLiveMarket({
           <button
             type="button"
             onClick={() => onOpenArena(market.id)}
-            className="ml-auto inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150"
+            className="btn-crisp ml-auto min-h-10 sm:min-h-8 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
           >
             <span>Open terminal</span>
             <ArrowUpRight className="w-4 h-4" strokeWidth={1.5} />
@@ -1289,7 +1484,7 @@ function LiveFlowPanel({
   onSelectFill: (marketId: string, side: "YES" | "NO") => void;
 }) {
   return (
-    <aside className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] flex flex-col overflow-hidden">
+    <aside className="min-h-104 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] flex flex-col overflow-hidden">
       <div className="px-4 py-3 border-b border-[var(--border-hairline)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span
@@ -1307,56 +1502,73 @@ function LiveFlowPanel({
         <button
           type="button"
           onClick={onToggleLiveSim}
-          className="font-mono-num text-xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition-colors duration-150"
+          aria-pressed={liveSim}
+          className="btn-crisp h-8 sm:h-6 px-2 rounded-md border border-transparent hover:border-[var(--border-hairline)] hover:bg-[var(--bg-elevated)] font-mono-num text-xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
         >
           {liveSim ? "Live" : "Paused"}
         </button>
       </div>
 
-      <div className="px-4 py-2 border-b border-[var(--border-hairline)] grid grid-cols-[minmax(0,1fr)_56px_72px] gap-2 text-xs text-[var(--ink-muted)]">
+      <div className="px-4 py-2 border-b border-[var(--border-hairline)] grid grid-cols-[minmax(0,1fr)_56px_80px] gap-2 text-xs text-[var(--ink-muted)]">
         <span>Market</span>
         <span className="text-right">Price</span>
         <span className="text-right">Size</span>
       </div>
 
       <div className="divide-y divide-[var(--border-hairline)] flex-1">
-        {items.map((item) => (
+        {items.length === 0 ? (
+          <div className="h-full min-h-48 px-4 py-8 flex flex-col items-center justify-center text-center gap-1">
+            <div className="text-xs font-medium text-[var(--ink-primary)]">
+              No recent fills
+            </div>
+            <div className="text-xs text-[var(--ink-muted)]">
+              Live pm-AMM order flow will stream here.
+            </div>
+          </div>
+        ) : (
+        items.map((item) => (
           <button
             key={`${item.marketId}-${item.id}`}
             type="button"
             onClick={() => onSelectFill(item.marketId, item.side)}
-            className="w-full px-4 py-2.5 grid grid-cols-[minmax(0,1fr)_56px_72px] gap-2 items-center text-left hover:bg-[var(--bg-hover)] transition-colors duration-150"
+            className="w-full px-4 py-2.5 grid grid-cols-[minmax(0,1fr)_56px_80px] gap-2 items-center text-left hover:bg-[var(--bg-hover)] transition-colors duration-150"
           >
             <div className="min-w-0">
-              <div className="text-xs font-medium text-[var(--ink-primary)] truncate">
+              <div
+                title={item.shortTitle}
+                className="text-xs font-medium text-[var(--ink-primary)] truncate"
+              >
                 {item.shortTitle}
               </div>
-              <div className="flex items-center gap-1.5 text-xs font-mono-num text-[var(--ink-muted)] mt-0.5">
+              <div className="flex items-center gap-1.5 text-xs font-mono-num text-[var(--ink-muted)] mt-0.5 min-w-0">
                 <span
-                  className={
+                  className={`shrink-0 ${
                     item.side === "YES"
                       ? "text-[var(--yes-text)]"
                       : "text-[var(--no-text)]"
-                  }
+                  }`}
                 >
                   {item.side === "YES" ? "Yes" : "No"}
                 </span>
-                <span aria-hidden="true">·</span>
-                <span className="truncate">{item.wallet}</span>
-                <span aria-hidden="true">·</span>
-                <span className="shrink-0">{item.timeAgo}</span>
+                <span className="shrink-0" aria-hidden="true">·</span>
+                <span title={item.wallet} className="truncate min-w-0">
+                  {item.wallet}
+                </span>
+                <span className="shrink-0" aria-hidden="true">·</span>
+                <span className="shrink-0 whitespace-nowrap">{item.timeAgo}</span>
               </div>
             </div>
 
-            <span className="font-mono-num text-xs text-[var(--ink-secondary)] text-right">
-              {item.priceCents.toFixed(1)}¢
+            <span className="font-mono-num text-xs text-[var(--ink-secondary)] text-right whitespace-nowrap">
+              {safeNumber(item.priceCents, 50).toFixed(1)}¢
             </span>
 
-            <span className="font-mono-num text-xs font-medium text-[var(--ink-primary)] text-right">
+            <span className="font-mono-num text-xs font-medium text-[var(--ink-primary)] text-right whitespace-nowrap">
               {formatCompactUsd(item.usdc)}
             </span>
           </button>
-        ))}
+        ))
+        )}
       </div>
     </aside>
   );

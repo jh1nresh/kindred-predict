@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { safeProb } from "@/lib/format";
 
 interface DualityBarProps {
   yesProb: number; // 0..1
@@ -17,7 +18,8 @@ export function DualityBar({
   size = "md",
   showLabels = true,
 }: DualityBarProps) {
-  const clampedYes = Math.min(98, Math.max(2, yesProb * 100));
+  const safeYes = safeProb(yesProb, 0.5);
+  const clampedYes = Math.min(98, Math.max(2, safeYes * 100));
   const clampedNo = 100 - clampedYes;
   const ratio = clampedYes / 100;
 
@@ -28,22 +30,28 @@ export function DualityBar({
       {showLabels && (
         <div className="flex items-baseline justify-between mb-1.5 gap-3">
           <div className="flex items-baseline gap-2 min-w-0">
-            <span className="font-mono-num text-xs font-medium text-[var(--yes-text)]">
+            <span className="font-mono-num text-xs font-medium text-[var(--yes-text)] shrink-0 whitespace-nowrap">
               Yes {clampedYes.toFixed(1)}¢
             </span>
             {size !== "sm" && (
-              <span className="text-xs text-[var(--ink-muted)] truncate hidden sm:inline">
+              <span
+                title={lambLabel}
+                className="text-xs text-[var(--ink-muted)] truncate hidden sm:inline"
+              >
                 {lambLabel}
               </span>
             )}
           </div>
-          <div className="flex items-baseline gap-2 min-w-0">
+          <div className="flex items-baseline gap-2 min-w-0 justify-end">
             {size !== "sm" && (
-              <span className="text-xs text-[var(--ink-muted)] truncate hidden sm:inline">
+              <span
+                title={wolfLabel}
+                className="text-xs text-[var(--ink-muted)] truncate hidden sm:inline"
+              >
                 {wolfLabel}
               </span>
             )}
-            <span className="font-mono-num text-xs font-medium text-[var(--no-text)]">
+            <span className="font-mono-num text-xs font-medium text-[var(--no-text)] shrink-0 whitespace-nowrap">
               No {clampedNo.toFixed(1)}¢
             </span>
           </div>
@@ -55,7 +63,7 @@ export function DualityBar({
         className={`relative w-full ${heightClass} rounded-sm overflow-hidden bg-[var(--no)]/75`}
       >
         <div
-          className="absolute inset-0 origin-left bg-[var(--yes)] transition-transform duration-300 ease-[var(--ease-out)]"
+          className="absolute inset-0 origin-left bg-[var(--yes)] transition-transform duration-200 ease-[var(--ease-out)] motion-reduce:transition-none"
           style={{ transform: `scaleX(${ratio})` }}
         />
       </div>
