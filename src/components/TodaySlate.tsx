@@ -99,11 +99,7 @@ function formatSourceSummary(sources: MarketSourcesMeta | null): string {
   return `${active.join(" · ")} live`;
 }
 
-function formatSignedShortPct(val: number): string {
-  return formatSignedPct(val, 1);
-}
-
-export function TodaySlate({
+export const TodaySlate = React.memo(function TodaySlate({
   markets,
   sources,
   updatedAt,
@@ -307,7 +303,7 @@ export function TodaySlate({
                 {feed.kind === "tokens" && (
                   <>
                     <div
-                      title={`${feed.assetA.symbol} ${formatSignedShortPct(feed.assetA.changePct)} vs ${feed.assetB.symbol} ${formatSignedShortPct(feed.assetB.changePct)}`}
+                      title={`${feed.assetA.symbol} ${formatSignedPct(feed.assetA.changePct, 1)} vs ${feed.assetB.symbol} ${formatSignedPct(feed.assetB.changePct, 1)}`}
                       className="flex items-center gap-1 font-mono-num text-sm font-medium text-[var(--ink-primary)] min-w-0"
                     >
                       <span className="truncate max-w-16">{feed.assetA.symbol}</span>
@@ -318,7 +314,7 @@ export function TodaySlate({
                             : "text-[var(--no-text)]"
                         }`}
                       >
-                        {formatSignedShortPct(feed.assetA.changePct)}
+                        {formatSignedPct(feed.assetA.changePct, 1)}
                       </span>
                       <span className="text-[var(--ink-muted)] font-sans font-normal shrink-0">
                         vs
@@ -331,7 +327,7 @@ export function TodaySlate({
                             : "text-[var(--no-text)]"
                         }`}
                       >
-                        {formatSignedShortPct(feed.assetB.changePct)}
+                        {formatSignedPct(feed.assetB.changePct, 1)}
                       </span>
                     </div>
                     <div
@@ -401,4 +397,4 @@ export function TodaySlate({
       </div>
     </section>
   );
-}
+});

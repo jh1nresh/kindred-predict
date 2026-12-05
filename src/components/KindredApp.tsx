@@ -23,10 +23,11 @@ import {
   safeProb,
 } from "@/lib/format";
 import { dynamicLiquidity } from "@/lib/pm-amm";
+import type { EspnSummaryResponse, LiveMarketsResponse } from "@/lib/live-feeds";
 import { TopNav } from "./TopNav";
 import { DualityBar } from "./DualityBar";
 import { LiveStage } from "./LiveStage";
-import { ArenaCharts } from "./ArenaCharts";
+import { ArenaCharts, buildSmoothSvgPath } from "./ArenaCharts";
 import { TradeTicket, UserPosition } from "./TradeTicket";
 import { CreateMarketModal } from "./CreateMarketModal";
 import { MarketSourcesMeta, TodaySlate } from "./TodaySlate";
@@ -40,18 +41,6 @@ type FilterKey =
   | "poker"
   | "esports"
   | "vault";
-
-interface MarketsApiResponse {
-  markets: KindredMarket[];
-  sources: MarketSourcesMeta;
-  updatedAt: string;
-}
-
-interface SportsSummaryResponse {
-  plays: { clock: string; text: string; deltaSide: "YES" | "NO" | "NEUTRAL" }[];
-  winProbHistory?: { t: string; yesProb: number }[];
-  updatedAt: string;
-}
 
 function matchesLeagueFilter(
   market: KindredMarket,
@@ -163,30 +152,6 @@ function getLiveContextLine(market: KindredMarket): string {
   return `${feed.teamA.name} ${safeNumber(feed.teamA.kills)} – ${safeNumber(feed.teamB.kills)} ${feed.teamB.name} · ${feed.gameClock || "Live"}`;
 }
 
-function buildSmoothPath(points: { x: number; y: number }[]): string {
-  if (points.length === 0) return "";
-  if (points.length === 1) return `M${points[0].x.toFixed(1)},${points[0].y.toFixed(1)}`;
-  if (points.length === 2) {
-    return `M${points[0].x.toFixed(1)},${points[0].y.toFixed(1)} L${points[1].x.toFixed(1)},${points[1].y.toFixed(1)}`;
-  }
-
-  let d = `M${points[0].x.toFixed(1)},${points[0].y.toFixed(1)}`;
-  for (let i = 0; i < points.length - 1; i++) {
-    const p0 = points[Math.max(0, i - 1)];
-    const p1 = points[i];
-    const p2 = points[i + 1];
-    const p3 = points[Math.min(points.length - 1, i + 2)];
-
-    const cp1x = p1.x + (p2.x - p0.x) / 6;
-    const cp1y = p1.y + (p2.y - p0.y) / 6;
-    const cp2x = p2.x - (p3.x - p1.x) / 6;
-    const cp2y = p2.y - (p3.y - p1.y) / 6;
-
-    d += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
-  }
-  return d;
-}
-
 type DevFixtureMode = "live" | "worst" | "empty" | null;
 
 const devFixtureListeners = new Set<() => void>();
@@ -271,7 +236,7 @@ export function KindredApp() {
         signal,
       });
       if (!res.ok) return;
-      const data = (await res.json()) as Partial<MarketsApiResponse>;
+      const data = (await res.json()) as Partial<LiveMarketsResponse>;
       if (Array.isArray(data.markets) && data.markets.length > 0) {
         const incomingMarkets = data.markets;
         setMarkets((prev) =>
@@ -407,7 +372,7 @@ export function KindredApp() {
           signal: controller.signal,
         });
         if (!res.ok || cancelled) return;
-        const data = (await res.json()) as Partial<SportsSummaryResponse>;
+        const data = (await res.json()) as Partial<EspnSummaryResponse>;
         if (cancelled) return;
 
         const plays = Array.isArray(data.plays) ? data.plays : [];
@@ -468,6 +433,16 @@ export function KindredApp() {
     null;
 
   const venueStats = useMemo(() => {
+    if (activeMarketId) {
+      return {
+        total24hVolume: 0,
+        openInterest: 0,
+        activeDepth: 0,
+        totalCount: 0,
+        liveCount: 0,
+        vaultCount: 0,
+      };
+    }
     const activeVolume = displayMarkets.reduce(
       (sum, m) => sum + Math.max(0, safeNumber(m.volumeUsdc, 0)),
       0
@@ -490,9 +465,10 @@ export function KindredApp() {
       liveCount,
       vaultCount,
     };
-  }, [displayMarkets]);
+  }, [activeMarketId, displayMarkets]);
 
   const liveFlowItems = useMemo(() => {
+    if (activeMarketId) return [];
     const flattened = displayMarkets.flatMap((m) =>
       m.recentFills.map((fill, idx) => ({
         ...fill,
@@ -504,9 +480,10 @@ export function KindredApp() {
     return flattened
       .sort((a, b) => a.sortRank - b.sortRank || b.usdc - a.usdc)
       .slice(0, 8);
-  }, [displayMarkets]);
+  }, [activeMarketId, displayMarkets]);
 
   const filteredMarkets = useMemo(() => {
+    if (activeMarketId) return [];
     const q = searchQuery.trim().toLowerCase();
     return displayMarkets.filter((m) => {
       if (filter === "vault" && m.status !== "vault") return false;
@@ -533,7 +510,7 @@ export function KindredApp() {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [displayMarkets, filter, searchQuery]);
+  }, [activeMarketId, displayMarkets, filter, searchQuery]);
 
   const switcherMarkets = useMemo(() => {
     const base = displayMarkets.slice(0, 7);
@@ -1224,27 +1201,31 @@ function FeaturedLiveMarket({
   const plotW = w - padLeft - padRight;
   const plotH = h - padTop - padBottom;
 
-  const coords = series.map((pt, idx) => ({
-    x: padLeft + (idx / Math.max(1, series.length - 1)) * plotW,
-    y: padTop + (1 - pt.yesProb) * plotH,
-    pt,
-  }));
-
-  const linePath = buildSmoothPath(coords);
-  const lastCoord = coords[coords.length - 1];
-  const firstCoord = coords[0];
-  const areaPath =
-    coords.length >= 2
-      ? `${linePath} L${lastCoord.x.toFixed(1)},${(h - padBottom).toFixed(1)} L${firstCoord.x.toFixed(1)},${(h - padBottom).toFixed(1)} Z`
-      : "";
+  const { coords, linePath, areaPath, lastCoord } = useMemo(() => {
+    const nextCoords = series.map((pt, idx) => ({
+      x: padLeft + (idx / Math.max(1, series.length - 1)) * plotW,
+      y: padTop + (1 - pt.yesProb) * plotH,
+      pt,
+    }));
+    const nextLinePath = buildSmoothSvgPath(nextCoords, padTop, padTop + plotH);
+    const nextLast = nextCoords[nextCoords.length - 1];
+    const nextFirst = nextCoords[0];
+    const nextAreaPath =
+      nextCoords.length >= 2
+        ? `${nextLinePath} L${nextLast.x.toFixed(1)},${(h - padBottom).toFixed(1)} L${nextFirst.x.toFixed(1)},${(h - padBottom).toFixed(1)} Z`
+        : "";
+    return {
+      coords: nextCoords,
+      linePath: nextLinePath,
+      areaPath: nextAreaPath,
+      lastCoord: nextLast,
+    };
+  }, [series, plotW, plotH]);
 
   const activeCoord =
     hoverIdx !== null ? coords[hoverIdx] ?? lastCoord : lastCoord;
 
-  const liveScoreLine =
-    market.liveFeed.kind === "sports"
-      ? `${market.liveFeed.homeTeam.code} ${market.liveFeed.homeTeam.score} – ${market.liveFeed.awayTeam.score} ${market.liveFeed.awayTeam.code} · ${market.liveFeed.clockLabel}`
-      : getLiveContextLine(market);
+  const liveScoreLine = getLiveContextLine(market);
 
   return (
     <article className="min-h-104 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] p-5 flex flex-col justify-between gap-4">
@@ -1424,12 +1405,7 @@ function FeaturedLiveMarket({
 
       {/* Compact DualityBar + Clean Actions */}
       <div className="space-y-3 pt-1">
-        <DualityBar
-          yesProb={market.yesProb}
-          lambLabel={market.lambLabel}
-          wolfLabel={market.wolfLabel}
-          size="sm"
-        />
+        <DualityBar yesProb={market.yesProb} />
 
         <div className="flex flex-wrap items-center gap-2.5">
           <button

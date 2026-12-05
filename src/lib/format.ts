@@ -1,6 +1,6 @@
 /**
  * Safe institutional numeric, currency, micro-price, and time formatters.
- * Every formatter guards NaN, Infinity, null/undefined, and extreme magnitudes.
+ * Every formatter guards NaN, Infinity, -0, sub-rounding negative values, and extreme magnitudes.
  */
 
 const SUBSCRIPT_DIGITS = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"] as const;
@@ -12,8 +12,13 @@ function toSubscript(n: number): string {
     .join("");
 }
 
+function clampDecimals(decimals: number, fallback: number): number {
+  if (!Number.isFinite(decimals)) return fallback;
+  return Math.min(6, Math.max(0, Math.floor(decimals)));
+}
+
 export function safeNumber(value: unknown, fallback = 0): number {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "number" && Number.isFinite(value)) return value === 0 ? 0 : value;
   return fallback;
 }
 
@@ -24,12 +29,16 @@ export function safeProb(prob: unknown, fallback = 0.5): number {
 
 export function formatCompactUsd(amount: number): string {
   const n = safeNumber(amount, 0);
-  const sign = n < 0 ? "-" : "";
   const abs = Math.abs(n);
+  if (abs < 0.5) return "$0";
+  const sign = n < 0 ? "-" : "";
+  if (abs >= 999_995_000_000) {
+    return `${sign}$${(abs / 1_000_000_000_000).toFixed(2)}T`;
+  }
   if (abs >= 999_995_000) {
     return `${sign}$${(abs / 1_000_000_000).toFixed(2)}B`;
   }
-  if (abs >= 1_000_000) {
+  if (abs >= 999_950) {
     return `${sign}$${(abs / 1_000_000).toFixed(2)}M`;
   }
   if (abs >= 1_000) {
@@ -40,19 +49,20 @@ export function formatCompactUsd(amount: number): string {
 
 export function formatWholeUsd(amount: number): string {
   const n = safeNumber(amount, 0);
-  const sign = n < 0 ? "-" : "";
   const abs = Math.abs(n);
+  if (abs < 0.5) return "$0";
   if (abs >= 10_000_000) {
     return formatCompactUsd(n);
   }
+  const sign = n < 0 ? "-" : "";
   return `${sign}$${Math.round(abs).toLocaleString("en-US")}`;
 }
 
 export function formatSignedUsd(value: number): string {
   const n = safeNumber(value, 0);
-  if (Math.abs(n) < 0.005) return "$0.00";
-  const sign = n > 0 ? "+" : "-";
   const abs = Math.abs(n);
+  if (abs < 0.005) return "$0.00";
+  const sign = n > 0 ? "+" : "-";
   if (abs >= 1_000_000) {
     return `${sign}${formatCompactUsd(abs)}`;
   }
@@ -64,8 +74,9 @@ export function formatSignedUsd(value: number): string {
 
 export function formatUsdPrecise(amount: number): string {
   const n = safeNumber(amount, 0);
-  const sign = n < 0 ? "-" : "";
   const abs = Math.abs(n);
+  if (abs < 0.005) return "$0.00";
+  const sign = n < 0 ? "-" : "";
   if (abs >= 1_000_000) {
     return `${sign}${formatCompactUsd(abs)}`;
   }
@@ -89,28 +100,36 @@ export function formatCtaAmount(amount: number): string {
 }
 
 export function formatShares(shares: number, decimals = 2): string {
+  const safeDec = clampDecimals(decimals, 2);
   const n = safeNumber(shares, 0);
-  if (Math.abs(n) >= 1_000_000) {
-    return `${(n / 1_000_000).toFixed(2)}M`;
+  const zeroCutoff = 0.5 * 10 ** -safeDec;
+  const normalized = Math.abs(n) < zeroCutoff ? 0 : n;
+  if (Math.abs(normalized) >= 1_000_000_000) {
+    return `${(normalized / 1_000_000_000).toFixed(2)}B`;
   }
-  return n.toLocaleString("en-US", {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
+  if (Math.abs(normalized) >= 1_000_000) {
+    return `${(normalized / 1_000_000).toFixed(2)}M`;
+  }
+  return normalized.toLocaleString("en-US", {
+    minimumFractionDigits: safeDec,
+    maximumFractionDigits: safeDec,
   });
 }
 
 export function formatSignedPct(val: number, decimals = 1): string {
+  const safeDec = clampDecimals(decimals, 1);
   const n = safeNumber(val, 0);
-  const normalized = Math.abs(n) < 0.0005 ? 0 : n;
+  const zeroCutoff = 0.5 * 10 ** -safeDec;
+  const normalized = Math.abs(n) < zeroCutoff ? 0 : n;
   const sign = normalized >= 0 ? "+" : "";
   if (Math.abs(normalized) >= 10_000) {
     return `${sign}${(normalized / 1000).toFixed(1)}k%`;
   }
-  return `${sign}${normalized.toFixed(decimals)}%`;
+  return `${sign}${normalized.toFixed(safeDec)}%`;
 }
 
 /**
- * Formats token spot prices cleanly across 12 orders of magnitude,
+ * Formats token spot prices cleanly across 12+ orders of magnitude,
  * including Solana micro-cap tokens like $0.0000000123 -> $0.0₇123.
  */
 export function formatTokenPrice(price: number): string {
@@ -143,6 +162,7 @@ export function formatExactTokenPrice(price: number): string {
   const n = safeNumber(price, 0);
   if (n <= 0) return "$0.00";
   if (n >= 1) return `$${n.toLocaleString("en-US", { maximumFractionDigits: 4 })}`;
+  if (n < 1e-12) return `$${n.toExponential(4)}`;
   return `$${n.toFixed(12).replace(/0+$/, "").replace(/\.$/, "")}`;
 }
 

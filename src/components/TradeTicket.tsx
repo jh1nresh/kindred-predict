@@ -298,10 +298,7 @@ export function TradeTicket({
                   title={`$${safeBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDC`}
                   className="font-mono-num text-[var(--ink-muted)] truncate"
                 >
-                  Avail{" "}
-                  {safeBalance >= 1_000_000
-                    ? formatCompactUsd(safeBalance)
-                    : `$${safeBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                  Avail {formatUsdPrecise(safeBalance)}
                 </span>
               </div>
 
@@ -677,7 +674,7 @@ export function TradeTicket({
               <tbody className="divide-y divide-[var(--border-hairline)] font-mono tabular-nums">
                 {marketPositions.map((pos, idx) => {
                   const mark =
-                    pos.side === "YES" ? market.yesProb : 1 - market.yesProb;
+                    pos.side === "YES" ? safeYes : 1 - safeYes;
                   const pnl = pos.shares * mark - pos.costUsdc;
                   return (
                     <tr key={idx}>

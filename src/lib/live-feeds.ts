@@ -20,7 +20,7 @@ const STALE_ON_ERROR_TTL_MS = 5 * 60_000;
 const MAX_SUMMARY_CACHE_ENTRIES = 64;
 
 interface LiveFeedsCacheStore {
-  marketsCache: { data: LiveMarketsResponse; ts: number } | null;
+  marketsCache: { data: LiveMarketsResponse; ts: number; degraded: boolean } | null;
   inFlightMarkets: Promise<LiveMarketsResponse> | null;
   lastGoodEspn: { markets: KindredMarket[]; ts: number } | null;
   lastGoodCoinGecko: {
@@ -50,6 +50,10 @@ function getCacheStore(): LiveFeedsCacheStore {
   return globalForLiveFeeds.__kindredLiveFeedsCache;
 }
 
+export function resetLiveFeedsCache(): void {
+  globalForLiveFeeds.__kindredLiveFeedsCache = undefined;
+}
+
 export interface LiveMarketsSources {
   espn: { ok: boolean; count: number };
   coingecko: { ok: boolean; count: number; mode: "pro" | "public" | "fallback" };
@@ -77,6 +81,12 @@ export interface EspnSummaryResponse {
   plays: EspnPlayItem[];
   winProbHistory?: EspnWinProbPoint[];
   updatedAt: string;
+}
+
+function parseTimestampMs(iso: string | undefined, fallback: number): number {
+  if (!iso) return fallback;
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) ? parsed : fallback;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -715,8 +725,8 @@ async function fetchSingleEspnLeague(
     const ra = stateRank(a.status?.type?.state);
     const rb = stateRank(b.status?.type?.state);
     if (ra !== rb) return ra - rb;
-    const ta = a.date ? Date.parse(a.date) : nowMs;
-    const tb = b.date ? Date.parse(b.date) : nowMs;
+    const ta = parseTimestampMs(a.date, nowMs);
+    const tb = parseTimestampMs(b.date, nowMs);
     // Upcoming: soonest first; Post: most recent first
     return ra === 2 ? tb - ta : ta - tb;
   });
@@ -752,8 +762,8 @@ export async function fetchEspnMarkets(): Promise<{ ok: boolean; markets: Kindre
     const diff = score(a) - score(b);
     if (diff !== 0) return diff;
     if (score(a) === 1) {
-      const ta = a.startsAtIso ? Date.parse(a.startsAtIso) : Number.MAX_SAFE_INTEGER;
-      const tb = b.startsAtIso ? Date.parse(b.startsAtIso) : Number.MAX_SAFE_INTEGER;
+      const ta = parseTimestampMs(a.startsAtIso, Number.MAX_SAFE_INTEGER);
+      const tb = parseTimestampMs(b.startsAtIso, Number.MAX_SAFE_INTEGER);
       if (ta !== tb) return ta - tb;
     }
     return b.volumeUsdc - a.volumeUsdc;
@@ -818,7 +828,9 @@ export async function fetchEspnGameSummary(
 
   const task = fetchEspnGameSummaryUncached(sport, league, eventId)
     .then((data) => {
-      if (store.summaryCache.size >= MAX_SUMMARY_CACHE_ENTRIES) {
+      if (store.summaryCache.has(key)) {
+        store.summaryCache.delete(key);
+      } else if (store.summaryCache.size >= MAX_SUMMARY_CACHE_ENTRIES) {
         const oldestKey = store.summaryCache.keys().next().value;
         if (oldestKey) store.summaryCache.delete(oldestKey);
       }
@@ -1097,7 +1109,14 @@ function computeOhlcvMetrics(ohlcvList?: [number, number, number, number, number
 
   // GeckoTerminal returns newest-first; sort ascending by timestamp
   const chronological = [...ohlcvList]
-    .filter((c) => Array.isArray(c) && c.length >= 5 && c[4] > 0)
+    .filter(
+      (c) =>
+        Array.isArray(c) &&
+        c.length >= 5 &&
+        Number.isFinite(c[0]) &&
+        Number.isFinite(c[4]) &&
+        c[4] > 0
+    )
     .sort((a, b) => a[0] - b[0]);
 
   if (chronological.length < 3) return null;
@@ -1212,9 +1231,9 @@ function buildTokenSprintMarket(
   const dexVenues = Array.from(new Set([tokenA.dexName, tokenB.dexName])).join(" & ");
   const cleanSymA = tokenA.symbol.toUpperCase();
   const cleanSymB = tokenB.symbol.toUpperCase();
-  const slug = `${cleanSymA.toLowerCase().replace(/[^a-z0-9]/g, "")}-vs-${cleanSymB
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "")}-1h`;
+  const slugA = cleanSymA.toLowerCase().replace(/[^a-z0-9]/g, "") || "tokena";
+  const slugB = cleanSymB.toLowerCase().replace(/[^a-z0-9]/g, "") || "tokenb";
+  const slug = `${slugA}-vs-${slugB}-1h`;
 
   const feed: TokenBattleFeed = {
     kind: "tokens",
@@ -1465,7 +1484,8 @@ function buildCuratedCs2Market(): KindredMarket {
 }
 
 function buildCuratedWsopAndEsports(): { wsop: KindredMarket; esports: KindredMarket[] } {
-  const wsopBase = INITIAL_MARKETS.find((m) => m.id === "wsop-paradise-ft")!;
+  const wsopBase =
+    INITIAL_MARKETS.find((m) => m.id === "wsop-paradise-ft") ?? INITIAL_MARKETS[0];
   const wsop: KindredMarket = {
     ...wsopBase,
     categoryLabel: "WSOP Paradise",
@@ -1482,7 +1502,8 @@ function buildCuratedWsopAndEsports(): { wsop: KindredMarket; esports: KindredMa
         : wsopBase.liveFeed,
   };
 
-  const lolBase = INITIAL_MARKETS.find((m) => m.id === "esports-t1-geng")!;
+  const lolBase =
+    INITIAL_MARKETS.find((m) => m.id === "esports-t1-geng") ?? INITIAL_MARKETS[0];
   const lol: KindredMarket = {
     ...lolBase,
     league: "LoL",
@@ -1610,11 +1631,8 @@ export async function getLiveMarketsPayload(): Promise<LiveMarketsResponse> {
   const now = Date.now();
 
   if (store.marketsCache) {
-    const { data, ts } = store.marketsCache;
-    const ttl =
-      data.sources.espn.ok && data.sources.coingecko.ok
-        ? MARKETS_CACHE_TTL_MS
-        : DEGRADED_CACHE_TTL_MS;
+    const { data, ts, degraded } = store.marketsCache;
+    const ttl = degraded ? DEGRADED_CACHE_TTL_MS : MARKETS_CACHE_TTL_MS;
     if (now - ts < ttl) {
       return data;
     }
@@ -1625,8 +1643,8 @@ export async function getLiveMarketsPayload(): Promise<LiveMarketsResponse> {
   }
 
   const task = computeLiveMarketsPayload(store)
-    .then((payload) => {
-      store.marketsCache = { data: payload, ts: Date.now() };
+    .then(({ payload, degraded }) => {
+      store.marketsCache = { data: payload, ts: Date.now(), degraded };
       return payload;
     })
     .finally(() => {
@@ -1639,7 +1657,7 @@ export async function getLiveMarketsPayload(): Promise<LiveMarketsResponse> {
 
 async function computeLiveMarketsPayload(
   store: LiveFeedsCacheStore
-): Promise<LiveMarketsResponse> {
+): Promise<{ payload: LiveMarketsResponse; degraded: boolean }> {
   const [espnSettled, cgSettled, esportsSettled] = await Promise.allSettled([
     fetchEspnMarkets(),
     fetchCoinGeckoTokenSprints(),
@@ -1648,14 +1666,19 @@ async function computeLiveMarketsPayload(
 
   const now = Date.now();
 
+  let espnDegraded = false;
   let espnResult =
     espnSettled.status === "fulfilled" ? espnSettled.value : { ok: false, markets: [] };
   if (espnResult.ok && espnResult.markets.length > 0) {
     store.lastGoodEspn = { markets: espnResult.markets, ts: now };
-  } else if (store.lastGoodEspn && now - store.lastGoodEspn.ts < STALE_ON_ERROR_TTL_MS) {
-    espnResult = { ok: true, markets: store.lastGoodEspn.markets };
+  } else {
+    espnDegraded = true;
+    if (store.lastGoodEspn && now - store.lastGoodEspn.ts < STALE_ON_ERROR_TTL_MS) {
+      espnResult = { ok: true, markets: store.lastGoodEspn.markets };
+    }
   }
 
+  let cgDegraded = false;
   let cgResult =
     cgSettled.status === "fulfilled"
       ? cgSettled.value
@@ -1666,15 +1689,18 @@ async function computeLiveMarketsPayload(
       mode: cgResult.mode,
       ts: now,
     };
-  } else if (
-    store.lastGoodCoinGecko &&
-    now - store.lastGoodCoinGecko.ts < STALE_ON_ERROR_TTL_MS
-  ) {
-    cgResult = {
-      ok: true,
-      mode: store.lastGoodCoinGecko.mode,
-      markets: store.lastGoodCoinGecko.markets,
-    };
+  } else {
+    cgDegraded = true;
+    if (
+      store.lastGoodCoinGecko &&
+      now - store.lastGoodCoinGecko.ts < STALE_ON_ERROR_TTL_MS
+    ) {
+      cgResult = {
+        ok: true,
+        mode: store.lastGoodCoinGecko.mode,
+        markets: store.lastGoodCoinGecko.markets,
+      };
+    }
   }
 
   const esportsFallback = buildCuratedWsopAndEsports();
@@ -1696,9 +1722,11 @@ async function computeLiveMarketsPayload(
   // Keep curated RWA sprint alongside live Solana DEX sprints when CoinGecko succeeds
   const rwaMarket = INITIAL_MARKETS.find((m) => m.id === "cg-nvda-tsla-rwa");
   const finalTokenMarkets =
-    cgResult.ok && rwaMarket ? [...tokenMarkets, rwaMarket] : tokenMarkets;
+    cgResult.ok && rwaMarket && !tokenMarkets.some((m) => m.id === rwaMarket.id)
+      ? [...tokenMarkets, rwaMarket]
+      : tokenMarkets;
 
-  // Interleave top live items cleanly so Lobby + Today's Slate highlight all categories
+  // Interleave top live items cleanly and enforce unique market IDs
   const combined: KindredMarket[] = [
     ...sportsMarkets.slice(0, 2),
     ...finalTokenMarkets.slice(0, 2),
@@ -1708,23 +1736,35 @@ async function computeLiveMarketsPayload(
     ...finalTokenMarkets.slice(2),
   ];
 
+  const seenIds = new Set<string>();
+  const deduped: KindredMarket[] = [];
+  for (const m of combined) {
+    if (!seenIds.has(m.id)) {
+      seenIds.add(m.id);
+      deduped.push(m);
+    }
+  }
+
   // Mark the #1 highest-priority live market as featured
-  const markets = combined.map((m, idx) => ({
+  const markets = deduped.map((m, idx) => ({
     ...m,
     featured: idx === 0,
   }));
 
   return {
-    markets,
-    sources: {
-      espn: { ok: espnResult.ok, count: espnResult.markets.length },
-      coingecko: {
-        ok: cgResult.ok,
-        count: cgResult.markets.length,
-        mode: cgResult.ok ? cgResult.mode : "fallback",
+    degraded: espnDegraded || cgDegraded || !esportsResult.ok,
+    payload: {
+      markets,
+      sources: {
+        espn: { ok: espnResult.ok, count: espnResult.markets.length },
+        coingecko: {
+          ok: cgResult.ok,
+          count: cgResult.markets.length,
+          mode: cgResult.ok ? cgResult.mode : "fallback",
+        },
+        esports: { ok: esportsResult.ok, count: esportsResult.esports.length + 1 },
       },
-      esports: { ok: esportsResult.ok, count: esportsResult.esports.length + 1 },
+      updatedAt: new Date().toISOString(),
     },
-    updatedAt: new Date().toISOString(),
   };
 }

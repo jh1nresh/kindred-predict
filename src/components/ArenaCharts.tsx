@@ -26,7 +26,32 @@ type AnalyticsTabKey = "depth" | "trades" | "feed" | "rules";
 
 const LADDER_ORDER_SIZES = [100, 500, 2500, 10000, 25000] as const;
 
-function buildSmoothSvgPath(
+const DECAY_W = 360;
+const DECAY_H = 112;
+const DECAY_PL = 8;
+const DECAY_PR = 8;
+const DECAY_PT = 12;
+const DECAY_PB = 18;
+const DECAY_INNER_W = DECAY_W - DECAY_PL - DECAY_PR;
+const DECAY_INNER_H = DECAY_H - DECAY_PT - DECAY_PB;
+
+const STATIC_DECAY_SAMPLES = Array.from({ length: 32 }, (_, i) => {
+  const frac = i / 31;
+  const val = Math.sqrt(Math.max(0.015, 1 - frac));
+  return {
+    frac,
+    x: DECAY_PL + frac * DECAY_INNER_W,
+    y: DECAY_PT + (1 - val) * DECAY_INNER_H,
+  };
+});
+
+const PEAK_PDF = normalPdf(0);
+const STATIC_GAUSSIAN_BARS = Array.from({ length: 21 }, (_, i) => {
+  const z = -2.5 + i * 0.25;
+  return { z, density: normalPdf(z) / PEAK_PDF };
+});
+
+export function buildSmoothSvgPath(
   pts: { x: number; y: number }[],
   minY: number,
   maxY: number
@@ -151,8 +176,9 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
     setHoverIdx(nearest);
   };
 
-  // Live pm-AMM Gaussian Execution Ladder via quoteBuyOutcome
+  // Live pm-AMM Gaussian Execution Ladder via quoteBuyOutcome (skipped on non-depth tabs)
   const executionLadder = useMemo(() => {
+    if (analyticsTab !== "depth") return [];
     return LADDER_ORDER_SIZES.map((size) => {
       const yesQuote = quoteBuyOutcome({
         side: "YES",
@@ -170,7 +196,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
       });
       return { size, yesQuote, noQuote };
     });
-  }, [safeYes, activeL, safeFeeBps]);
+  }, [analyticsTab, safeYes, activeL, safeFeeBps]);
 
   const xAxisLabels = useMemo(() => {
     if (coords.length <= 6) {
@@ -180,39 +206,22 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
     const picked: { idx: number; label: string }[] = [];
     for (let i = 0; i < maxLabels; i++) {
       const idx = Math.round((i / (maxLabels - 1)) * (coords.length - 1));
-      if (!picked.some((p) => p.idx === idx)) {
+      if (picked[picked.length - 1]?.idx !== idx) {
         picked.push({ idx, label: coords[idx].point.t });
       }
     }
     return picked;
   }, [coords]);
 
-  // Dynamic L(t) decay curve + Gaussian depth profile
+  // Dynamic L(t) decay curve + Gaussian depth profile (reuses static precomputed samples)
   const decayVisual = useMemo(() => {
-    const w = 360;
-    const h = 112;
-    const pL = 8;
-    const pR = 8;
-    const pT = 12;
-    const pB = 18;
-    const innerW = w - pL - pR;
-    const innerH = h - pT - pB;
+    if (analyticsTab !== "depth") return null;
 
-    const samples = Array.from({ length: 32 }, (_, i) => {
-      const frac = i / 31;
-      const val = Math.sqrt(Math.max(0.015, 1 - frac));
-      return {
-        frac,
-        x: pL + frac * innerW,
-        y: pT + (1 - val) * innerH,
-      };
-    });
-
-    const elapsedPts = samples.filter((s) => s.frac <= progressRatio);
-    const remainingPts = samples.filter((s) => s.frac >= progressRatio);
-    const curX = pL + progressRatio * innerW;
+    const elapsedPts = STATIC_DECAY_SAMPLES.filter((s) => s.frac <= progressRatio);
+    const remainingPts = STATIC_DECAY_SAMPLES.filter((s) => s.frac >= progressRatio);
+    const curX = DECAY_PL + progressRatio * DECAY_INNER_W;
     const curY =
-      pT + (1 - Math.sqrt(Math.max(0.015, 1 - progressRatio))) * innerH;
+      DECAY_PT + (1 - Math.sqrt(Math.max(0.015, 1 - progressRatio))) * DECAY_INNER_H;
 
     const toLine = (pts: { x: number; y: number }[]) =>
       pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
@@ -221,27 +230,25 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
     const remainingPath = toLine([{ x: curX, y: curY }, ...remainingPts]);
 
     const currentZ = normalInvCdf(safeYes);
-    const gaussianBars = Array.from({ length: 21 }, (_, i) => {
-      const z = -2.5 + i * 0.25;
-      const density = normalPdf(z) / normalPdf(0);
-      const isActive = Math.abs(z - currentZ) < 0.14;
-      return { z, density, isActive };
-    });
+    const gaussianBars = STATIC_GAUSSIAN_BARS.map((bar) => ({
+      ...bar,
+      isActive: Math.abs(bar.z - currentZ) < 0.14,
+    }));
 
     return {
-      w,
-      h,
-      pL,
-      pR,
-      pT,
-      pB,
+      w: DECAY_W,
+      h: DECAY_H,
+      pL: DECAY_PL,
+      pR: DECAY_PR,
+      pT: DECAY_PT,
+      pB: DECAY_PB,
       curX,
       curY,
       elapsedPath,
       remainingPath,
       gaussianBars,
     };
-  }, [progressRatio, safeYes]);
+  }, [analyticsTab, progressRatio, safeYes]);
 
   const handleCopyProgram = () => {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
@@ -565,7 +572,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
         {/* Stable minimum height across all 4 tabs & async /api/sports/summary loads */}
         <div className="min-h-72">
         {/* TAB 1: pm-AMM DEPTH */}
-        {analyticsTab === "depth" && (
+        {analyticsTab === "depth" && decayVisual && (
           <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--border-hairline)]">
             {/* Left 55% (~7/12): Real Gaussian Slippage & Execution Ladder */}
             <div className="lg:col-span-7 p-5 space-y-3">
@@ -821,124 +828,44 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
         {/* TAB 3: LIVE FEED */}
         {analyticsTab === "feed" && (
           <div className="p-5">
-            {market.liveFeed.kind === "sports" &&
-              (market.liveFeed.playByPlay.length === 0 ? (
-                <div className="py-8 text-center space-y-1">
-                  <div className="text-sm font-medium text-[var(--ink-primary)]">
-                    No play-by-play events yet
-                  </div>
-                  <p className="text-xs text-[var(--ink-muted)]">
-                    Live scoring plays and possession updates stream here once the match begins.
-                  </p>
-                </div>
-              ) : (
-                <div className="divide-y divide-[var(--border-hairline)]">
-                  {market.liveFeed.playByPlay.map((item, idx) => (
-                    <div
-                      key={idx}
-                      className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-4 text-xs"
-                    >
-                      <div className="flex items-baseline gap-4 min-w-0 flex-1">
-                        <span className="font-mono-num text-[var(--ink-muted)] min-w-14 shrink-0">
-                          {item.clock}
-                        </span>
-                        <span className="text-[var(--ink-secondary)] min-w-0 break-words leading-relaxed">
-                          {item.text.replace(/\.$/, "")}
-                        </span>
-                      </div>
-                      {item.deltaSide !== "NEUTRAL" && (
-                        <span
-                          className={`font-mono-num text-xs font-medium shrink-0 ${
-                            item.deltaSide === "YES"
-                              ? "text-[var(--yes-text)]"
-                              : "text-[var(--no-text)]"
-                          }`}
-                        >
-                          {item.deltaSide === "YES" ? "+Yes" : "+No"}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ))}
+            {market.liveFeed.kind === "sports" && (
+              <FeedEventList
+                items={market.liveFeed.playByPlay.map((item) => ({
+                  stamp: item.clock,
+                  text: item.text,
+                  deltaSide: item.deltaSide,
+                }))}
+                stampMinWidthClass="min-w-14"
+                emptyTitle="No play-by-play events yet"
+                emptyBody="Live scoring plays and possession updates stream here once the match begins."
+              />
+            )}
 
-            {market.liveFeed.kind === "poker" &&
-              (market.liveFeed.tableUpdates.length === 0 ? (
-                <div className="py-8 text-center space-y-1">
-                  <div className="text-sm font-medium text-[var(--ink-primary)]">
-                    No table hand updates yet
-                  </div>
-                  <p className="text-xs text-[var(--ink-muted)]">
-                    Feature-table chip swings and key pots will appear here as hands conclude.
-                  </p>
-                </div>
-              ) : (
-                <div className="divide-y divide-[var(--border-hairline)]">
-                  {market.liveFeed.tableUpdates.map((item, idx) => (
-                    <div
-                      key={idx}
-                      className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-4 text-xs"
-                    >
-                      <div className="flex items-baseline gap-4 min-w-0 flex-1">
-                        <span className="font-mono-num text-[var(--ink-muted)] min-w-16 shrink-0">
-                          {item.hand}
-                        </span>
-                        <span className="text-[var(--ink-secondary)] min-w-0 break-words leading-relaxed">
-                          {item.text.replace(/\.$/, "")}
-                        </span>
-                      </div>
-                      <span
-                        className={`font-mono-num text-xs font-medium shrink-0 ${
-                          item.deltaSide === "YES"
-                            ? "text-[var(--yes-text)]"
-                            : "text-[var(--no-text)]"
-                        }`}
-                      >
-                        {item.deltaSide === "YES" ? "+Yes" : "+No"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ))}
+            {market.liveFeed.kind === "poker" && (
+              <FeedEventList
+                items={market.liveFeed.tableUpdates.map((item) => ({
+                  stamp: item.hand,
+                  text: item.text,
+                  deltaSide: item.deltaSide,
+                }))}
+                stampMinWidthClass="min-w-16"
+                emptyTitle="No table hand updates yet"
+                emptyBody="Feature-table chip swings and key pots will appear here as hands conclude."
+              />
+            )}
 
-            {market.liveFeed.kind === "esports" &&
-              (market.liveFeed.events.length === 0 ? (
-                <div className="py-8 text-center space-y-1">
-                  <div className="text-sm font-medium text-[var(--ink-primary)]">
-                    No map objectives logged yet
-                  </div>
-                  <p className="text-xs text-[var(--ink-muted)]">
-                    Turrets, dragons, and gold swings will stream here during live play.
-                  </p>
-                </div>
-              ) : (
-                <div className="divide-y divide-[var(--border-hairline)]">
-                  {market.liveFeed.events.map((ev, idx) => (
-                    <div
-                      key={idx}
-                      className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-4 text-xs"
-                    >
-                      <div className="flex items-baseline gap-4 min-w-0 flex-1">
-                        <span className="font-mono-num text-[var(--ink-muted)] min-w-14 shrink-0">
-                          {ev.clock}
-                        </span>
-                        <span className="text-[var(--ink-secondary)] min-w-0 break-words leading-relaxed">
-                          {ev.text.replace(/\.$/, "")}
-                        </span>
-                      </div>
-                      <span
-                        className={`font-mono-num text-xs font-medium shrink-0 ${
-                          ev.deltaSide === "YES"
-                            ? "text-[var(--yes-text)]"
-                            : "text-[var(--no-text)]"
-                        }`}
-                      >
-                        {ev.deltaSide === "YES" ? "+Yes" : "+No"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ))}
+            {market.liveFeed.kind === "esports" && (
+              <FeedEventList
+                items={market.liveFeed.events.map((ev) => ({
+                  stamp: ev.clock,
+                  text: ev.text,
+                  deltaSide: ev.deltaSide,
+                }))}
+                stampMinWidthClass="min-w-14"
+                emptyTitle="No map objectives logged yet"
+                emptyBody="Turrets, dragons, and gold swings will stream here during live play."
+              />
+            )}
 
             {market.liveFeed.kind === "tokens" && (
               <div className="divide-y divide-[var(--border-hairline)] text-xs">
@@ -1067,6 +994,57 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
         )}
         </div>
       </section>
+    </div>
+  );
+}
+
+function FeedEventList({
+  items,
+  stampMinWidthClass,
+  emptyTitle,
+  emptyBody,
+}: {
+  items: { stamp: string; text: string; deltaSide: "YES" | "NO" | "NEUTRAL" }[];
+  stampMinWidthClass: string;
+  emptyTitle: string;
+  emptyBody: string;
+}) {
+  if (items.length === 0) {
+    return (
+      <div className="py-8 text-center space-y-1">
+        <div className="text-sm font-medium text-[var(--ink-primary)]">{emptyTitle}</div>
+        <p className="text-xs text-[var(--ink-muted)]">{emptyBody}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="divide-y divide-[var(--border-hairline)]">
+      {items.map((item, idx) => (
+        <div
+          key={idx}
+          className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-4 text-xs"
+        >
+          <div className="flex items-baseline gap-4 min-w-0 flex-1">
+            <span
+              className={`font-mono-num text-[var(--ink-muted)] ${stampMinWidthClass} shrink-0`}
+            >
+              {item.stamp}
+            </span>
+            <span className="text-[var(--ink-secondary)] min-w-0 break-words leading-relaxed">
+              {item.text.replace(/\.$/, "")}
+            </span>
+          </div>
+          {item.deltaSide !== "NEUTRAL" && (
+            <span
+              className={`font-mono-num text-xs font-medium shrink-0 ${
+                item.deltaSide === "YES" ? "text-[var(--yes-text)]" : "text-[var(--no-text)]"
+              }`}
+            >
+              {item.deltaSide === "YES" ? "+Yes" : "+No"}
+            </span>
+          )}
+        </div>
+      ))}
     </div>
   );
 }
