@@ -58,11 +58,11 @@ export function CreateMarketModal({
 
   const [template, setTemplate] = useState<"tokens" | "poker" | "sports">("tokens");
   const [question, setQuestion] = useState(
-    "Will JUP outperform RAY over the next 60 minutes?"
+    "Will SOL outperform ETH over the next 5 minutes?"
   );
-  const [assetA, setAssetA] = useState("JUP");
-  const [assetB, setAssetB] = useState("RAY");
-  const [durationMins, setDurationMins] = useState(60);
+  const [assetA, setAssetA] = useState("SOL");
+  const [assetB, setAssetB] = useState("ETH");
+  const [durationMins, setDurationMins] = useState(5);
   const [volPct, setVolPct] = useState(58);
   const [initialLiqStr, setInitialLiqStr] = useState("10");
   const [deploying, setDeploying] = useState(false);

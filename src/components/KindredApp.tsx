@@ -1383,6 +1383,7 @@ export function KindredApp() {
                           : "bg-transparent border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-surface)]"
                       }`}
                     >
+                      <MarketAvatar market={m} size="xs" />
                       <span className="truncate">{shortTitle}</span>
                       <span className="shrink-0">· {(prob * 100).toFixed(1)}¢</span>
                     </button>
@@ -1393,10 +1394,12 @@ export function KindredApp() {
 
             {/* Clean Architectural Market Header (Starts Directly with H1, Metadata Below) */}
             <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <h1 className="font-display text-xl sm:text-2xl font-semibold text-[var(--ink-primary)] tracking-tight leading-snug break-words text-balance">
-                  {activeMarket.question}
-                </h1>
+              <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                <MarketAvatar market={activeMarket} size="lg" />
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <h1 className="font-display text-xl sm:text-2xl font-semibold text-[var(--ink-primary)] tracking-tight leading-snug break-words text-balance">
+                    {activeMarket.question}
+                  </h1>
 
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--ink-muted)]">
                   {activeMarket.isOnchain ? (
@@ -1514,6 +1517,7 @@ export function KindredApp() {
                       </span>
                     </>
                   ) : null}
+                </div>
                 </div>
               </div>
 

@@ -45,8 +45,8 @@ export interface SportsLiveFeed {
   kind: "sports";
   league: string;
   clockLabel: string;
-  homeTeam: { name: string; code: string; score: number };
-  awayTeam: { name: string; code: string; score: number };
+  homeTeam: { name: string; code: string; score: number; logoUrl?: string; color?: string };
+  awayTeam: { name: string; code: string; score: number; logoUrl?: string; color?: string };
   momentumNote: string;
   playByPlay: { clock: string; text: string; deltaSide: "YES" | "NO" | "NEUTRAL" }[];
   streamLabel: string;
@@ -69,8 +69,8 @@ export interface EsportsLiveFeed {
   kind: "esports";
   tournament: string;
   gameClock: string;
-  teamA: { name: string; kills: number; goldK: number };
-  teamB: { name: string; kills: number; goldK: number };
+  teamA: { name: string; kills: number; goldK: number; logoUrl?: string };
+  teamB: { name: string; kills: number; goldK: number; logoUrl?: string };
   objectiveNote: string;
   events: { clock: string; text: string; deltaSide: "YES" | "NO" }[];
   streamLabel: string;
@@ -79,8 +79,8 @@ export interface EsportsLiveFeed {
 export interface TokenBattleFeed {
   kind: "tokens";
   dexVenue: string;
-  assetA: { symbol: string; name: string; priceUsd: number; changePct: number; series: number[] };
-  assetB: { symbol: string; name: string; priceUsd: number; changePct: number; series: number[] };
+  assetA: { symbol: string; name: string; priceUsd: number; changePct: number; series: number[]; logoUrl?: string };
+  assetB: { symbol: string; name: string; priceUsd: number; changePct: number; series: number[]; logoUrl?: string };
   realizedVolPct: number;
   fairYesProb: number;
   calibratedFeeBps: number;
@@ -187,8 +187,20 @@ export const INITIAL_MARKETS: KindredMarket[] = [
       kind: "sports",
       league: "NBA Regular Season",
       clockLabel: "Q4 04:18",
-      homeTeam: { name: "LA Lakers", code: "LAL", score: 104 },
-      awayTeam: { name: "Boston Celtics", code: "BOS", score: 99 },
+      homeTeam: {
+        name: "LA Lakers",
+        code: "LAL",
+        score: 104,
+        logoUrl: "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/lal.png",
+        color: "#552583",
+      },
+      awayTeam: {
+        name: "Boston Celtics",
+        code: "BOS",
+        score: 99,
+        logoUrl: "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/bos.png",
+        color: "#007a33",
+      },
       momentumNote: "LAL +5 · Possession LAL · Shot clock 14s",
       playByPlay: [
         { clock: "04:18", text: "BOS timeout called after LAL fast-break dunk (+5 lead)", deltaSide: "YES" },
@@ -207,60 +219,56 @@ export const INITIAL_MARKETS: KindredMarket[] = [
     trending: true,
   },
   {
-    id: "cg-bonk-wif-1h",
-    slug: "bonk-outperform-wif-1h",
+    id: "cg-sol-eth-5m",
+    slug: "sol-vs-eth-5m",
     category: "tokens",
-    categoryLabel: "Token sprint",
+    categoryLabel: "5m micro-sprint",
     status: "live",
-    question: "Will BONK outperform WIF over the 1-hour live sprint?",
-    lambLabel: "BONK % > WIF %",
-    wolfLabel: "WIF % >= BONK %",
-    yesProb: 0.578,
-    change24hPct: 7.8,
+    question: "Will SOL outperform ETH over the 5m live sprint?",
+    lambLabel: "SOL leads 5m",
+    wolfLabel: "ETH leads 5m",
+    yesProb: 0.548,
+    change24hPct: 4.8,
     initialL: 520000,
-    totalDurationSec: 3600,
-    remainingSec: 1455,
+    totalDurationSec: 300,
+    remainingSec: 215,
     feeBps: 50,
-    volumeUsdc: 2140000,
-    tradersCount: 2890,
-    viewersCount: 6420,
+    volumeUsdc: 0,
+    tradersCount: 0,
+    viewersCount: 0,
     history: [
-      { t: "-35m", yesProb: 0.50 },
-      { t: "-30m", yesProb: 0.47 },
-      { t: "-25m", yesProb: 0.53 },
-      { t: "-20m", yesProb: 0.49 },
-      { t: "-15m", yesProb: 0.55, event: "Raydium vol spike" },
-      { t: "-10m", yesProb: 0.61 },
-      { t: "-5m", yesProb: 0.56 },
-      { t: "Now", yesProb: 0.578 },
+      { t: "-5m", yesProb: 0.50 },
+      { t: "-4m", yesProb: 0.49 },
+      { t: "-3m", yesProb: 0.52 },
+      { t: "-2m", yesProb: 0.53 },
+      { t: "-1m", yesProb: 0.54 },
+      { t: "Now", yesProb: 0.548 },
     ],
-    recentFills: [
-      { id: "t1", side: "YES", wallet: "3mNq...7xRt", usdc: 18500, priceCents: 57.8, timeAgo: "6s" },
-      { id: "t2", side: "NO", wallet: "8pLk...1vCz", usdc: 24000, priceCents: 42.6, timeAgo: "24s" },
-      { id: "t3", side: "YES", wallet: "5dQa...4wBn", usdc: 11200, priceCents: 57.1, timeAgo: "52s" },
-    ],
+    recentFills: [],
     liveFeed: {
       kind: "tokens",
-      dexVenue: "Raydium & Orca · Solana Mainnet",
+      dexVenue: "Orca & Raydium · Solana Mainnet",
       assetA: {
-        symbol: "BONK",
-        name: "Bonk",
-        priceUsd: 0.0000284,
-        changePct: 3.42,
-        series: [0, 0.4, 0.9, 0.6, 1.5, 2.3, 2.1, 2.9, 3.42],
+        symbol: "SOL",
+        name: "Solana",
+        priceUsd: 62.0,
+        changePct: 0.42,
+        series: [0, 0.08, 0.14, 0.12, 0.25, 0.31, 0.28, 0.37, 0.42],
+        logoUrl: "https://coin-images.coingecko.com/coins/images/4128/large/solana.png?1718769756",
       },
       assetB: {
-        symbol: "WIF",
-        name: "dogwifhat",
-        priceUsd: 1.482,
-        changePct: 2.18,
-        series: [0, 0.6, 0.3, 1.1, 1.4, 1.8, 2.5, 2.0, 2.18],
+        symbol: "ETH",
+        name: "Ethereum",
+        priceUsd: 1490.0,
+        changePct: 0.18,
+        series: [0, 0.05, 0.02, 0.11, 0.09, 0.14, 0.19, 0.16, 0.18],
+        logoUrl: "https://coin-images.coingecko.com/coins/images/279/large/ethereum.png?1696501628",
       },
-      realizedVolPct: 74,
-      fairYesProb: 0.602,
+      realizedVolPct: 48,
+      fairYesProb: 0.548,
       calibratedFeeBps: 50,
     },
-    resolutionRule: "Settled via CoinGecko Onchain Solana 1m close return spread at T = 0.",
+    resolutionRule: "Same-feed settlement via CoinGecko Onchain Solana 5m return spread (SOL vs ETH) at T = 0 (min 300s pm-AMM compliant).",
     programPda: "4nRq...9zKe",
     league: "Solana DEX",
     dataSource: "curated",
@@ -462,8 +470,20 @@ export const INITIAL_MARKETS: KindredMarket[] = [
       kind: "sports",
       league: "English Premier League · Kickoff in 14m",
       clockLabel: "Vault open",
-      homeTeam: { name: "Arsenal", code: "ARS", score: 0 },
-      awayTeam: { name: "Liverpool", code: "LIV", score: 0 },
+      homeTeam: {
+        name: "Arsenal",
+        code: "ARS",
+        score: 0,
+        logoUrl: "https://a.espncdn.com/i/teamlogos/soccer/500/359.png",
+        color: "#ef0107",
+      },
+      awayTeam: {
+        name: "Liverpool",
+        code: "LIV",
+        score: 0,
+        logoUrl: "https://a.espncdn.com/i/teamlogos/soccer/500/364.png",
+        color: "#c8102e",
+      },
       momentumNote: "Bootstrapped odds: 58.2% Yes / 41.8% No · Pool opens at kickoff",
       playByPlay: [
         { clock: "Pre", text: "$420,000 USDC committed to pm-AMM Commitment Vault", deltaSide: "NEUTRAL" },

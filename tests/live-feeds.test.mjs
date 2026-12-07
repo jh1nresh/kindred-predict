@@ -4,8 +4,10 @@ import {
   fetchCoinGeckoTokenSprints,
   fetchEspnGameSummary,
   getLiveMarketsPayload,
+  isMajorCryptoSymbol,
   isCleanTokenSymbol,
   resetLiveFeedsCache,
+  sanitizeLogoUrl,
 } from "../src/lib/live-feeds.ts";
 
 function makeJsonResponse(body, status = 200) {
@@ -55,71 +57,47 @@ function makeHealthyGeckoPools() {
   return {
     data: [
       {
-        id: "pool-vulgar",
+        id: "solana_sol_usdc",
         attributes: {
-          name: "P=NIS / SOL",
-          address: "PoolAddrVulgar",
-          base_token_price_usd: "0.0042",
-          price_change_percentage: { m5: "1.2", m15: "2.4", m30: "3.1", h1: "5.0", h24: "42.0" },
-          volume_usd: { h24: "5000000" },
-          reserve_in_usd: "800000",
+          name: "SOL / USDC",
+          address: "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE",
+          base_token_price_usd: "61.98",
+          price_change_percentage: { m5: "0.42", m15: "1.10", m30: "2.00", h1: "3.20", h24: "8.40" },
+          volume_usd: { h24: "64785150" },
+          reserve_in_usd: "14590289",
         },
         relationships: {
-          base_token: { data: { id: "tok-vulgar" } },
-          dex: { data: { id: "pumpswap" } },
-        },
-      },
-      {
-        id: "pool-emoji",
-        attributes: {
-          name: "🐸 / SOL",
-          address: "PoolAddrEmoji",
-          base_token_price_usd: "0.0000042",
-          price_change_percentage: { m5: "-0.2", m15: "0.5", m30: "0.9", h1: "1.4", h24: "4.1" },
-          volume_usd: { h24: "950000" },
-          reserve_in_usd: "300000",
-        },
-        relationships: {
-          base_token: { data: { id: "tok-emoji" } },
           dex: { data: { id: "orca" } },
         },
       },
       {
-        id: "pool-1",
+        id: "solana_weth_sol",
         attributes: {
-          name: "JUP / SOL",
-          address: "PoolAddr1",
-          base_token_price_usd: "1.15",
-          price_change_percentage: { m5: "0.4", m15: "1.1", m30: "2.0", h1: "3.2", h24: "8.4" },
-          volume_usd: { h24: "1200000" },
-          reserve_in_usd: "450000",
+          name: "WETH / SOL",
+          address: "HktfL7iwGKT5QHjywQkcDnZXScoh811k7akrMZJkCcEF",
+          base_token_price_usd: "1489.51",
+          price_change_percentage: { m5: "-0.12", m15: "0.35", m30: "0.80", h1: "1.44", h24: "4.10" },
+          volume_usd: { h24: "20465119" },
+          reserve_in_usd: "3498089",
         },
         relationships: {
-          base_token: { data: { id: "tok-1" } },
           dex: { data: { id: "raydium" } },
         },
       },
       {
-        id: "pool-2",
+        id: "solana_cbbtc_usdc",
         attributes: {
-          name: "RAY / SOL",
-          address: "PoolAddr2",
-          base_token_price_usd: "4.82",
-          price_change_percentage: { m5: "-0.2", m15: "0.5", m30: "0.9", h1: "1.4", h24: "4.1" },
-          volume_usd: { h24: "950000" },
-          reserve_in_usd: "300000",
+          name: "cbBTC / USDC",
+          address: "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          base_token_price_usd: "47863.99",
+          price_change_percentage: { m5: "0.18", m15: "0.62", m30: "1.10", h1: "1.55", h24: "5.20" },
+          volume_usd: { h24: "20184700" },
+          reserve_in_usd: "2880344",
         },
         relationships: {
-          base_token: { data: { id: "tok-2" } },
           dex: { data: { id: "orca" } },
         },
       },
-    ],
-    included: [
-      { id: "tok-vulgar", type: "token", attributes: { symbol: "P=NIS", name: "P=NIS Coin" } },
-      { id: "tok-emoji", type: "token", attributes: { symbol: "🐸", name: "Frog" } },
-      { id: "tok-1", type: "token", attributes: { symbol: "JUP", name: "Jupiter" } },
-      { id: "tok-2", type: "token", attributes: { symbol: "RAY", name: "Raydium" } },
     ],
   };
 }
@@ -163,7 +141,7 @@ test("live-feeds invariant: in-flight deduplication, cache reuse, and malformed 
     if (url.includes("espn.com")) {
       return makeJsonResponse(makeHealthyEspnBoard());
     }
-    if (url.includes("trending_pools")) {
+    if (url.includes("/pools/multi/")) {
       return makeJsonResponse(makeHealthyGeckoPools());
     }
     if (url.includes("/ohlcv/")) {
@@ -201,17 +179,20 @@ test("live-feeds invariant: in-flight deduplication, cache reuse, and malformed 
     assert.strictEqual(cached, a);
     assert.equal(fetchCalls, callsAfterFirst, "Warm cache must not re-fetch");
 
-    // Verify vulgar/emoji pools are stripped, clean tokens are paired, and zero NaN/Infinity in token market
-    const tokenMarket = a.markets.find((m) => m.dataSource === "coingecko");
-    assert.ok(tokenMarket, "Expected live coingecko market");
+    // Verify major-3 pools are paired cleanly and zero NaN/Infinity in token markets
+    const tokenMarkets = a.markets.filter((m) => m.dataSource === "coingecko");
+    assert.equal(tokenMarkets.length, 2, "Expected 2 live major-coin CoinGecko sprints");
+    const tokenMarket = tokenMarkets[0];
     assert.ok(!tokenMarket.slug.startsWith("-vs-"), `Slug must not be empty: ${tokenMarket.slug}`);
     assert.ok(!tokenMarket.slug.includes("-vs--"), `Slug must not have empty tokenB: ${tokenMarket.slug}`);
-    assert.equal(tokenMarket.slug, "jup-vs-ray-5m");
+    assert.equal(tokenMarket.slug, "sol-vs-eth-5m");
     assert.equal(tokenMarket.totalDurationSec, 300);
+    assert.equal(tokenMarkets[1].slug, "btc-vs-sol-15m");
+    assert.equal(tokenMarkets[1].totalDurationSec, 900);
     assert.ok(Number.isFinite(tokenMarket.yesProb));
     if (tokenMarket.liveFeed.kind === "tokens") {
-      assert.equal(tokenMarket.liveFeed.assetA.symbol, "JUP");
-      assert.equal(tokenMarket.liveFeed.assetB.symbol, "RAY");
+      assert.equal(tokenMarket.liveFeed.assetA.symbol, "SOL");
+      assert.equal(tokenMarket.liveFeed.assetB.symbol, "ETH");
       for (const v of tokenMarket.liveFeed.assetA.series) {
         assert.ok(Number.isFinite(v), "OHLCV series must filter out Infinity/NaN");
       }
@@ -398,100 +379,59 @@ test("isCleanTokenSymbol: accepts clean Solana long-tail symbols without substri
   assert.equal(isCleanTokenSymbol("GRAPE", "Grape Protocol"), true);
 });
 
-test("fetchCoinGeckoTokenSprints: enforces hygiene, stablecoin/wrapped exclusion, and liquidity floor", async () => {
+test("fetchCoinGeckoTokenSprints: enforces strict Major-3 (SOL/BTC/ETH) and liquidity floor", async () => {
+  for (const excluded of ["BONK", "WIF", "DOGE", "PENGU", "STONK", "USELESS", "QI", "QST", "ORCA", "PYTH", "RAY"]) {
+    assert.equal(isMajorCryptoSymbol(excluded), false, `Expected non-major "${excluded}" excluded`);
+  }
+  for (const major of ["SOL", "BTC", "ETH"]) {
+    assert.equal(isMajorCryptoSymbol(major), true, `Expected major "${major}" allowed`);
+  }
+
   resetLiveFeedsCache();
   const origFetch = globalThis.fetch;
 
   globalThis.fetch = async (input) => {
     const url = String(input);
-    if (url.includes("trending_pools")) {
+    if (url.includes("/pools/multi/")) {
       return makeJsonResponse({
         data: [
-          // Should be rejected: vulgar symbol
           {
-            id: "p-pnis",
+            id: "solana_sol_usdc",
             attributes: {
-              name: "P=NIS / SOL",
-              address: "AddrPnis",
-              base_token_price_usd: "0.02",
-              price_change_percentage: { h1: "5.0" },
-              volume_usd: { h24: "4000000" },
-              reserve_in_usd: "900000",
+              name: "SOL / USDC",
+              address: "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE",
+              base_token_price_usd: "62.0",
+              price_change_percentage: { m5: "0.35", m15: "0.9", h1: "1.8" },
+              volume_usd: { h24: "64000000" },
+              reserve_in_usd: "14500000",
             },
-            relationships: { base_token: { data: { id: "t-pnis" } }, dex: { data: { id: "pumpswap" } } },
+            relationships: { dex: { data: { id: "orca" } } },
           },
-          // Should be rejected: clean symbol, vulgar name
           {
-            id: "p-badname",
+            id: "solana_weth_sol",
             attributes: {
-              name: "CLEAN / SOL",
-              address: "AddrBadName",
-              base_token_price_usd: "0.5",
-              price_change_percentage: { h1: "2.0" },
-              volume_usd: { h24: "2000000" },
-              reserve_in_usd: "500000",
+              name: "WETH / SOL",
+              address: "HktfL7iwGKT5QHjywQkcDnZXScoh811k7akrMZJkCcEF",
+              base_token_price_usd: "1490.0",
+              price_change_percentage: { m5: "0.10", m15: "0.25", h1: "0.95" },
+              volume_usd: { h24: "20000000" },
+              reserve_in_usd: "3500000",
             },
-            relationships: { base_token: { data: { id: "t-badname" } }, dex: { data: { id: "raydium" } } },
+            relationships: { dex: { data: { id: "raydium" } } },
           },
-          // Should be rejected: stablecoin
+          // Illiquid dust BTC pool (< $10k reserve) must be excluded cleanly
           {
-            id: "p-usdc",
+            id: "solana_cbbtc_dust",
             attributes: {
-              name: "USDC / SOL",
-              address: "AddrUsdc",
-              base_token_price_usd: "1.0",
-              price_change_percentage: { h1: "0.0" },
-              volume_usd: { h24: "9000000" },
-              reserve_in_usd: "9000000",
-            },
-            relationships: { base_token: { data: { id: "t-usdc" } }, dex: { data: { id: "orca" } } },
-          },
-          // Should be rejected: illiquid dust pool (< $10k reserve)
-          {
-            id: "p-dust",
-            attributes: {
-              name: "ORCA / SOL",
-              address: "AddrOrcaDust",
-              base_token_price_usd: "3.1",
-              price_change_percentage: { h1: "1.0" },
-              volume_usd: { h24: "80000" },
+              name: "cbBTC / USDC",
+              address: "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+              base_token_price_usd: "47800.0",
+              price_change_percentage: { m5: "0.1", m15: "0.4", h1: "1.1" },
+              volume_usd: { h24: "5000" },
               reserve_in_usd: "1200",
             },
-            relationships: { base_token: { data: { id: "t-orca" } }, dex: { data: { id: "orca" } } },
+            relationships: { dex: { data: { id: "orca" } } },
           },
-          // Should be accepted: clean & liquid ORCA pool (must not be shadowed by dust pool above)
-          {
-            id: "p-orca-deep",
-            attributes: {
-              name: "ORCA / SOL",
-              address: "AddrOrcaDeep",
-              base_token_price_usd: "3.12",
-              price_change_percentage: { h1: "2.4" },
-              volume_usd: { h24: "650000" },
-              reserve_in_usd: "420000",
-            },
-            relationships: { base_token: { data: { id: "t-orca" } }, dex: { data: { id: "orca" } } },
-          },
-          // Should be accepted: clean & liquid GRASS pool (with leading $ stripped from metadata)
-          {
-            id: "p-grass",
-            attributes: {
-              name: "GRASS / SOL",
-              address: "AddrGrass",
-              base_token_price_usd: "1.85",
-              price_change_percentage: { h1: "4.1" },
-              volume_usd: { h24: "850000" },
-              reserve_in_usd: "510000",
-            },
-            relationships: { base_token: { data: { id: "t-grass" } }, dex: { data: { id: "raydium" } } },
-          },
-        ],
-        included: [
-          { id: "t-pnis", type: "token", attributes: { symbol: "P=NIS", name: "P=NIS" } },
-          { id: "t-badname", type: "token", attributes: { symbol: "CLEAN", name: "Pen1s Finance" } },
-          { id: "t-usdc", type: "token", attributes: { symbol: "USDC", name: "USD Coin" } },
-          { id: "t-orca", type: "token", attributes: { symbol: "ORCA", name: "Orca" } },
-          { id: "t-grass", type: "token", attributes: { symbol: "$GRASS", name: "Grass Network" } },
         ],
       });
     }
@@ -504,10 +444,12 @@ test("fetchCoinGeckoTokenSprints: enforces hygiene, stablecoin/wrapped exclusion
     assert.equal(res.markets.length, 1);
     const market = res.markets[0];
     assert.equal(market.liveFeed.kind, "tokens");
-    assert.equal(market.liveFeed.assetA.symbol, "ORCA");
-    assert.equal(market.liveFeed.assetB.symbol, "GRASS");
-    assert.equal(market.slug, "orca-vs-grass-5m");
+    assert.equal(market.liveFeed.assetA.symbol, "SOL");
+    assert.equal(market.liveFeed.assetB.symbol, "ETH");
+    assert.equal(market.slug, "sol-vs-eth-5m");
     assert.equal(market.totalDurationSec, 300);
+    assert.ok(market.liveFeed.assetA.logoUrl?.includes("solana.png"));
+    assert.ok(market.liveFeed.assetB.logoUrl?.includes("ethereum.png"));
   } finally {
     globalThis.fetch = origFetch;
     resetLiveFeedsCache();
@@ -523,7 +465,7 @@ test("live-feeds invariant: stale/orphaned inFlightMarkets recovers cleanly with
     if (url.includes("espn.com")) {
       return makeJsonResponse(makeHealthyEspnBoard());
     }
-    if (url.includes("trending_pools")) {
+    if (url.includes("/pools/multi/")) {
       return makeJsonResponse(makeHealthyGeckoPools());
     }
     return makeJsonResponse({}, 404);
@@ -569,7 +511,7 @@ test("live-feeds invariant: dirty cached token sprints in marketsCache and lastG
     if (url.includes("espn.com")) {
       return makeJsonResponse(makeHealthyEspnBoard());
     }
-    if (url.includes("trending_pools")) {
+    if (url.includes("/pools/multi/")) {
       if (cgShouldFail) throw new Error("Simulated CoinGecko outage");
       return makeJsonResponse(makeHealthyGeckoPools());
     }
@@ -639,9 +581,11 @@ test("live-feeds invariant: dirty cached token sprints in marketsCache and lastG
 
     const refreshed = await getLiveMarketsPayload();
     const cgMarkets1 = refreshed.markets.filter((m) => m.dataSource === "coingecko");
-    assert.equal(cgMarkets1.length, 1);
-    assert.equal(cgMarkets1[0].liveFeed.assetA.symbol, "JUP");
-    assert.equal(cgMarkets1[0].liveFeed.assetB.symbol, "RAY");
+    assert.equal(cgMarkets1.length, 2);
+    assert.equal(cgMarkets1[0].liveFeed.assetA.symbol, "SOL");
+    assert.equal(cgMarkets1[0].liveFeed.assetB.symbol, "ETH");
+    assert.equal(cgMarkets1[1].liveFeed.assetA.symbol, "BTC");
+    assert.equal(cgMarkets1[1].liveFeed.assetB.symbol, "SOL");
 
     // 2. Dirty lastGoodCoinGecko must NOT be served when CoinGecko fails
     cgShouldFail = true;
@@ -665,4 +609,21 @@ test("live-feeds invariant: dirty cached token sprints in marketsCache and lastG
     globalThis.fetch = origFetch;
     resetLiveFeedsCache();
   }
+});
+
+test("sanitizeLogoUrl: accepts valid HTTPS team/coin icons and rejects unsafe or missing URLs", () => {
+  assert.equal(
+    sanitizeLogoUrl("https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/den.png"),
+    "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/den.png"
+  );
+  assert.equal(
+    sanitizeLogoUrl("https://coin-images.coingecko.com/coins/images/4128/large/solana.png"),
+    "https://coin-images.coingecko.com/coins/images/4128/large/solana.png"
+  );
+  assert.equal(sanitizeLogoUrl("https://assets.geckoterminal.com/missing.png"), undefined);
+  assert.equal(sanitizeLogoUrl("http://a.espncdn.com/logo.png"), undefined);
+  assert.equal(sanitizeLogoUrl("javascript:alert(1)"), undefined);
+  assert.equal(sanitizeLogoUrl("data:image/svg+xml,<svg/>"), undefined);
+  assert.equal(sanitizeLogoUrl(""), undefined);
+  assert.equal(sanitizeLogoUrl(null), undefined);
 });

@@ -19,6 +19,7 @@ import {
   safeProb,
 } from "@/lib/format";
 import { parseStreamEmbedUrl } from "@/lib/streams";
+import { TeamBadge } from "./MarketAvatar";
 
 interface LiveStageProps {
   market: KindredMarket;
@@ -212,8 +213,12 @@ export function LiveStage({ market }: LiveStageProps) {
             <SportsBarSummary
               league={liveFeed.league}
               homeCode={liveFeed.homeTeam.code}
+              homeLogoUrl={liveFeed.homeTeam.logoUrl}
+              homeColor={liveFeed.homeTeam.color}
               homeScore={liveFeed.homeTeam.score}
               awayCode={liveFeed.awayTeam.code}
+              awayLogoUrl={liveFeed.awayTeam.logoUrl}
+              awayColor={liveFeed.awayTeam.color}
               awayScore={liveFeed.awayTeam.score}
               clockLabel={liveFeed.clockLabel}
               latestPlay={liveFeed.playByPlay[0]?.text ?? liveFeed.momentumNote}
@@ -270,8 +275,10 @@ export function LiveStage({ market }: LiveStageProps) {
           {liveFeed.kind === "tokens" && (
             <TokensBarSummary
               symbolA={liveFeed.assetA.symbol}
+              logoA={liveFeed.assetA.logoUrl}
               changeA={liveFeed.assetA.changePct}
               symbolB={liveFeed.assetB.symbol}
+              logoB={liveFeed.assetB.logoUrl}
               changeB={liveFeed.assetB.changePct}
               realizedVolPct={liveFeed.realizedVolPct}
             />
@@ -471,9 +478,13 @@ export function LiveStage({ market }: LiveStageProps) {
         <SportsTelemetryStage
           homeCode={liveFeed.homeTeam.code}
           homeName={liveFeed.homeTeam.name}
+          homeLogoUrl={liveFeed.homeTeam.logoUrl}
+          homeColor={liveFeed.homeTeam.color}
           homeScore={liveFeed.homeTeam.score}
           awayCode={liveFeed.awayTeam.code}
           awayName={liveFeed.awayTeam.name}
+          awayLogoUrl={liveFeed.awayTeam.logoUrl}
+          awayColor={liveFeed.awayTeam.color}
           awayScore={liveFeed.awayTeam.score}
           clockLabel={liveFeed.clockLabel}
           yesProb={prob}
@@ -488,9 +499,11 @@ export function LiveStage({ market }: LiveStageProps) {
       {isRaceChartVisible && (
         <TokenRaceExpanded
           symbolA={liveFeed.assetA.symbol}
+          logoA={liveFeed.assetA.logoUrl}
           priceA={liveFeed.assetA.priceUsd}
           seriesA={liveFeed.assetA.series}
           symbolB={liveFeed.assetB.symbol}
+          logoB={liveFeed.assetB.logoUrl}
           priceB={liveFeed.assetB.priceUsd}
           seriesB={liveFeed.assetB.series}
           fairYesProb={liveFeed.fairYesProb}
@@ -504,9 +517,13 @@ export function LiveStage({ market }: LiveStageProps) {
 function SportsTelemetryStage({
   homeCode,
   homeName,
+  homeLogoUrl,
+  homeColor,
   homeScore,
   awayCode,
   awayName,
+  awayLogoUrl,
+  awayColor,
   awayScore,
   clockLabel,
   yesProb,
@@ -517,9 +534,13 @@ function SportsTelemetryStage({
 }: {
   homeCode: string;
   homeName: string;
+  homeLogoUrl?: string;
+  homeColor?: string;
   homeScore: number;
   awayCode: string;
   awayName: string;
+  awayLogoUrl?: string;
+  awayColor?: string;
   awayScore: number;
   clockLabel: string;
   yesProb: number;
@@ -545,9 +566,12 @@ function SportsTelemetryStage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
-            <span
-              aria-hidden="true"
-              className="w-2.5 h-2.5 rounded-full bg-[var(--yes)] shrink-0"
+            <TeamBadge
+              code={homeCode}
+              logoUrl={homeLogoUrl}
+              teamColor={homeColor}
+              size="md"
+              variant="crest"
             />
             <span
               translate="no"
@@ -570,9 +594,12 @@ function SportsTelemetryStage({
             >
               {awayName}
             </span>
-            <span
-              aria-hidden="true"
-              className="w-2.5 h-2.5 rounded-full bg-[var(--border-strong)] shrink-0"
+            <TeamBadge
+              code={awayCode}
+              logoUrl={awayLogoUrl}
+              teamColor={awayColor}
+              size="md"
+              variant="crest"
             />
           </div>
         </div>
@@ -696,16 +723,24 @@ function SportsTelemetryStage({
 function SportsBarSummary({
   league,
   homeCode,
+  homeLogoUrl,
+  homeColor,
   homeScore,
   awayCode,
+  awayLogoUrl,
+  awayColor,
   awayScore,
   clockLabel,
   latestPlay,
 }: {
   league: string;
   homeCode: string;
+  homeLogoUrl?: string;
+  homeColor?: string;
   homeScore: number;
   awayCode: string;
+  awayLogoUrl?: string;
+  awayColor?: string;
   awayScore: number;
   clockLabel: string;
   latestPlay: string;
@@ -735,10 +770,24 @@ function SportsBarSummary({
       </span>
       <span
         title={`${homeCode} ${safeHome} – ${safeAway} ${awayCode}`}
-        className="font-mono-num text-sm font-medium text-[var(--ink-primary)] truncate max-w-52"
+        className="inline-flex items-center gap-1.5 font-mono-num text-sm font-medium text-[var(--ink-primary)] truncate max-w-64"
       >
+        <TeamBadge
+          code={homeCode}
+          logoUrl={homeLogoUrl}
+          teamColor={homeColor}
+          size="xs"
+          variant="crest"
+        />
         <span translate="no">{homeCode}</span> {safeHome} – {safeAway}{" "}
         <span translate="no">{awayCode}</span>
+        <TeamBadge
+          code={awayCode}
+          logoUrl={awayLogoUrl}
+          teamColor={awayColor}
+          size="xs"
+          variant="crest"
+        />
       </span>
       <span className="font-mono-num text-[13px] text-[var(--ink-muted)] shrink-0">
         {cleanClock}
@@ -833,14 +882,18 @@ function EsportsBarSummary({
 
 function TokensBarSummary({
   symbolA,
+  logoA,
   changeA,
   symbolB,
+  logoB,
   changeB,
   realizedVolPct,
 }: {
   symbolA: string;
+  logoA?: string;
   changeA: number;
   symbolB: string;
+  logoB?: string;
   changeB: number;
   realizedVolPct: number;
 }) {
@@ -850,7 +903,8 @@ function TokensBarSummary({
 
   return (
     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
-      <span className="inline-flex items-center gap-1 font-mono-num text-[13px] font-medium text-[var(--ink-primary)] min-w-0">
+      <span className="inline-flex items-center gap-1.5 font-mono-num text-[13px] font-medium text-[var(--ink-primary)] min-w-0">
+        <TeamBadge code={symbolA} logoUrl={logoA} size="xs" variant="coin" />
         <span title={symbolA} translate="no" className="truncate max-w-24">
           {symbolA}
         </span>
@@ -863,7 +917,8 @@ function TokensBarSummary({
         </span>
       </span>
       <span className="text-[13px] text-[var(--ink-muted)]">vs</span>
-      <span className="inline-flex items-center gap-1 font-mono-num text-[13px] font-medium text-[var(--ink-primary)] min-w-0">
+      <span className="inline-flex items-center gap-1.5 font-mono-num text-[13px] font-medium text-[var(--ink-primary)] min-w-0">
+        <TeamBadge code={symbolB} logoUrl={logoB} size="xs" variant="coin" />
         <span title={symbolB} translate="no" className="truncate max-w-24">
           {symbolB}
         </span>
@@ -906,18 +961,22 @@ function TokensBarSummary({
 
 function TokenRaceExpanded({
   symbolA,
+  logoA,
   priceA,
   seriesA,
   symbolB,
+  logoB,
   priceB,
   seriesB,
   fairYesProb,
   calibratedFeeBps,
 }: {
   symbolA: string;
+  logoA?: string;
   priceA: number;
   seriesA: number[];
   symbolB: string;
+  logoB?: string;
   priceB: number;
   seriesB: number[];
   fairYesProb: number;
@@ -985,6 +1044,7 @@ function TokenRaceExpanded({
             title={`${symbolA} exact spot: ${formatExactTokenPrice(priceA)}`}
             className="inline-flex items-center gap-2 text-[var(--ink-primary)] min-w-0"
           >
+            <TeamBadge code={symbolA} logoUrl={logoA} size="xs" variant="coin" />
             <span aria-hidden="true" className="w-3 h-0.5 bg-[var(--yes)] inline-block shrink-0" />
             <span translate="no" className="truncate max-w-28">{symbolA}</span>
             <span className="shrink-0">{formatTokenPrice(priceA)}</span>
@@ -993,6 +1053,7 @@ function TokenRaceExpanded({
             title={`${symbolB} exact spot: ${formatExactTokenPrice(priceB)}`}
             className="inline-flex items-center gap-2 text-[var(--ink-secondary)] min-w-0"
           >
+            <TeamBadge code={symbolB} logoUrl={logoB} size="xs" variant="coin" />
             <span aria-hidden="true" className="w-3 h-0.5 bg-[var(--no)] inline-block shrink-0" />
             <span translate="no" className="truncate max-w-28">{symbolB}</span>
             <span className="shrink-0">{formatTokenPrice(priceB)}</span>
