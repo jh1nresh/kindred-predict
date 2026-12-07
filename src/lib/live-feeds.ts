@@ -19,6 +19,7 @@ import {
 const FETCH_TIMEOUT_MS = 5000;
 const MARKETS_CACHE_TTL_MS = 20_000;
 const DEGRADED_CACHE_TTL_MS = 5_000;
+const IN_FLIGHT_MAX_AGE_MS = 15_000;
 const SUMMARY_CACHE_TTL_MS = 15_000;
 const STALE_ON_ERROR_TTL_MS = 5 * 60_000;
 const MAX_SUMMARY_CACHE_ENTRIES = 64;
@@ -26,6 +27,7 @@ const MAX_SUMMARY_CACHE_ENTRIES = 64;
 interface LiveFeedsCacheStore {
   marketsCache: { data: LiveMarketsResponse; ts: number; degraded: boolean } | null;
   inFlightMarkets: Promise<LiveMarketsResponse> | null;
+  inFlightMarketsStartedAt?: number | null;
   lastGoodEspn: { markets: KindredMarket[]; ts: number } | null;
   lastGoodCoinGecko: {
     markets: KindredMarket[];
@@ -45,6 +47,7 @@ function getCacheStore(): LiveFeedsCacheStore {
     globalForLiveFeeds.__kindredLiveFeedsCache = {
       marketsCache: null,
       inFlightMarkets: null,
+      inFlightMarketsStartedAt: null,
       lastGoodEspn: null,
       lastGoodCoinGecko: null,
       summaryCache: new Map(),
@@ -251,13 +254,63 @@ interface EspnScoreboardResponse {
 const ESPN_LEAGUES: {
   sport: EspnSport;
   league: EspnLeague;
-  label: "NBA" | "NHL" | "NFL";
+  label: "NBA" | "NHL" | "NFL" | "EPL" | "La Liga" | "Serie A" | "Bundesliga" | "Ligue 1";
   fullName: string;
   totalDurationSec: number;
   regulationPeriods: number;
   periodSec: number;
   perLeagueLimit: number;
 }[] = [
+  {
+    sport: "soccer",
+    league: "eng.1",
+    label: "EPL",
+    fullName: "Premier League",
+    totalDurationSec: 6300,
+    regulationPeriods: 2,
+    periodSec: 2700,
+    perLeagueLimit: 3,
+  },
+  {
+    sport: "soccer",
+    league: "ger.1",
+    label: "Bundesliga",
+    fullName: "Bundesliga",
+    totalDurationSec: 6300,
+    regulationPeriods: 2,
+    periodSec: 2700,
+    perLeagueLimit: 2,
+  },
+  {
+    sport: "soccer",
+    league: "ita.1",
+    label: "Serie A",
+    fullName: "Serie A",
+    totalDurationSec: 6300,
+    regulationPeriods: 2,
+    periodSec: 2700,
+    perLeagueLimit: 2,
+  },
+  {
+    sport: "soccer",
+    league: "esp.1",
+    label: "La Liga",
+    fullName: "La Liga",
+    totalDurationSec: 6300,
+    regulationPeriods: 2,
+    periodSec: 2700,
+    perLeagueLimit: 2,
+  },
+  {
+    sport: "soccer",
+    league: "fra.1",
+    label: "Ligue 1",
+    fullName: "Ligue 1",
+    totalDurationSec: 6300,
+    regulationPeriods: 2,
+    periodSec: 2700,
+    perLeagueLimit: 2,
+  },
   {
     sport: "basketball",
     league: "nba",
@@ -289,6 +342,16 @@ const ESPN_LEAGUES: {
     perLeagueLimit: 3,
   },
 ];
+
+function isSoccerLeague(league: EspnLeague): boolean {
+  return (
+    league === "eng.1" ||
+    league === "esp.1" ||
+    league === "ita.1" ||
+    league === "ger.1" ||
+    league === "fra.1"
+  );
+}
 
 function getUsEasternYyyyMmDd(date = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -382,11 +445,22 @@ function estimateRemainingGameSec(
   event: EspnEvent,
   regulationPeriods: number,
   periodSec: number,
-  totalDurationSec: number
+  totalDurationSec: number,
+  league?: EspnLeague
 ): number {
   const state = event.status?.type?.state ?? "pre";
   if (state === "post") return 180;
   if (state === "pre") return totalDurationSec;
+
+  if (league && isSoccerLeague(league)) {
+    const shortDetail = (event.status?.type?.shortDetail ?? "").trim().toUpperCase();
+    if (shortDetail === "HT") {
+      return Math.round(totalDurationSec * 0.5);
+    }
+    const elapsedSec = Math.max(0, Math.min(5400, event.status?.clock ?? 2700));
+    const frac = clamp(1 - elapsedSec / 5400, 0.04, 1);
+    return Math.max(120, Math.round(totalDurationSec * frac));
+  }
 
   const period = Math.max(1, event.status?.period ?? 1);
   const clockSec = Math.max(0, Math.min(periodSec, event.status?.clock ?? periodSec / 2));
@@ -402,6 +476,11 @@ function formatEspnClockLabel(event: EspnEvent, league: EspnLeague): string {
   const shortDetail = event.status?.type?.shortDetail?.trim();
 
   if (state === "in") {
+    if (isSoccerLeague(league)) {
+      if (shortDetail) return shortDetail;
+      const displayClock = event.status?.displayClock?.trim();
+      return displayClock || "Live";
+    }
     const period = event.status?.period ?? 1;
     const displayClock = event.status?.displayClock?.trim();
     if (displayClock && displayClock !== "0:00" && displayClock !== "0.0") {
@@ -470,7 +549,13 @@ function computeEspnYesProb(
 
   // Live game (`in`): logistic win probability from score diff + remaining time
   const remFrac = clamp(remainingSec / Math.max(1, totalDurationSec), 0.04, 1);
-  const baseScale = league === "nhl" ? 0.72 : league === "nfl" ? 0.17 : 0.14;
+  const baseScale = isSoccerLeague(league)
+    ? 0.85
+    : league === "nhl"
+      ? 0.72
+      : league === "nfl"
+        ? 0.17
+        : 0.14;
   const timeAmplifier = 1 / Math.sqrt(Math.max(0.08, remFrac));
   const scoreProb = 1 / (1 + Math.exp(-baseScale * diff * timeAmplifier));
   const prior = oddsHomeProb ?? 0.53;
@@ -483,8 +568,7 @@ function computeEspnYesProb(
 function mapEspnEventToMarket(
   event: EspnEvent,
   cfg: (typeof ESPN_LEAGUES)[number],
-  indexInLeague: number,
-  nowMs: number
+  indexInLeague: number
 ): KindredMarket | null {
   const comp = event.competitions?.[0];
   const competitors = comp?.competitors ?? [];
@@ -502,21 +586,16 @@ function mapEspnEventToMarket(
   const awayScore = Number.parseInt(away.score ?? "0", 10) || 0;
 
   const state = event.status?.type?.state ?? "pre";
-  const startMs = event.date ? Date.parse(event.date) : nowMs;
-  const msUntilStart = Number.isFinite(startMs) ? startMs - nowMs : 0;
+  if (state === "post") return null;
 
-  const status: "live" | "vault" =
-    state === "in"
-      ? "live"
-      : state === "pre" && msUntilStart > 2 * 3600 * 1000
-        ? "vault"
-        : "live";
+  const status: "live" | "vault" = state === "in" ? "live" : "vault";
 
   const remainingSec = estimateRemainingGameSec(
     event,
     cfg.regulationPeriods,
     cfg.periodSec,
-    cfg.totalDurationSec
+    cfg.totalDurationSec,
+    cfg.league
   );
   const oddsEntry = comp?.odds?.[0];
   const oddsHomeProb = extractEspnOddsHomeProb(oddsEntry, homeCode, awayCode, cfg.league);
@@ -553,9 +632,7 @@ function mapEspnEventToMarket(
       ? comp?.situation?.shortDownDistanceText
         ? `${comp.situation.shortDownDistanceText} · ${homeCode} ${homeScore}–${awayScore} ${awayCode}`
         : `${homeCode} ${homeScore}–${awayScore} ${awayCode} · ${clockLabel}${oddsNote}`
-      : state === "pre"
-        ? `Bootstrapped odds ${roundTo(yesProb * 100, 1)}% ${homeCode}${oddsNote}${recordNote}`
-        : `Final ${homeCode} ${homeScore}–${awayScore} ${awayCode}${recordNote}`;
+      : `Bootstrapped odds ${roundTo(yesProb * 100, 1)}% ${homeCode}${oddsNote}${recordNote}`;
 
   const playByPlay: SportsLiveFeed["playByPlay"] = [];
   if (comp?.situation?.lastPlay?.text) {
@@ -578,12 +655,6 @@ function mapEspnEventToMarket(
         deltaSide: yesProb >= 0.5 ? "YES" : "NO",
       });
     }
-  } else if (state === "post") {
-    playByPlay.push({
-      clock: "Final",
-      text: `${homeScore >= awayScore ? homeName : awayName} finished ahead ${Math.max(homeScore, awayScore)}–${Math.min(homeScore, awayScore)}`,
-      deltaSide: homeScore >= awayScore ? "YES" : "NO",
-    });
   } else if (playByPlay.length === 0) {
     playByPlay.push({
       clock: clockLabel,
@@ -595,9 +666,11 @@ function mapEspnEventToMarket(
   const historyLabels =
     state === "pre"
       ? ["-6h", "-4h", "-2h", "-1h", "Open", "Now"]
-      : cfg.league === "nhl"
-        ? ["Puck", "1st", "2nd", "3rd", "Now"]
-        : ["Tip", "Q1", "Half", "Q3", "Q4", "Now"];
+      : isSoccerLeague(cfg.league)
+        ? ["KO", "15'", "30'", "HT", "65'", "Now"]
+        : cfg.league === "nhl"
+          ? ["Puck", "1st", "2nd", "3rd", "Now"]
+          : ["Tip", "Q1", "Half", "Q3", "Q4", "Now"];
 
   const slug = `${cfg.league}-${awayCode.toLowerCase()}-at-${homeCode.toLowerCase()}-${event.id}`;
   const categoryLabel =
@@ -607,13 +680,17 @@ function mapEspnEventToMarket(
         ? `${cfg.label} vault`
         : `${cfg.label} slate`;
 
+  const question = isSoccerLeague(cfg.league)
+    ? `Will ${homeShort} beat ${awayShort}?`
+    : `Will the ${homeShort} beat the ${awayShort}?`;
+
   const market: KindredMarket = {
     id: `espn-${cfg.league}-${event.id}`,
     slug,
     category: "sports",
     categoryLabel,
     status,
-    question: `Will the ${homeShort} beat the ${awayShort}?`,
+    question,
     lambLabel: `${homeShort} win`,
     wolfLabel: `${awayShort} win`,
     yesProb,
@@ -711,7 +788,7 @@ async function fetchSingleEspnLeague(
   const markets: KindredMarket[] = [];
   for (const ev of sorted) {
     if (markets.length >= cfg.perLeagueLimit) break;
-    const mapped = mapEspnEventToMarket(ev, cfg, markets.length, nowMs);
+    const mapped = mapEspnEventToMarket(ev, cfg, markets.length);
     if (mapped) markets.push(mapped);
   }
   return markets;
@@ -1029,7 +1106,253 @@ const EXCLUDED_BASE_SYMBOLS = new Set([
   "BUSD",
   "SOL",
   "WSOL",
+  "WBTC",
+  "WETH",
 ]);
+
+const MIN_POOL_VOLUME_24H_USD = 10_000;
+const MIN_POOL_RESERVE_USD = 10_000;
+const PREFERRED_POOL_VOLUME_24H_USD = 50_000;
+const PREFERRED_POOL_RESERVE_USD = 50_000;
+
+const CLEAN_SYMBOL_RE = /^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$/;
+
+const SUBSTRING_BLOCKED_TERMS = [
+  "penis",
+  "pnis",
+  "dick",
+  "fuck",
+  "shit",
+  "bitch",
+  "tits",
+  "titty",
+  "titties",
+  "boob",
+  "porn",
+  "nazi",
+  "hitler",
+  "slut",
+  "whore",
+  "retard",
+  "faggot",
+  "fagot",
+  "nigg",
+  "cunt",
+  "pussy",
+  "fart",
+  "poop",
+  "dildo",
+  "jizz",
+  "vagina",
+  "orgasm",
+  "hentai",
+  "blowjob",
+  "handjob",
+  "bukkake",
+  "scrotum",
+  "boner",
+  "horny",
+  "nsfw",
+  "asshole",
+  "butthole",
+  "buttplug",
+  "dickbutt",
+  "dumbass",
+  "jackass",
+  "fatass",
+  "bigass",
+  "badass",
+  "cummies",
+  "cumshot",
+  "cumrocket",
+  "cocksuck",
+  "rapist",
+  "pedophile",
+  "asscoin",
+  "buttcoin",
+  "cumcoin",
+  "cockcoin",
+  "sexcoin",
+  "analcoin",
+  "fukcoin",
+  "rapecoin",
+] as const;
+
+const EXACT_BLOCKED_TERMS = new Set<string>([
+  ...SUBSTRING_BLOCKED_TERMS,
+  "ass",
+  "asses",
+  "cock",
+  "cocks",
+  "bigcock",
+  "cum",
+  "cums",
+  "cumming",
+  "fuk",
+  "fuks",
+  "fukd",
+  "fuked",
+  "fuking",
+  "fuker",
+  "fck",
+  "fcks",
+  "fcked",
+  "fcking",
+  "fcker",
+  "sex",
+  "sexy",
+  "sexx",
+  "sexxx",
+  "sexual",
+  "rape",
+  "rapes",
+  "raped",
+  "raping",
+  "anal",
+  "butt",
+  "butts",
+  "tit",
+  "fag",
+  "fags",
+  "milf",
+  "milfs",
+  "clit",
+  "clits",
+  "pedo",
+  "pedos",
+  "chode",
+  "kys",
+  "piss",
+  "turd",
+  "turds",
+  "smut",
+  "thot",
+  "thots",
+]);
+
+function mapLeetspeak(raw: string, oneAs: "i" | "l", mapSymbols: boolean): string {
+  let out = "";
+  for (const ch of raw.toLowerCase()) {
+    switch (ch) {
+      case "0":
+        out += "o";
+        break;
+      case "1":
+        out += oneAs;
+        break;
+      case "3":
+        out += "e";
+        break;
+      case "4":
+        out += "a";
+        break;
+      case "5":
+        out += "s";
+        break;
+      case "7":
+        out += "t";
+        break;
+      case "8":
+        out += "b";
+        break;
+      case "@":
+        if (mapSymbols) out += "a";
+        break;
+      case "$":
+        if (mapSymbols) out += "s";
+        break;
+      case "!":
+        if (mapSymbols) out += "i";
+        break;
+      case "=":
+        if (mapSymbols) out += "e";
+        break;
+      default:
+        if (ch >= "a" && ch <= "z") {
+          out += ch;
+        }
+        break;
+    }
+  }
+  return out;
+}
+
+function tokenHasBlockedTerm(token: string): boolean {
+  const candidates = new Set<string>();
+  const addVariants = (src: string) => {
+    for (const base of [
+      mapLeetspeak(src, "i", true),
+      mapLeetspeak(src, "l", true),
+      mapLeetspeak(src, "i", false),
+    ]) {
+      if (!base) continue;
+      candidates.add(base);
+      const collapsed2 = base.replace(/(.)\1{2,}/g, "$1$1");
+      const collapsed1 = base.replace(/(.)\1{2,}/g, "$1");
+      candidates.add(collapsed2);
+      candidates.add(collapsed1);
+    }
+  };
+
+  addVariants(token);
+  const withoutTrailingDigits = token.replace(/\d+$/, "");
+  if (withoutTrailingDigits && withoutTrailingDigits !== token) {
+    addVariants(withoutTrailingDigits);
+  }
+
+  for (const variant of candidates) {
+    if (EXACT_BLOCKED_TERMS.has(variant)) return true;
+    for (const term of SUBSTRING_BLOCKED_TERMS) {
+      if (variant.includes(term)) return true;
+    }
+  }
+  return false;
+}
+
+function textHasBlockedTerm(text: string): boolean {
+  const words = text
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return false;
+
+  // Catch spaced-out single-character obfuscation like "P E N I S" without merging normal words like "Bit Chain"
+  let singleCharRun = "";
+  for (const word of words) {
+    if (word.length === 1) {
+      singleCharRun += word;
+    } else {
+      if (singleCharRun.length >= 3 && tokenHasBlockedTerm(singleCharRun)) return true;
+      singleCharRun = "";
+    }
+
+    if (tokenHasBlockedTerm(word)) return true;
+    const parts = word.split(/[.\-_/]+/).filter(Boolean);
+    if (parts.length > 1) {
+      for (const part of parts) {
+        if (tokenHasBlockedTerm(part)) return true;
+      }
+    }
+  }
+  if (singleCharRun.length >= 3 && tokenHasBlockedTerm(singleCharRun)) return true;
+
+  return false;
+}
+
+export function isCleanTokenSymbol(symbol: string, name?: string): boolean {
+  if (typeof symbol !== "string") return false;
+  if (symbol.length < 2 || symbol.length > 10) return false;
+  if (!CLEAN_SYMBOL_RE.test(symbol)) return false;
+  if (/[.-]{2,}/.test(symbol)) return false;
+  if (!/[A-Za-z]/.test(symbol)) return false;
+
+  if (textHasBlockedTerm(symbol)) return false;
+  if (typeof name === "string" && name.trim().length > 0 && textHasBlockedTerm(name)) {
+    return false;
+  }
+
+  return true;
+}
 
 function formatDexVenue(rawDexId?: string): string {
   const id = (rawDexId || "raydium").toLowerCase();
@@ -1310,8 +1633,7 @@ export async function fetchCoinGeckoTokenSprints(): Promise<{
     }
   }
 
-  const seenSymbols = new Set<string>();
-  const allCandidates: ParsedSolanaTokenPool[] = [];
+  const bestBySymbol = new Map<string, ParsedSolanaTokenPool>();
 
   for (const pool of raw?.data ?? []) {
     const attrs = pool.attributes;
@@ -1322,18 +1644,24 @@ export async function fetchCoinGeckoTokenSprints(): Promise<{
     const baseInfo = baseId ? tokenMeta.get(baseId) : undefined;
     const fallbackSym = (attrs?.name?.split("/")?.[0] || "").trim();
     const symbol = (baseInfo?.symbol || fallbackSym).replace(/^\$/, "").trim();
+    const name = (baseInfo?.name || symbol).trim();
     const upperSym = symbol.toUpperCase();
 
-    if (!upperSym || upperSym.length > 14 || EXCLUDED_BASE_SYMBOLS.has(upperSym)) continue;
-    if (seenSymbols.has(upperSym)) continue;
+    if (!upperSym || EXCLUDED_BASE_SYMBOLS.has(upperSym)) continue;
+    if (!isCleanTokenSymbol(symbol, name)) continue;
 
     const priceUsd = toFiniteFloat(attrs?.base_token_price_usd);
     if (priceUsd <= 0) continue;
 
-    seenSymbols.add(upperSym);
-    allCandidates.push({
+    const volume24hUsd = toFiniteFloat(attrs?.volume_usd?.h24);
+    const reserveUsd = toFiniteFloat(attrs?.reserve_in_usd);
+    if (volume24hUsd < MIN_POOL_VOLUME_24H_USD || reserveUsd < MIN_POOL_RESERVE_USD) {
+      continue;
+    }
+
+    const candidate: ParsedSolanaTokenPool = {
       symbol,
-      name: baseInfo?.name || symbol,
+      name,
       poolAddress,
       dexName: formatDexVenue(pool.relationships?.dex?.data?.id),
       priceUsd,
@@ -1342,14 +1670,34 @@ export async function fetchCoinGeckoTokenSprints(): Promise<{
       change30m: toFiniteFloat(attrs?.price_change_percentage?.m30),
       change1h: toFiniteFloat(attrs?.price_change_percentage?.h1),
       change24h: toFiniteFloat(attrs?.price_change_percentage?.h24),
-      volume24hUsd: toFiniteFloat(attrs?.volume_usd?.h24),
-      reserveUsd: toFiniteFloat(attrs?.reserve_in_usd),
-    });
+      volume24hUsd,
+      reserveUsd,
+    };
+
+    const existing = bestBySymbol.get(upperSym);
+    if (
+      !existing ||
+      candidate.reserveUsd > existing.reserveUsd ||
+      (candidate.reserveUsd === existing.reserveUsd &&
+        candidate.volume24hUsd > existing.volume24hUsd)
+    ) {
+      bestBySymbol.set(upperSym, candidate);
+    }
   }
 
-  // Prefer higher-liquidity trending pools (>= $50k 24h volume) first, then top up from remaining
-  const liquid = allCandidates.filter((c) => c.volume24hUsd >= 50000);
-  const rest = allCandidates.filter((c) => c.volume24hUsd < 50000);
+  const allCandidates = Array.from(bestBySymbol.values());
+
+  // Prefer higher-liquidity trending pools (>= $50k 24h volume and >= $50k reserve) first, then top up from remaining eligible pools
+  const liquid = allCandidates.filter(
+    (c) =>
+      c.volume24hUsd >= PREFERRED_POOL_VOLUME_24H_USD &&
+      c.reserveUsd >= PREFERRED_POOL_RESERVE_USD
+  );
+  const rest = allCandidates.filter(
+    (c) =>
+      c.volume24hUsd < PREFERRED_POOL_VOLUME_24H_USD ||
+      c.reserveUsd < PREFERRED_POOL_RESERVE_USD
+  );
   const topTokens = [...liquid, ...rest].slice(0, 4);
 
   if (topTokens.length < 2) {
@@ -1603,6 +1951,19 @@ export async function fetchEsportsAndWsop(): Promise<{
 /* 5. Unified Aggregator                                                      */
 /* -------------------------------------------------------------------------- */
 
+function isCleanTokenSprintMarket(market: KindredMarket): boolean {
+  if (market.dataSource !== "coingecko" || market.liveFeed.kind !== "tokens") {
+    return true;
+  }
+  const { assetA, assetB } = market.liveFeed;
+  return (
+    isCleanTokenSymbol(assetA.symbol, assetA.name) &&
+    isCleanTokenSymbol(assetB.symbol, assetB.name) &&
+    !EXCLUDED_BASE_SYMBOLS.has(assetA.symbol.toUpperCase()) &&
+    !EXCLUDED_BASE_SYMBOLS.has(assetB.symbol.toUpperCase())
+  );
+}
+
 export async function getLiveMarketsPayload(): Promise<LiveMarketsResponse> {
   const store = getCacheStore();
   const now = Date.now();
@@ -1610,25 +1971,38 @@ export async function getLiveMarketsPayload(): Promise<LiveMarketsResponse> {
   if (store.marketsCache) {
     const { data, ts, degraded } = store.marketsCache;
     const ttl = degraded ? DEGRADED_CACHE_TTL_MS : MARKETS_CACHE_TTL_MS;
-    if (now - ts < ttl) {
+    const hasUncleanCachedToken = data.markets.some((m) => !isCleanTokenSprintMarket(m));
+    if (hasUncleanCachedToken) {
+      store.marketsCache = null;
+    } else if (now - ts < ttl) {
       return data;
     }
   }
 
   if (store.inFlightMarkets) {
-    return store.inFlightMarkets;
+    const startedAt = store.inFlightMarketsStartedAt;
+    if (typeof startedAt === "number" && now - startedAt < IN_FLIGHT_MAX_AGE_MS) {
+      return store.inFlightMarkets;
+    }
+    store.inFlightMarkets = null;
+    store.inFlightMarketsStartedAt = null;
   }
 
+  const startedAt = now;
   const task = computeLiveMarketsPayload(store)
     .then(({ payload, degraded }) => {
       store.marketsCache = { data: payload, ts: Date.now(), degraded };
       return payload;
     })
     .finally(() => {
-      store.inFlightMarkets = null;
+      if (store.inFlightMarkets === task) {
+        store.inFlightMarkets = null;
+        store.inFlightMarketsStartedAt = null;
+      }
     });
 
   store.inFlightMarkets = task;
+  store.inFlightMarketsStartedAt = startedAt;
   return task;
 }
 
@@ -1673,11 +2047,16 @@ async function computeLiveMarketsPayload(
       store.lastGoodCoinGecko &&
       now - store.lastGoodCoinGecko.ts < STALE_ON_ERROR_TTL_MS
     ) {
-      cgResult = {
-        ok: true,
-        mode: store.lastGoodCoinGecko.mode,
-        markets: store.lastGoodCoinGecko.markets,
-      };
+      const cleanStaleMarkets = store.lastGoodCoinGecko.markets.filter(isCleanTokenSprintMarket);
+      if (cleanStaleMarkets.length > 0) {
+        cgResult = {
+          ok: true,
+          mode: store.lastGoodCoinGecko.mode,
+          markets: cleanStaleMarkets,
+        };
+      } else {
+        store.lastGoodCoinGecko = null;
+      }
     }
   }
 

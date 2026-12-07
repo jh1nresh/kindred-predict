@@ -118,7 +118,7 @@ export function PortfolioView({
       {/* Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
         <div>
-          <h1 className="text-xl font-medium text-[var(--ink-primary)] leading-tight">
+          <h1 className="font-display text-2xl font-semibold text-[var(--ink-primary)] leading-tight">
             Portfolio
           </h1>
           <p className="text-xs text-[var(--ink-muted)] mt-1">
@@ -131,7 +131,7 @@ export function PortfolioView({
             <button
               type="button"
               onClick={login}
-              className="btn-crisp h-9 px-3.5 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] text-xs font-medium"
+              className="btn-crisp h-9 px-3.5 rounded-lg bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] text-xs font-medium"
             >
               Connect wallet
             </button>
@@ -234,7 +234,7 @@ export function PortfolioView({
             <button
               type="button"
               onClick={onBrowseMarkets}
-              className="btn-crisp mt-2 h-9 px-4 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] text-xs font-medium"
+              className="btn-crisp mt-2 h-9 px-4 rounded-lg bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] text-xs font-medium"
             >
               Explore markets
             </button>

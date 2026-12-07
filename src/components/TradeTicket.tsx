@@ -748,10 +748,10 @@ export function TradeTicket({
               }
               className={`btn-crisp h-11 w-full px-4 truncate rounded-lg text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] ${
                 !authenticated
-                  ? "bg-[#eef1f7] text-[#0b0d13] hover:bg-[#dfe4ee]"
+                  ? "bg-[var(--cta-bg)] text-[var(--cta-ink)] hover:bg-[var(--cta-hover)]"
                   : selectedSide === "YES"
-                    ? "bg-[var(--yes)] text-[#0b0d13] hover:bg-[#34c796]"
-                    : "bg-[var(--no)] text-[#eef1f7] hover:bg-[#ea6070]"
+                    ? "bg-[var(--hw-signal)] text-[#141414] hover:bg-[var(--hw-signal-hover)]"
+                    : "bg-[#141414] text-[#ffffff] hover:bg-[#262626]"
               }`}
             >
               {!authenticated

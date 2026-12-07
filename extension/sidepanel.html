@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kindred Side-Panel</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="emblem" aria-hidden="true">
+          <span class="emblem-left"></span>
+          <span class="emblem-right"></span>
+        </span>
+        <span class="brand-name">Kindred</span>
+        <span class="brand-pill">pm-AMM</span>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="env-switch" role="group" aria-label="Kindred endpoint">
+          <button type="button" id="env-prod" class="env-btn active">Live</button>
+          <button type="button" id="env-local" class="env-btn">Local</button>
+        </div>
+        <button type="button" id="refresh-btn" class="icon-btn" title="Refresh markets" aria-label="Refresh markets">
+          ↻
+        </button>
+      </div>
+    </header>
+
+    <section class="context-bar" aria-label="Watching context">
+      <div class="context-dot"></div>
+      <div class="context-text">
+        <div class="context-label">Watching tab</div>
+        <div id="tab-title" class="context-title">Detecting active stream…</div>
+      </div>
+    </section>
+
+    <section id="hero-slot" class="hero-slot" aria-label="Matched market"></section>
+
+    <nav class="filter-bar" role="tablist" aria-label="Market category">
+      <button type="button" class="filter-chip active" data-filter="all">All</button>
+      <button type="button" class="filter-chip" data-filter="onchain">On-chain</button>
+      <button type="button" class="filter-chip" data-filter="live_sports">Live sports</button>
+      <button type="button" class="filter-chip" data-filter="tokens">Sprints</button>
+    </nav>
+
+    <main id="markets-list" class="markets-list" aria-live="polite">
+      <div class="state-card">Loading live Solana pm-AMM pools…</div>
+    </main>
+
+    <footer class="footer">
+      <span id="status-line">Solana Devnet · $PREDICT pm-AMM</span>
+      <a id="open-app-link" href="https://kindred.jeezlabs.io" target="_blank" rel="noopener noreferrer">
+        Open full app ↗
+      </a>
+    </footer>
+
+    <script src="sidepanel.js"></script>
+  </body>
+</html>

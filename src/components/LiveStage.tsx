@@ -29,30 +29,34 @@ interface StreamPreset {
   url: string;
 }
 
-const DEFAULT_STREAM_URL = "https://www.youtube.com/watch?v=4xDzrJKXOOY";
 const WSOP_YT_URL = "https://www.youtube.com/channel/UCJPnb9ricOOYLFSlotSfOng";
-const TWITCH_LCK_URL = "https://www.twitch.tv/lck";
 const KICK_WSOP_URL = "https://kick.com/wsop";
+const HUSTLER_POKER_YT_URL = "https://www.youtube.com/channel/UCQe7wB0o_cZgv1miyYB9TMA";
+const TRITON_POKER_YT_URL = "https://www.youtube.com/channel/UCpcvFDvN4s_T5t4K0pM7a6A";
+const TWITCH_ESL_CS2_URL = "https://www.twitch.tv/esl_csgo";
+const TWITCH_LCK_URL = "https://www.twitch.tv/lck";
+const DEFAULT_STREAM_URL = WSOP_YT_URL;
 
 function getStreamPresets(kind: KindredMarket["liveFeed"]["kind"]): StreamPreset[] {
   if (kind === "poker") {
     return [
       { label: "WSOP YT", url: WSOP_YT_URL },
       { label: "Kick WSOP", url: KICK_WSOP_URL },
-      { label: "Watchalong", url: DEFAULT_STREAM_URL },
+      { label: "Hustler Live", url: HUSTLER_POKER_YT_URL },
+      { label: "Triton Poker", url: TRITON_POKER_YT_URL },
     ];
   }
   if (kind === "esports") {
     return [
+      { label: "ESL CS2", url: TWITCH_ESL_CS2_URL },
       { label: "Twitch LCK", url: TWITCH_LCK_URL },
       { label: "Kick WSOP", url: KICK_WSOP_URL },
-      { label: "Watchalong", url: DEFAULT_STREAM_URL },
     ];
   }
   return [
-    { label: "Watchalong", url: DEFAULT_STREAM_URL },
     { label: "WSOP YT", url: WSOP_YT_URL },
-    { label: "Twitch LCK", url: TWITCH_LCK_URL },
+    { label: "ESL CS2", url: TWITCH_ESL_CS2_URL },
+    { label: "Hustler Live", url: HUSTLER_POKER_YT_URL },
   ];
 }
 
@@ -70,7 +74,26 @@ export function LiveStage({ market }: LiveStageProps) {
     getClientHostname,
     getServerHostname
   );
-  const [showStream, setShowStream] = useState<boolean>(true);
+  const [showStreamOverride, setShowStreamOverride] = useState<{
+    marketId: string;
+    open: boolean;
+  } | null>(null);
+  const defaultStreamOpen =
+    liveFeed.kind === "poker" ||
+    liveFeed.kind === "esports" ||
+    Boolean(market.streamUrl);
+  const showStream =
+    showStreamOverride && showStreamOverride.marketId === market.id
+      ? showStreamOverride.open
+      : defaultStreamOpen;
+  const setShowStream = (next: boolean | ((prev: boolean) => boolean)) => {
+    setShowStreamOverride((prev) => {
+      const current =
+        prev && prev.marketId === market.id ? prev.open : defaultStreamOpen;
+      const resolved = typeof next === "function" ? next(current) : next;
+      return { marketId: market.id, open: resolved };
+    });
+  };
   const [theaterMode, setTheaterMode] = useState<boolean>(false);
   const [tokenPanel, setTokenPanel] = useState<{
     marketId: string;
@@ -365,7 +388,7 @@ export function LiveStage({ market }: LiveStageProps) {
             )}
 
             {/* Quiet Top-Left Broadcast Odds Overlay Pill */}
-            <div className="pointer-events-none absolute top-3 left-3 max-w-[calc(100%-24px)] min-w-48 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0b0d13]/90 border border-[var(--border-hairline)] font-mono-num text-xs overflow-hidden">
+            <div className="pointer-events-none absolute top-3 left-3 max-w-[calc(100%-24px)] min-w-48 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--bg-surface)]/95 border border-[var(--border-hairline)] shadow-sm font-mono-num text-xs overflow-hidden">
               <span className="text-[var(--yes-text)] font-medium whitespace-nowrap">
                 Yes {yesCents}¢
               </span>
@@ -780,14 +803,14 @@ function TokenRaceExpanded({
               y1={tick.y}
               x2={chart.w - chart.padRight}
               y2={tick.y}
-              stroke="rgba(232, 238, 248, 0.06)"
+              stroke="var(--chart-grid)"
               strokeDasharray="3 4"
             />
             <text
               x={chart.w - 4}
               y={tick.y + 4}
               textAnchor="end"
-              fill="#687185"
+              fill="var(--chart-label)"
               fontSize="11"
               className="font-mono"
             >
@@ -800,7 +823,7 @@ function TokenRaceExpanded({
         <path
           d={chart.pathB}
           fill="none"
-          stroke="#e05263"
+          stroke="#e11d48"
           strokeWidth="1.8"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -808,7 +831,7 @@ function TokenRaceExpanded({
         <path
           d={chart.pathA}
           fill="none"
-          stroke="#2eb88a"
+          stroke="#047857"
           strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -819,8 +842,8 @@ function TokenRaceExpanded({
             cx={chart.lastB.x}
             cy={chart.lastB.y}
             r="3.5"
-            fill="#f27483"
-            stroke="#0b0d13"
+            fill="#e11d48"
+            stroke="#ffffff"
             strokeWidth="1.5"
           />
         )}
@@ -829,8 +852,8 @@ function TokenRaceExpanded({
             cx={chart.lastA.x}
             cy={chart.lastA.y}
             r="3.5"
-            fill="#4cd4a4"
-            stroke="#0b0d13"
+            fill="#047857"
+            stroke="#ffffff"
             strokeWidth="1.5"
           />
         )}

@@ -2,12 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import type { EspnLeague, EspnSport } from "@/data/markets";
 import { fetchEspnGameSummary } from "@/lib/live-feeds";
 
-const ALLOWED_SPORTS = new Set<EspnSport>(["basketball", "hockey", "football"]);
-const ALLOWED_LEAGUES = new Set<EspnLeague>(["nba", "nhl", "nfl"]);
-const VALID_PAIRINGS: Record<EspnSport, EspnLeague> = {
-  basketball: "nba",
-  hockey: "nhl",
-  football: "nfl",
+const VALID_PAIRINGS: Record<EspnSport, Set<EspnLeague>> = {
+  basketball: new Set<EspnLeague>(["nba"]),
+  hockey: new Set<EspnLeague>(["nhl"]),
+  football: new Set<EspnLeague>(["nfl"]),
+  soccer: new Set<EspnLeague>(["eng.1", "esp.1", "ita.1", "ger.1", "fra.1"]),
 };
 const EVENT_ID_RE = /^\d+$/;
 
@@ -17,16 +16,16 @@ export async function GET(request: NextRequest) {
   const leagueParam = searchParams.get("league")?.trim().toLowerCase() ?? "";
   const eventParam = searchParams.get("event")?.trim() ?? "";
 
+  const allowedForSport = VALID_PAIRINGS[sportParam as EspnSport];
   if (
-    !ALLOWED_SPORTS.has(sportParam as EspnSport) ||
-    !ALLOWED_LEAGUES.has(leagueParam as EspnLeague) ||
-    VALID_PAIRINGS[sportParam as EspnSport] !== leagueParam ||
+    !allowedForSport ||
+    !allowedForSport.has(leagueParam as EspnLeague) ||
     !EVENT_ID_RE.test(eventParam)
   ) {
     return NextResponse.json(
       {
         error:
-          "Invalid query parameters. Expected sport in {basketball, hockey, football}, matching league in {nba, nhl, nfl}, and numeric event ID.",
+          "Invalid query parameters. Expected valid ESPN sport/league pairing and numeric event ID.",
       },
       { status: 400 }
     );
