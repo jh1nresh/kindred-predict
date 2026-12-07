@@ -587,6 +587,66 @@ export function CreateMarketModal({
               </div>
             )}
 
+            {/* One-click 5m–15m pm-AMM Micro-Market Presets */}
+            <div className="space-y-1.5">
+              <div className="text-xs text-[var(--ink-muted)]">
+                Quick micro-market presets (≥ 5m on-chain)
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  {
+                    label: "SOL 5m Up/Down",
+                    tmpl: "tokens" as const,
+                    dur: 5,
+                    vol: 72,
+                    q: "SOL Up or Down in next 5m?",
+                  },
+                  {
+                    label: "BTC 5m Up/Down",
+                    tmpl: "tokens" as const,
+                    dur: 5,
+                    vol: 55,
+                    q: "BTC Up or Down in next 5m?",
+                  },
+                  {
+                    label: "NBA Qtr 12m",
+                    tmpl: "sports" as const,
+                    dur: 12,
+                    vol: 48,
+                    q: "Will Home team win the current NBA quarter?",
+                  },
+                  {
+                    label: "Soccer 15m",
+                    tmpl: "sports" as const,
+                    dur: 15,
+                    vol: 52,
+                    q: "Goal scored in next 15m window?",
+                  },
+                  {
+                    label: "WSOP 15m",
+                    tmpl: "poker" as const,
+                    dur: 15,
+                    vol: 65,
+                    q: "WSOP Paradise: Bustout before next blind level?",
+                  },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      setTemplate(preset.tmpl);
+                      setDurationMins(preset.dur);
+                      setVolPct(preset.vol);
+                      setQuestion(preset.q);
+                    }}
+                    className="btn-crisp h-7 px-2.5 rounded-full bg-[var(--bg-void)] hover:bg-[var(--bg-elevated)] border border-[var(--border-hairline)] text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label
@@ -624,7 +684,9 @@ export function CreateMarketModal({
                   onChange={(e) => setDurationMins(Number(e.target.value))}
                   className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
                 >
-                  <option value={15}>15 minutes</option>
+                  <option value={5}>5 minutes (pm-AMM min)</option>
+                  <option value={12}>12 minutes (NBA quarter)</option>
+                  <option value={15}>15 minutes (Micro window)</option>
                   <option value={60}>60 minutes</option>
                   <option value={120}>2 hours</option>
                   <option value={1440}>24 hours</option>

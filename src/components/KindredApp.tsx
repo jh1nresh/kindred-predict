@@ -877,6 +877,18 @@ export function KindredApp() {
     return selected;
   }, [showSpotlight, trendingItem, lobbyItems]);
 
+  const microMarkets = useMemo(() => {
+    if (!showSpotlight) return [];
+    return filteredMarkets
+      .filter(
+        (m) =>
+          m.status === "live" &&
+          m.totalDurationSec > 0 &&
+          m.totalDurationSec <= 3600
+      )
+      .slice(0, 4);
+  }, [showSpotlight, filteredMarkets]);
+
   const gridItems = useMemo(() => {
     if (!trendingItem) return lobbyItems;
     return lobbyItems.filter((item) => item.id !== trendingItem.id);
@@ -1027,6 +1039,14 @@ export function KindredApp() {
               <TrendingSpotlight
                 playlist={heroPlaylist}
                 network={network}
+                onOpenArena={handleOpenArena}
+              />
+            )}
+
+            {/* 5m–15m Continuous Micro-Markets Strip (Same-Feed Oracle, >= 300s pm-AMM Compliant) */}
+            {microMarkets.length > 0 && (
+              <MicroMarketsStrip
+                markets={microMarkets}
                 onOpenArena={handleOpenArena}
               />
             )}
@@ -2003,6 +2023,107 @@ function TrendingSpotlight({
           })}
         </div>
       </aside>
+    </section>
+  );
+}
+
+function MicroMarketsStrip({
+  markets,
+  onOpenArena,
+}: {
+  markets: KindredMarket[];
+  onOpenArena: (id: string, side?: "YES" | "NO") => void;
+}) {
+  return (
+    <section aria-label="Micro-markets 5m to 15m" className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+        <div className="flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-[var(--hw-signal)] animate-live-dot shrink-0" />
+          <h2 className="font-display text-base font-semibold text-[var(--ink-primary)]">
+            Micro-markets
+          </h2>
+          <span className="text-xs text-[var(--ink-muted)] font-mono-num">
+            5m–15m rolling · Same-feed settlement
+          </span>
+        </div>
+        <span className="text-xs text-[var(--ink-muted)] font-mono-num">
+          Min 300s pm-AMM compliant
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {markets.map((m) => {
+          const prob = safeProb(m.yesProb, 0.5);
+          const pct = Math.round(prob * 100);
+          const yesMult = formatPayoutMultiplier(prob);
+          const noMult = formatPayoutMultiplier(1 - prob);
+          const tokenFeed = m.liveFeed.kind === "tokens" ? m.liveFeed : null;
+          const title = tokenFeed
+            ? `${tokenFeed.assetA.symbol} vs ${tokenFeed.assetB.symbol}`
+            : getShortMarketTitle(m);
+          const windowTag = m.isOnchain
+            ? "On-chain micro"
+            : m.categoryLabel || "5m micro";
+
+          return (
+            <article
+              key={m.id}
+              className="hw-card rounded-2xl p-4 flex flex-col justify-between gap-3"
+            >
+              <div className="space-y-1.5 min-w-0">
+                <div className="flex items-center justify-between gap-2 text-xs font-mono-num text-[var(--ink-muted)]">
+                  <span className="inline-flex items-center gap-1.5 text-[var(--hw-signal-ink)] font-medium truncate">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--hw-signal)] shrink-0" />
+                    <span className="truncate">{windowTag}</span>
+                  </span>
+                  <span className="shrink-0">{formatCountdown(m.remainingSec)}</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenArena(m.id)}
+                  className="text-left text-sm font-semibold text-[var(--ink-primary)] hover:text-[var(--hw-signal-ink)] transition-colors duration-150 line-clamp-2 w-full"
+                >
+                  {title}
+                </button>
+
+                <p className="text-xs text-[var(--ink-secondary)] truncate font-mono-num">
+                  {tokenFeed
+                    ? `${tokenFeed.assetA.symbol} ${tokenFeed.assetA.changePct >= 0 ? "+" : ""}${tokenFeed.assetA.changePct.toFixed(1)}% vs ${tokenFeed.assetB.symbol} ${tokenFeed.assetB.changePct >= 0 ? "+" : ""}${tokenFeed.assetB.changePct.toFixed(1)}%`
+                    : getLiveContextLine(m)}
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <div className="h-1.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[var(--hw-signal)]"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onOpenArena(m.id, "YES")}
+                    className="btn-crisp h-8 rounded-full bg-[var(--hw-signal-soft)] hover:bg-[#ffe3d8] text-[var(--hw-signal-ink)] px-2.5 text-xs font-medium inline-flex items-center justify-between gap-1"
+                  >
+                    <span>Yes {pct}%</span>
+                    <span className="font-mono-num">{yesMult}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenArena(m.id, "NO")}
+                    className="btn-crisp h-8 rounded-full bg-[var(--bg-subtle)] hover:bg-[#dad8d0] text-[var(--ink-primary)] px-2.5 text-xs font-medium inline-flex items-center justify-between gap-1"
+                  >
+                    <span>No</span>
+                    <span className="font-mono-num">{noMult}</span>
+                  </button>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
     </section>
   );
 }

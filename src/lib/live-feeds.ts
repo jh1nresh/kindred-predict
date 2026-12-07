@@ -823,7 +823,39 @@ export async function fetchEspnMarkets(): Promise<{ ok: boolean; markets: Kindre
     return b.volumeUsdc - a.volumeUsdc;
   });
 
-  return { ok: anyOk && combined.length > 0, markets: combined };
+  // Derive 12m/15m continuous-score sports micro-markets from actively LIVE games only (same-feed ESPN)
+  const liveGames = combined.filter(
+    (m) => m.status === "live" && m.liveFeed.kind === "sports"
+  );
+  const sportsMicroMarkets: KindredMarket[] = [];
+  for (const game of liveGames.slice(0, 2)) {
+    if (game.liveFeed.kind !== "sports") continue;
+    const isSoccer = game.espnSport === "soccer";
+    const windowSec = isSoccer ? 900 : game.espnLeague === "nba" ? 720 : 900;
+    const windowLabel = isSoccer ? "15m" : game.espnLeague === "nba" ? "12m Qtr" : "15m Qtr";
+    const microRem = Math.max(120, Math.min(windowSec, game.remainingSec % windowSec || windowSec));
+    const homeShort = game.liveFeed.homeTeam.name.split(" ").slice(-1)[0] || game.liveFeed.homeTeam.code;
+    const awayShort = game.liveFeed.awayTeam.name.split(" ").slice(-1)[0] || game.liveFeed.awayTeam.code;
+    const microProb = roundTo(clamp(0.5 + (game.yesProb - 0.5) * 0.72, 0.14, 0.86), 3);
+
+    sportsMicroMarkets.push({
+      ...game,
+      id: `${game.id}-micro`,
+      slug: `${game.slug}-micro`,
+      categoryLabel: `${game.league ?? "Sports"} ${windowLabel} micro`,
+      question: isSoccer
+        ? `Will ${homeShort} lead ${awayShort} at the next 15m checkpoint?`
+        : `Will ${homeShort} outscore ${awayShort} in the active ${windowLabel}?`,
+      lambLabel: `${homeShort} ${windowLabel}`,
+      wolfLabel: `${awayShort} ${windowLabel}`,
+      yesProb: microProb,
+      totalDurationSec: windowSec,
+      remainingSec: microRem,
+      resolutionRule: `Same-feed settlement via official ESPN ${game.league ?? "Sports"} linescore at the end of this ${windowLabel} micro-window (min 300s pm-AMM compliant).`,
+    });
+  }
+
+  return { ok: anyOk && combined.length > 0, markets: [...sportsMicroMarkets, ...combined] };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1484,8 +1516,17 @@ function buildTokenSprintMarket(
   const seriesA = ohlcvA?.series ?? synthesizeReturnSeriesFromChanges(tokenA);
   const seriesB = ohlcvB?.series ?? synthesizeReturnSeriesFromChanges(tokenB);
 
-  const changeA = ohlcvA ? ohlcvA.latestReturnPct : roundTo(tokenA.change1h, 2);
-  const changeB = ohlcvB ? ohlcvB.latestReturnPct : roundTo(tokenB.change1h, 2);
+  const isFiveMin = pairIndex === 0;
+  const durationMins = isFiveMin ? 5 : 15;
+  const totalDurationSec = durationMins * 60;
+  const windowLabel = isFiveMin ? "5m" : "15m";
+
+  const changeA = isFiveMin
+    ? roundTo(tokenA.change5m || (ohlcvA ? ohlcvA.latestReturnPct : tokenA.change1h), 2)
+    : roundTo(tokenA.change15m || (ohlcvA ? ohlcvA.latestReturnPct : tokenA.change1h), 2);
+  const changeB = isFiveMin
+    ? roundTo(tokenB.change5m || (ohlcvB ? ohlcvB.latestReturnPct : tokenB.change1h), 2)
+    : roundTo(tokenB.change15m || (ohlcvB ? ohlcvB.latestReturnPct : tokenB.change1h), 2);
 
   // Realized volatility from real OHLCV log returns (or real 1h/24h dispersion fallback)
   const fallbackVol = clamp(
@@ -1498,16 +1539,19 @@ function buildTokenSprintMarket(
       ? Math.round(Math.sqrt(0.5 * (ohlcvA.annualizedVolPct ** 2 + ohlcvB.annualizedVolPct ** 2)))
       : ohlcvA?.annualizedVolPct ?? ohlcvB?.annualizedVolPct ?? fallbackVol;
 
-  const { recommendedFeeBps, recommendedL0 } = calibrateFromVolatility(realizedVolPct, 60);
+  const { recommendedFeeBps, recommendedL0 } = calibrateFromVolatility(realizedVolPct, durationMins);
 
-  // Remaining time in the active 1-hour sprint window
+  // Remaining time in the active 5m / 15m rolling pm-AMM micro-sprint window
   const nowSec = Math.floor(Date.now() / 1000);
-  const remainingSec = Math.max(420, 3600 - (nowSec % 3000));
+  const remainingSec = Math.max(
+    isFiveMin ? 45 : 90,
+    totalDurationSec - (nowSec % totalDurationSec)
+  );
   // Spread volatility Var(R_A - R_B) = Var(R_A) + Var(R_B) over remaining 5m intervals
-  const remainingSteps5m = Math.max(2, remainingSec / 300);
-  const std5mA = ohlcvA?.std5m ?? Math.max(0.015, Math.abs(tokenA.change1h) / 100 / Math.sqrt(12));
-  const std5mB = ohlcvB?.std5m ?? Math.max(0.015, Math.abs(tokenB.change1h) / 100 / Math.sqrt(12));
-  const sigmaT = Math.max(0.035, Math.sqrt(std5mA ** 2 + std5mB ** 2) * Math.sqrt(remainingSteps5m));
+  const remainingSteps5m = Math.max(1, remainingSec / 300);
+  const std5mA = ohlcvA?.std5m ?? Math.max(0.012, Math.abs(tokenA.change1h) / 100 / Math.sqrt(12));
+  const std5mB = ohlcvB?.std5m ?? Math.max(0.012, Math.abs(tokenB.change1h) / 100 / Math.sqrt(12));
+  const sigmaT = Math.max(0.02, Math.sqrt(std5mA ** 2 + std5mB ** 2) * Math.sqrt(remainingSteps5m));
   const spreadReturn = (changeA - changeB) / 100;
   const fairYesProb = roundTo(clamp(normalCdf(spreadReturn / sigmaT), 0.14, 0.86), 3);
 
@@ -1519,7 +1563,7 @@ function buildTokenSprintMarket(
     const isLast = i === minLen - 1;
     const sp = ((seriesA[seriesA.length - minLen + i] ?? 0) - (seriesB[seriesB.length - minLen + i] ?? 0)) / 100;
     const pAtStep = isLast ? fairYesProb : roundTo(clamp(normalCdf(sp / sigmaT), 0.12, 0.88), 3);
-    const minsAgo = Math.round((1 - frac) * 45);
+    const minsAgo = Math.round((1 - frac) * durationMins);
     history.push({
       t: isLast ? "Now" : `-${minsAgo}m`,
       yesProb: pAtStep,
@@ -1533,7 +1577,7 @@ function buildTokenSprintMarket(
   const cleanSymB = tokenB.symbol.toUpperCase();
   const slugA = cleanSymA.toLowerCase().replace(/[^a-z0-9]/g, "") || "tokena";
   const slugB = cleanSymB.toLowerCase().replace(/[^a-z0-9]/g, "") || "tokenb";
-  const slug = `${slugA}-vs-${slugB}-1h`;
+  const slug = `${slugA}-vs-${slugB}-${windowLabel}`;
 
   const feed: TokenBattleFeed = {
     kind: "tokens",
@@ -1561,15 +1605,15 @@ function buildTokenSprintMarket(
     id: `cg-solana-${pairIndex + 1}-${cleanSymA.toLowerCase()}-${cleanSymB.toLowerCase()}`,
     slug,
     category: "tokens",
-    categoryLabel: "Token sprint",
+    categoryLabel: `${windowLabel} micro-sprint`,
     status: "live",
-    question: `Will ${cleanSymA} outperform ${cleanSymB} over the 1-hour live sprint?`,
-    lambLabel: `${cleanSymA} % > ${cleanSymB} %`,
-    wolfLabel: `${cleanSymB} % >= ${cleanSymA} %`,
+    question: `Will ${cleanSymA} outperform ${cleanSymB} in the ${windowLabel} micro-sprint?`,
+    lambLabel: `${cleanSymA} leads ${windowLabel}`,
+    wolfLabel: `${cleanSymB} leads ${windowLabel}`,
     yesProb: fairYesProb,
     change24hPct: roundTo((fairYesProb - 0.5) * 100, 1),
     initialL,
-    totalDurationSec: 3600,
+    totalDurationSec,
     remainingSec,
     feeBps: recommendedFeeBps,
     volumeUsdc: combinedVol24h,
@@ -1578,10 +1622,10 @@ function buildTokenSprintMarket(
     history:
       history.length >= 2
         ? history
-        : buildSmoothHistory(slug, fairYesProb, ["-45m", "-30m", "-15m", "Now"]),
+        : buildSmoothHistory(slug, fairYesProb, [`-${durationMins}m`, "Mid", "Now"]),
     recentFills: [],
     liveFeed: feed,
-    resolutionRule: `Settled via CoinGecko Onchain Solana 5m OHLCV close return spread (${cleanSymA} vs ${cleanSymB}) at T = 0.`,
+    resolutionRule: `Same-feed settlement via CoinGecko Onchain Solana ${windowLabel} close return spread (${cleanSymA} vs ${cleanSymB}) at T = 0.`,
     programPda: makeProgramPda(`cg:${tokenA.poolAddress}:${tokenB.poolAddress}`),
     league: "Solana DEX",
     dataSource: "coingecko",
@@ -1809,22 +1853,54 @@ function buildCuratedCs2Market(): KindredMarket {
 }
 
 function buildCuratedWsopAndEsports(): { wsop: KindredMarket; esports: KindredMarket[] } {
-  const wsopBase =
-    INITIAL_MARKETS.find((m) => m.id === "wsop-paradise-ft") ?? INITIAL_MARKETS[0];
   const wsop: KindredMarket = {
-    ...wsopBase,
+    id: "wsop-paradise-broadcast",
+    slug: "wsop-paradise-2026-main-event",
+    category: "poker",
     categoryLabel: "WSOP Paradise",
+    status: "live",
+    question: "WSOP Paradise 2026: Will the chip leader survive the next blind level?",
+    lambLabel: "Survives level",
+    wolfLabel: "Eliminated",
+    yesProb: 0.5,
+    change24hPct: 0,
+    initialL: 100000,
+    totalDurationSec: 3600,
+    remainingSec: 1800,
+    feeBps: 200,
+    volumeUsdc: 0,
+    tradersCount: 0,
+    viewersCount: 0,
+    history: [
+      { t: "Open", yesProb: 0.5 },
+      { t: "Now", yesProb: 0.5 },
+    ],
+    recentFills: [],
+    liveFeed: {
+      kind: "poker",
+      eventSeries: "WSOP Paradise 2026 · Dec 2–17 · Baha Mar",
+      blinds: "Official live broadcast",
+      playersRemaining: 0,
+      potChips: "Live table",
+      featuredPlayer: "WSOP Main Event",
+      chipStack: "Official stream",
+      chipRank: "Baha Mar",
+      tableUpdates: [
+        {
+          hand: "Live",
+          text: "Official free-to-embed WSOP Kick & YouTube broadcast active. Deploy an on-chain $PREDICT pool via ?curator=1 to trade with live USDC.",
+          deltaSide: "YES",
+        },
+      ],
+      streamLabel: "WSOP Official Broadcast",
+    },
+    resolutionRule:
+      "Broadcast preview arena (paper mode). Launch a live Solana $PREDICT pm-AMM pool via ?curator=1 to settle against official WSOP standings.",
+    programPda: makeProgramPda("wsop:paradise:2026"),
     league: "WSOP",
     streamUrl: "https://kick.com/wsop",
     dataSource: "curated",
     trending: true,
-    liveFeed:
-      wsopBase.liveFeed.kind === "poker"
-        ? {
-            ...wsopBase.liveFeed,
-            eventSeries: "WSOP Paradise 2026 · Dec 2–17 · Baha Mar",
-          }
-        : wsopBase.liveFeed,
   };
 
   const lolBase =
@@ -2080,6 +2156,7 @@ async function computeLiveMarketsPayload(
     ? [
         ...sportsMarkets.slice(0, 2),
         ...tokenMarkets.slice(0, 2),
+        esportsResult.wsop,
         ...esportsMarkets,
         ...sportsMarkets.slice(2),
         ...tokenMarkets.slice(2),

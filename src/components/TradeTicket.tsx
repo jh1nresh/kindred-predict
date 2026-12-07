@@ -129,7 +129,7 @@ export function TradeTicket({
   } = useKindredWallet();
 
   const [ticketTab, setTicketTab] = useState<TicketTab>("buy");
-  const [amountStr, setAmountStr] = useState<string>("250");
+  const [amountStr, setAmountStr] = useState<string>("5");
   const [lpAmountStr, setLpAmountStr] = useState<string>("100");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [status, setStatus] = useState<TicketStatus | null>(null);
@@ -381,10 +381,10 @@ export function TradeTicket({
   };
 
   const presets = [
-    { label: "$10", value: 10 },
-    { label: "$50", value: 50 },
-    { label: "$250", value: 250 },
-    { label: "Max", value: Math.floor(safeBalance) },
+    { label: "$1", value: 1 },
+    { label: "$5", value: 5 },
+    { label: "$25", value: 25 },
+    { label: "$100", value: 100 },
   ];
 
   const poolSharePct =
@@ -608,7 +608,7 @@ export function TradeTicket({
                   inputMode="decimal"
                   enterKeyHint="done"
                   min={0}
-                  step={10}
+                  step={1}
                   value={amountStr}
                   onChange={(e) => setAmountStr(e.target.value)}
                   placeholder="0.00"
