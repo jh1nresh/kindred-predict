@@ -9,7 +9,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
-import { ArrowLeft, ArrowUpRight, ChevronDown, ExternalLink, RefreshCw, Search } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChevronDown, ExternalLink, Play, Radio, RefreshCw, Search, TrendingUp } from "lucide-react";
 import {
   KindredMarket,
 } from "@/data/markets";
@@ -32,12 +32,13 @@ import {
   type LobbyMarketItem,
   type MultiOptionEventItem,
 } from "@/lib/market-groups";
-import { dynamicLiquidity } from "@/lib/pm-amm";
+import { dynamicLiquidity, quoteBuyOutcome } from "@/lib/pm-amm";
 import {
   shortenAddress,
   solscanAccountUrl,
   type SolanaNetwork,
 } from "@/lib/solana-config";
+import { parseStreamEmbedUrl } from "@/lib/streams";
 import type { EspnSummaryResponse, LiveMarketsResponse } from "@/lib/live-feeds";
 import { TopNav } from "./TopNav";
 import { LiveStage } from "./LiveStage";
@@ -45,7 +46,7 @@ import { ArenaCharts } from "./ArenaCharts";
 import { TradeTicket, UserPosition } from "./TradeTicket";
 import { CreateMarketModal } from "./CreateMarketModal";
 import { PortfolioView } from "./PortfolioView";
-import { AssetBadge, MarketAvatar } from "./MarketAvatar";
+import { AssetBadge, MarketAvatar, TeamBadge } from "./MarketAvatar";
 import { useKindredWallet } from "./KindredWalletProvider";
 
 type FilterKey =
@@ -870,49 +871,93 @@ export function KindredApp() {
 
   const showSpotlight = effectiveFilter === "all" && !searchQuery.trim();
 
-  const trendingItem = useMemo(
-    () => (showSpotlight ? selectTrendingItem(lobbyItems) : null),
-    [showSpotlight, lobbyItems]
-  );
-
   const heroPlaylist = useMemo(() => {
-    if (!showSpotlight || !trendingItem) return [];
-    const selected: LobbyMarketItem[] = [trendingItem];
-    const seen = new Set<string>([trendingItem.id]);
+    if (!showSpotlight || lobbyItems.length === 0) return [];
+    const selected: LobbyMarketItem[] = [];
+    const seen = new Set<string>();
     const pushItem = (candidate: LobbyMarketItem | undefined) => {
       if (!candidate || seen.has(candidate.id) || selected.length >= 6) return;
       seen.add(candidate.id);
       selected.push(candidate);
     };
 
-    // Prioritize a balanced mix: top on-chain groups, live in-game sports, and live token sprints
-    const onchainGroups = lobbyItems.filter(
-      (i) => i.kind === "group" && i.isOnchain
-    );
+    // Smart Live-First Channel Ranking (Option 2):
+    // Live in-progress sports game first when active; otherwise WSOP official live broadcast first.
     const liveSportsItems = lobbyItems.filter(
       (i) =>
         i.kind === "single" &&
         i.market.category === "sports" &&
-        i.market.status === "live"
+        i.market.status === "live" &&
+        !i.market.id.endsWith("-micro")
     );
+    const liveSportsAny =
+      liveSportsItems.length > 0
+        ? liveSportsItems
+        : lobbyItems.filter(
+            (i) =>
+              i.kind === "single" &&
+              i.market.category === "sports" &&
+              i.market.status === "live"
+          );
+    const streamItems = lobbyItems.filter(
+      (i) =>
+        i.kind === "single" &&
+        Boolean(i.market.streamUrl) &&
+        (i.market.category === "poker" || i.market.category === "esports")
+    );
+    const upcomingSportsItems: LobbyMarketItem[] = displayMarkets
+      .filter((m) => m.category === "sports" && m.status === "vault")
+      .slice(0, 2)
+      .map((m) => ({
+        kind: "single" as const,
+        id: m.id,
+        market: m,
+        totalVolumeUsdc: m.volumeUsdc,
+        isOnchain: false,
+      }));
     const tokenSprintItems = lobbyItems.filter(
       (i) =>
         i.kind === "single" &&
         i.market.category === "tokens" &&
         !i.market.isOnchain
     );
+    const onchainGroups = lobbyItems.filter(
+      (i) => i.kind === "group" && i.isOnchain
+    );
 
+    if (liveSportsAny.length > 0) {
+      pushItem(liveSportsAny[0]);
+      pushItem(streamItems[0]);
+      pushItem(liveSportsAny[1] ?? upcomingSportsItems[0]);
+    } else {
+      pushItem(streamItems[0]);
+      pushItem(upcomingSportsItems[0]);
+    }
+
+    pushItem(tokenSprintItems[0]);
     pushItem(onchainGroups[0]);
     pushItem(onchainGroups[1]);
-    pushItem(liveSportsItems[0]);
-    pushItem(liveSportsItems[1]);
-    pushItem(tokenSprintItems[0]);
-    for (const item of [...liveSportsItems, ...onchainGroups, ...tokenSprintItems, ...lobbyItems]) {
+    pushItem(onchainGroups[2]);
+    pushItem(tokenSprintItems[1]);
+
+    const fallbackLead = selectTrendingItem(lobbyItems);
+    pushItem(fallbackLead ?? undefined);
+
+    for (const item of [
+      ...liveSportsAny,
+      ...streamItems,
+      ...upcomingSportsItems,
+      ...onchainGroups,
+      ...tokenSprintItems,
+      ...lobbyItems,
+    ]) {
       pushItem(item);
       if (selected.length >= 6) break;
     }
     return selected;
-  }, [showSpotlight, trendingItem, lobbyItems]);
+  }, [showSpotlight, lobbyItems, displayMarkets]);
+
+  const trendingItem = heroPlaylist[0] ?? null;
 
   const microMarkets = useMemo(() => {
     if (effectiveFilter === "micro") {
@@ -1947,6 +1992,7 @@ function getPlaylistItemSummary(item: LobbyMarketItem): {
   subtitle: string;
   probPct: number;
   hasTokenTicker: boolean;
+  isLiveChannel: boolean;
 } {
   if (item.kind === "group") {
     const lead = item.rows[0].market;
@@ -1959,16 +2005,33 @@ function getPlaylistItemSummary(item: LobbyMarketItem): {
       subtitle: `${item.rows.length} pools · Vault ${vol}`,
       probPct: Math.round(safeProb(lead.yesProb, 0.5) * 100),
       hasTokenTicker: false,
+      isLiveChannel: false,
     };
   }
   const m = item.market;
-  if (m.liveFeed.kind === "sports") {
-    const s = m.liveFeed;
+  if (m.category === "poker" || m.league === "WSOP") {
+    const provider = getStreamProviderName(m.streamUrl);
     return {
-      title: `${s.homeTeam.name} vs ${s.awayTeam.name}`,
-      subtitle: `${m.league ?? "Live"} · ${s.homeTeam.code} ${s.homeTeam.score}–${s.awayTeam.score} ${s.awayTeam.code} · ${s.clockLabel}`,
+      title: "WSOP Paradise 2026",
+      subtitle: m.streamUrl
+        ? `${provider} Live · Baha Mar`
+        : "WSOP Paradise · Feature Table",
       probPct: Math.round(safeProb(m.yesProb, 0.5) * 100),
       hasTokenTicker: false,
+      isLiveChannel: Boolean(m.streamUrl),
+    };
+  }
+  if (m.liveFeed.kind === "sports") {
+    const s = m.liveFeed;
+    const isLive = m.status === "live";
+    return {
+      title: `${s.homeTeam.name} vs ${s.awayTeam.name}`,
+      subtitle: isLive
+        ? `${m.league ?? "Live"} · ${s.homeTeam.code} ${s.homeTeam.score}–${s.awayTeam.score} ${s.awayTeam.code} · ${s.clockLabel}`
+        : `${m.league ?? "Match"} · ${s.clockLabel}`,
+      probPct: Math.round(safeProb(m.yesProb, 0.5) * 100),
+      hasTokenTicker: false,
+      isLiveChannel: isLive,
     };
   }
   if (m.liveFeed.kind === "tokens" && !m.isOnchain) {
@@ -1979,6 +2042,7 @@ function getPlaylistItemSummary(item: LobbyMarketItem): {
       subtitle: `Solana DEX sprint · ${formatCountdown(m.remainingSec)}`,
       probPct: Math.round(safeProb(m.yesProb, 0.5) * 100),
       hasTokenTicker: true,
+      isLiveChannel: false,
     };
   }
   const vol = m.onchainCollateralVaultUsdc ?? m.volumeUsdc;
@@ -1989,7 +2053,180 @@ function getPlaylistItemSummary(item: LobbyMarketItem): {
       : m.categoryLabel,
     probPct: Math.round(safeProb(m.yesProb, 0.5) * 100),
     hasTokenTicker: false,
+    isLiveChannel: Boolean(m.streamUrl),
   };
+}
+
+function subscribeNoop() {
+  return () => {};
+}
+
+function getClientHostname(): string {
+  return typeof window !== "undefined" && window.location.hostname
+    ? window.location.hostname
+    : "localhost";
+}
+
+function getServerHostname(): string {
+  return "localhost";
+}
+
+function getStreamProviderName(rawUrl?: string): string {
+  if (!rawUrl) return "Live stream";
+  const lower = rawUrl.toLowerCase();
+  if (lower.includes("kick.com")) return "Kick";
+  if (lower.includes("twitch.tv")) return "Twitch";
+  if (lower.includes("youtube.com") || lower.includes("youtu.be")) return "YouTube";
+  return "Official stream";
+}
+
+function extractYouTubeEmbedVideoId(embedUrl: string | null): string | null {
+  if (!embedUrl) return null;
+  const match = embedUrl.match(/youtube\.com\/embed\/([A-Za-z0-9_-]{11})(?:[/?#]|$)/);
+  return match ? match[1] : null;
+}
+
+function HeroSportsStage({
+  sportsFeed,
+  league,
+  isLive,
+  yesProb,
+}: {
+  sportsFeed: Extract<KindredMarket["liveFeed"], { kind: "sports" }>;
+  league?: string;
+  isLive: boolean;
+  yesProb: number;
+}) {
+  const safeHome = safeNumber(sportsFeed.homeTeam.score, 0);
+  const safeAway = safeNumber(sportsFeed.awayTeam.score, 0);
+  const clampedProb = Math.min(0.95, Math.max(0.05, yesProb));
+  const homePct = Math.round(clampedProb * 100);
+  const awayPct = 100 - homePct;
+  const markerX = 28 + clampedProb * 544;
+  const latestNote =
+    sportsFeed.playByPlay[0]?.text || sportsFeed.momentumNote || "Live ESPN telemetry";
+
+  return (
+    <div className="rounded-xl bg-[#090b0f] border border-[var(--border-hairline)] p-4 sm:p-5 space-y-4">
+      {/* Matchup Scoreboard Row with Large Official Team Crests */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <TeamBadge
+            code={sportsFeed.homeTeam.code}
+            logoUrl={sportsFeed.homeTeam.logoUrl}
+            teamColor={sportsFeed.homeTeam.color}
+            size="lg"
+            variant="crest"
+          />
+          <div className="min-w-0">
+            <div
+              translate="no"
+              className="text-sm sm:text-base font-semibold text-[var(--ink-primary)] truncate"
+            >
+              {sportsFeed.homeTeam.name}
+            </div>
+            <div className="font-mono-num text-[13px] text-[var(--yes-text)]">
+              <span translate="no">{sportsFeed.homeTeam.code}</span> · {homePct}%
+            </div>
+          </div>
+        </div>
+
+        <div className="text-center px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] shrink-0">
+          {isLive ? (
+            <div className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] tabular-nums leading-none">
+              {safeHome}
+              <span className="text-[var(--ink-muted)] mx-1.5">–</span>
+              {safeAway}
+            </div>
+          ) : (
+            <div className="font-display text-base font-semibold text-[var(--ink-primary)] leading-tight">
+              {league ?? "Match"}
+            </div>
+          )}
+          <div className="font-mono-num text-[13px] text-[var(--ink-secondary)] mt-1 whitespace-nowrap">
+            {sportsFeed.clockLabel}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-3 min-w-0 text-right">
+          <div className="min-w-0">
+            <div
+              translate="no"
+              className="text-sm sm:text-base font-semibold text-[var(--ink-primary)] truncate"
+            >
+              {sportsFeed.awayTeam.name}
+            </div>
+            <div className="font-mono-num text-[13px] text-[var(--ink-secondary)]">
+              {awayPct}% · <span translate="no">{sportsFeed.awayTeam.code}</span>
+            </div>
+          </div>
+          <TeamBadge
+            code={sportsFeed.awayTeam.code}
+            logoUrl={sportsFeed.awayTeam.logoUrl}
+            teamColor={sportsFeed.awayTeam.color}
+            size="lg"
+            variant="crest"
+          />
+        </div>
+      </div>
+
+      {/* 2D Obsidian Win-Probability Court / Pitch Track */}
+      <svg
+        viewBox="0 0 600 68"
+        className="w-full h-16 overflow-visible"
+        role="img"
+        aria-label={`2D match momentum: ${sportsFeed.homeTeam.code} ${homePct}% vs ${sportsFeed.awayTeam.code} ${awayPct}%`}
+      >
+        <rect
+          x="4"
+          y="6"
+          width="592"
+          height="56"
+          rx="12"
+          fill="#11141b"
+          stroke="#1e2430"
+          strokeWidth="1.25"
+        />
+        <line x1="300" y1="6" x2="300" y2="62" stroke="#1e2430" strokeDasharray="3 4" />
+        <circle cx="300" cy="34" r="14" fill="none" stroke="#1e2430" strokeWidth="1.25" />
+        <line
+          x1="28"
+          y1="34"
+          x2="572"
+          y2="34"
+          stroke="#1e2430"
+          strokeWidth="4"
+          strokeLinecap="round"
+        />
+        <line
+          x1="28"
+          y1="34"
+          x2={markerX}
+          y2="34"
+          stroke="#22c55e"
+          strokeWidth="4"
+          strokeLinecap="round"
+        />
+        <circle cx={markerX} cy="34" r="10" fill="rgba(34, 197, 94, 0.24)" />
+        <circle
+          cx={markerX}
+          cy="34"
+          r="5"
+          fill="#4ade80"
+          stroke="#090b0f"
+          strokeWidth="2"
+        />
+      </svg>
+
+      {/* Latest Play-by-Play / Consensus Odds Line */}
+      <div className="flex items-center justify-between gap-3 text-[13px] text-[var(--ink-secondary)]">
+        <span className="truncate min-w-0">{latestNote}</span>
+        <span className="font-mono-num text-[var(--ink-muted)] shrink-0 whitespace-nowrap">
+          ESPN live feed
+        </span>
+      </div>
+    </div>
+  );
 }
 
 function TrendingSpotlight({
@@ -2004,6 +2241,16 @@ function TrendingSpotlight({
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
   const [showAllRows, setShowAllRows] = useState<boolean>(false);
+  const [heroView, setHeroView] = useState<"stage" | "curve">("stage");
+  const [streamPlaying, setStreamPlaying] = useState<boolean>(false);
+  const [railTab, setRailTab] = useState<"channels" | "bet">("channels");
+  const [quickSide, setQuickSide] = useState<"YES" | "NO">("YES");
+  const [quickStake, setQuickStake] = useState<number>(25);
+  const embedParentHost = useSyncExternalStore(
+    subscribeNoop,
+    getClientHostname,
+    getServerHostname
+  );
 
   const item =
     playlist.find((entry) => entry.id === selectedItemId) ?? playlist[0];
@@ -2038,284 +2285,596 @@ function TrendingSpotlight({
 
   const sportsFeed =
     activeMarket.liveFeed.kind === "sports" ? activeMarket.liveFeed : null;
+  const streamEmbedUrl = activeMarket.streamUrl
+    ? parseStreamEmbedUrl(activeMarket.streamUrl, embedParentHost)
+    : null;
+  const hasBroadcastStage = Boolean(streamEmbedUrl || sportsFeed);
+  const showingStage = hasBroadcastStage && heroView === "stage";
+  const streamProvider = getStreamProviderName(activeMarket.streamUrl);
+  const ytVideoId = extractYouTubeEmbedVideoId(streamEmbedUrl);
+  const isLiveBroadcast = Boolean(streamEmbedUrl || activeMarket.status === "live");
+
+  const activeL = dynamicLiquidity(
+    activeMarket.initialL,
+    activeMarket.remainingSec,
+    activeMarket.totalDurationSec
+  );
+  const quickQuote = quoteBuyOutcome({
+    currentYesProb: prob,
+    activeL: Math.max(1000, activeL),
+    side: quickSide,
+    usdcIn: quickStake,
+    feeBps: activeMarket.feeBps,
+  });
+
+  const stageOverlayToggle = hasBroadcastStage ? (
+    <div className="flex items-center gap-2">
+      <div
+        role="tablist"
+        aria-label="Broadcast stage view"
+        className="inline-flex items-center rounded-full bg-[#090b0f]/82 backdrop-blur-sm border border-white/12 p-0.5 text-[13px]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={showingStage}
+          onClick={() => setHeroView("stage")}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50 ${
+            showingStage
+              ? "bg-[var(--cta-bg)] text-[var(--cta-ink)]"
+              : "text-[#c7d1dc] hover:text-[#ffffff]"
+          }`}
+        >
+          <Radio className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+          <span>{streamEmbedUrl ? "Stream" : "Stage"}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!showingStage}
+          onClick={() => setHeroView("curve")}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50 ${
+            !showingStage
+              ? "bg-[var(--cta-bg)] text-[var(--cta-ink)]"
+              : "text-[#c7d1dc] hover:text-[#ffffff]"
+          }`}
+        >
+          <TrendingUp className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+          <span>Odds</span>
+        </button>
+      </div>
+    </div>
+  ) : null;
 
   return (
     <section
-      aria-label="Trending markets spotlight"
-      className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] gap-4 items-stretch"
+      aria-label="Live broadcast theater"
+      className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px] gap-4 items-stretch"
     >
-      {/* Left Main Stage: Deep Obsidian Card */}
-      <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-hairline)] p-6 sm:p-7 flex flex-col justify-between gap-5 min-w-0">
-        {/* Heading + Asset/Team Badge + Large Percentage Readout */}
-        <div className="flex items-start justify-between gap-4 min-w-0">
-          <div className="flex items-start gap-3.5 min-w-0 flex-1">
-            {isGroup ? (
-              <AssetBadge asset={item.asset} size="lg" />
-            ) : (
-              <MarketAvatar market={activeMarket} size="lg" />
-            )}
-            <div className="min-w-0 flex-1 space-y-1.5">
-              <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] tracking-tight leading-tight text-balance break-words">
-                {isGroup
-                  ? item.title
-                  : sportsFeed
-                    ? `${sportsFeed.homeTeam.name} vs ${sportsFeed.awayTeam.name}`
-                    : activeMarket.question}
-              </h1>
-
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--ink-secondary)] font-mono-num">
-              {sportsFeed ? (
-                <>
-                  <span>
-                    {activeMarket.league ?? "Match"} {sportsFeed.clockLabel}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    <span translate="no">{sportsFeed.homeTeam.code}</span>{" "}
-                    {sportsFeed.homeTeam.score}–{sportsFeed.awayTeam.score}{" "}
-                    <span translate="no">{sportsFeed.awayTeam.code}</span>
-                  </span>
-                  {activeMarket.externalRef?.volumeUsd ? (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        Poly {formatCompactUsd(activeMarket.externalRef.volumeUsd)}
-                      </span>
-                    </>
-                  ) : null}
-                </>
-              ) : (
-                <>
-                  <span>
-                    {activeMarket.isOnchain
-                      ? `Vault ${volDisplay}`
-                      : activeMarket.externalRef?.volumeUsd
-                        ? `Poly ${formatCompactUsd(activeMarket.externalRef.volumeUsd)}`
-                        : getLiveContextLine(activeMarket)}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {activeMarket.status === "vault"
-                      ? "Upcoming"
-                      : `Closes in ${formatCountdown(activeMarket.remainingSec)}`}
-                  </span>
-                </>
-              )}
-              {activeMarket.isOnchain && activeMarket.onchainMarketPda && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <a
-                    href={solscanAccountUrl(
-                      activeMarket.onchainMarketPda,
-                      activeMarket.onchainNetwork ?? network
-                    )}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--accent-primary)] transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
-                  >
-                    <span>Solscan</span>
-                    <ExternalLink
-                      className="w-3.5 h-3.5"
-                      strokeWidth={1.5}
-                      aria-hidden="true"
-                    />
-                  </a>
-                </>
-              )}
-            </div>
-            </div>
-          </div>
-
-          <div className="shrink-0 text-right">
-            <div className="font-display text-3xl sm:text-4xl font-semibold text-[var(--ink-primary)] leading-none tabular-nums">
-              {yesPctWhole}
-              <span className="text-base font-medium text-[var(--yes-text)] ml-0.5">
-                %
-              </span>
-            </div>
-            <div className="text-[13px] text-[var(--ink-muted)] mt-1 max-w-32 truncate">
-              {activeMarket.lambLabel}
-            </div>
-          </div>
-        </div>
-
-        {/* Live Term-Structure Curve (for Multi-Expiry Groups) or Dual-Line Live Curve */}
-        <HeroProbabilityChart
-          history={activeMarket.history}
-          currentProb={prob}
-          label={`${activeMarket.lambLabel} pm-AMM curve`}
-          yesLabel={activeMarket.lambLabel}
-          noLabel={activeMarket.wolfLabel}
-          termPoints={
-            isGroup && item.rows.length >= 2
-              ? item.rows.slice(0, 6).map((row) => ({
-                  label: formatCompactOptionLabel(row.shortLabel),
-                  prob: row.market.yesProb,
-                  active: row.market.id === activeMarket.id,
-                }))
-              : undefined
-          }
-        />
-
-        {/* Interactive Multi-Option Strike / Date Pills */}
-        {isGroup && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {visibleRows.map((row) => {
-              const isSelected = row.market.id === activeMarket.id;
-              const rowPct = Math.round(
-                safeProb(row.market.yesProb, 0.5) * 100
-              );
-              const compactLabel = formatCompactOptionLabel(row.shortLabel);
-              return (
-                <button
-                  key={row.market.id}
-                  type="button"
-                  aria-pressed={isSelected}
-                  title={row.market.question}
-                  onClick={() => setSelectedRowId(row.market.id)}
-                  className={`btn-crisp h-8 px-3 rounded-full text-[13px] font-mono-num inline-flex items-center gap-1.5 max-w-full border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 ${
-                    isSelected
-                      ? "bg-[var(--cta-bg)] border-[var(--cta-bg)] text-[var(--cta-ink)] font-semibold"
-                      : "bg-[var(--bg-elevated)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
-                  }`}
-                >
-                  <span className="truncate">{compactLabel}</span>
-                  <span
-                    className={
-                      isSelected
-                        ? "text-[#090b0f]/75 shrink-0"
-                        : "text-[var(--ink-muted)] shrink-0"
-                    }
-                  >
-                    {rowPct}%
-                  </span>
-                </button>
-              );
-            })}
-            {(hiddenRowCount > 0 || showAllRows) && (
+      {/* LEFT: Twitch-Style Edge-to-Edge Broadcast Theater + Below-Player Channel Bar */}
+      <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-hairline)] overflow-hidden flex flex-col justify-between min-w-0">
+        {/* TOP FULL-BLEED VIEWPORT (Video / 2D Stadium / Live Curve) */}
+        {showingStage && streamEmbedUrl ? (
+          <div className="relative w-full h-72 sm:h-96 bg-[#06080c] overflow-hidden">
+            {ytVideoId && !streamPlaying ? (
               <button
                 type="button"
-                onClick={() => setShowAllRows((v) => !v)}
-                className="btn-crisp h-8 px-3 rounded-full text-[13px] font-medium inline-flex items-center bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+                onClick={() => setStreamPlaying(true)}
+                aria-label={`Play ${activeMarket.question} official broadcast`}
+                className="group relative w-full h-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-primary)]"
               >
-                {showAllRows ? "Show fewer" : `+${hiddenRowCount} more`}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={`https://i.ytimg.com/vi/${ytVideoId}/maxresdefault.jpg`}
+                  alt=""
+                  width={1280}
+                  height={720}
+                  loading="eager"
+                  fetchPriority="high"
+                  referrerPolicy="no-referrer"
+                  decoding="async"
+                  className="w-full h-full object-cover opacity-92 group-hover:scale-[1.015] transition-transform duration-300"
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-gradient-to-t from-[#090b0f]/75 via-transparent to-[#090b0f]/50"
+                />
+                <span className="absolute inset-0 flex items-center justify-center">
+                  <span className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[#090b0f]/78 backdrop-blur-md border border-white/25 group-hover:bg-[#090b0f]/92 group-hover:border-white/45 text-[#ffffff] shadow-2xl transition-transform duration-150 group-hover:scale-105">
+                    <Play className="w-6 h-6 ml-0.5 fill-current" aria-hidden="true" />
+                  </span>
+                </span>
               </button>
+            ) : (
+              <iframe
+                key={streamEmbedUrl}
+                src={streamEmbedUrl}
+                title={`${activeMarket.question} live broadcast`}
+                className="w-full h-full border-0"
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                allowFullScreen
+                referrerPolicy="strict-origin-when-cross-origin"
+              />
+            )}
+
+            {/* Twitch Top-Left Live Pill & Top-Right Stage Toggle */}
+            <div className="pointer-events-none absolute top-3.5 left-4 right-4 flex items-center justify-between gap-2">
+              <div className="pointer-events-auto inline-flex items-center gap-2 min-w-0">
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-[#e11d48] px-2.5 py-0.5 text-[13px] font-semibold text-[#ffffff] shadow-sm">
+                  <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[#ffffff]" />
+                  <span>Live</span>
+                </span>
+                <span className="hidden sm:inline-flex items-center gap-1.5 rounded-md bg-[#090b0f]/78 backdrop-blur-sm border border-white/12 px-2.5 py-0.5 text-[13px] font-medium text-[#ffffff] truncate">
+                  <span>{streamProvider}</span>
+                  {activeMarket.streamUrl && (
+                    <a
+                      href={activeMarket.streamUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center text-[#c7d1dc] hover:text-[#ffffff] rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                      aria-label="Open original broadcast source"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                    </a>
+                  )}
+                </span>
+              </div>
+              <div className="pointer-events-auto shrink-0">{stageOverlayToggle}</div>
+            </div>
+          </div>
+        ) : showingStage && sportsFeed ? (
+          <div className="relative w-full min-h-72 sm:min-h-96 bg-[#090b0f] p-5 sm:p-6 flex flex-col justify-between gap-5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-0.5 text-[13px] font-semibold text-[#ffffff] ${
+                    activeMarket.status === "live" ? "bg-[#e11d48]" : "bg-[#1c222d] border border-[var(--border-strong)]"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      activeMarket.status === "live" ? "bg-[#ffffff]" : "bg-[var(--accent-primary)]"
+                    }`}
+                  />
+                  <span>{activeMarket.status === "live" ? "Live" : "Upcoming"}</span>
+                </span>
+                <span className="text-[13px] font-medium text-[var(--ink-secondary)]">
+                  {activeMarket.league ?? "Sports"} · Same-feed ESPN telemetry
+                </span>
+              </div>
+              {stageOverlayToggle}
+            </div>
+
+            <HeroSportsStage
+              sportsFeed={sportsFeed}
+              league={activeMarket.league}
+              isLive={activeMarket.status === "live"}
+              yesProb={prob}
+            />
+          </div>
+        ) : (
+          <div className="relative w-full min-h-72 sm:min-h-96 bg-[#090b0f] p-5 sm:p-6 flex flex-col justify-between gap-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-2 text-[13px] font-medium text-[var(--ink-secondary)]">
+                <span aria-hidden="true" className="w-2 h-2 rounded-full bg-[var(--yes)]" />
+                <span>
+                  {isGroup
+                    ? "On-chain pm-AMM expiry curve"
+                    : activeMarket.category === "tokens"
+                      ? "Live CoinGecko Onchain micro-sprint"
+                      : "Live pm-AMM probability curve"}
+                </span>
+              </div>
+              {stageOverlayToggle}
+            </div>
+
+            <HeroProbabilityChart
+              history={activeMarket.history}
+              currentProb={prob}
+              label={`${activeMarket.lambLabel} pm-AMM curve`}
+              yesLabel={activeMarket.lambLabel}
+              noLabel={activeMarket.wolfLabel}
+              termPoints={
+                isGroup && item.rows.length >= 2
+                  ? item.rows.slice(0, 6).map((row) => ({
+                      label: formatCompactOptionLabel(row.shortLabel),
+                      prob: row.market.yesProb,
+                      active: row.market.id === activeMarket.id,
+                    }))
+                  : undefined
+              }
+            />
+
+            {isGroup && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {visibleRows.map((row) => {
+                  const isSelected = row.market.id === activeMarket.id;
+                  const rowPct = Math.round(safeProb(row.market.yesProb, 0.5) * 100);
+                  const compactLabel = formatCompactOptionLabel(row.shortLabel);
+                  return (
+                    <button
+                      key={row.market.id}
+                      type="button"
+                      aria-pressed={isSelected}
+                      title={row.market.question}
+                      onClick={() => setSelectedRowId(row.market.id)}
+                      className={`btn-crisp h-8 px-3 rounded-full text-[13px] font-mono-num inline-flex items-center gap-1.5 max-w-full border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 ${
+                        isSelected
+                          ? "bg-[var(--cta-bg)] border-[var(--cta-bg)] text-[var(--cta-ink)] font-semibold"
+                          : "bg-[var(--bg-elevated)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+                      }`}
+                    >
+                      <span className="truncate">{compactLabel}</span>
+                      <span
+                        className={
+                          isSelected
+                            ? "text-[#090b0f]/75 shrink-0"
+                            : "text-[var(--ink-muted)] shrink-0"
+                        }
+                      >
+                        {rowPct}%
+                      </span>
+                    </button>
+                  );
+                })}
+                {(hiddenRowCount > 0 || showAllRows) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllRows((v) => !v)}
+                    className="btn-crisp h-8 px-3 rounded-full text-[13px] font-medium inline-flex items-center bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+                  >
+                    {showAllRows ? "Show fewer" : `+${hiddenRowCount} more`}
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}
 
-        {/* Crisp 2-Button Execution Row + Open Arena */}
-        <div className="pt-4 border-t border-[var(--border-hairline)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="grid grid-cols-2 gap-2.5 flex-1 sm:max-w-md">
-            <button
-              type="button"
-              title={`Buy Yes at ${yesCents}¢ (${yesMult} payout)`}
-              onClick={() => onOpenArena(activeMarket.id, "YES")}
-              className="btn-crisp h-11 rounded-full bg-[var(--yes)] hover:bg-[var(--yes-hover)] text-[#090b0f] px-4 text-sm font-semibold inline-flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50"
-            >
-              <span>Yes · {yesCents}¢</span>
-              <span className="font-mono-num">{yesMult}</span>
-            </button>
+        {/* BELOW-PLAYER TWITCH CHANNEL INFO + INSTANT EXECUTION BAR */}
+        <div className="px-5 py-4 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] space-y-3.5">
+          <div className="flex items-start justify-between gap-4 min-w-0">
+            <div className="flex items-center gap-3.5 min-w-0 flex-1">
+              <span
+                className={`shrink-0 rounded-full ${
+                  isLiveBroadcast
+                    ? "ring-2 ring-[#e11d48] ring-offset-2 ring-offset-[var(--bg-surface)]"
+                    : ""
+                }`}
+              >
+                {isGroup ? (
+                  <AssetBadge asset={item.asset} size="lg" />
+                ) : (
+                  <MarketAvatar market={activeMarket} size="lg" />
+                )}
+              </span>
 
-            <button
-              type="button"
-              title={`Buy No at ${noCents}¢ (${noMult} payout)`}
-              onClick={() => onOpenArena(activeMarket.id, "NO")}
-              className="btn-crisp h-11 rounded-full bg-[var(--no-muted)] hover:bg-[#f43f5e]/24 text-[var(--no-text)] border border-[var(--no-border)] px-4 text-sm font-semibold inline-flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50"
-            >
-              <span>No · {noCents}¢</span>
-              <span className="font-mono-num">{noMult}</span>
-            </button>
+              <div className="min-w-0 flex-1 space-y-1">
+                <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--ink-primary)] tracking-tight leading-snug text-balance break-words">
+                  {isGroup
+                    ? item.title
+                    : sportsFeed
+                      ? `${sportsFeed.homeTeam.name} vs ${sportsFeed.awayTeam.name}`
+                      : activeMarket.question}
+                </h1>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--ink-secondary)] font-mono-num">
+                  {sportsFeed ? (
+                    <>
+                      <span>
+                        {activeMarket.league ?? "Match"} · {sportsFeed.clockLabel}
+                      </span>
+                      {activeMarket.status === "live" && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            <span translate="no">{sportsFeed.homeTeam.code}</span>{" "}
+                            {sportsFeed.homeTeam.score}–{sportsFeed.awayTeam.score}{" "}
+                            <span translate="no">{sportsFeed.awayTeam.code}</span>
+                          </span>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        {activeMarket.isOnchain
+                          ? `Vault ${volDisplay}`
+                          : activeMarket.externalRef?.volumeUsd
+                            ? `Poly ${formatCompactUsd(activeMarket.externalRef.volumeUsd)}`
+                            : getLiveContextLine(activeMarket)}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {activeMarket.status === "vault"
+                          ? "Upcoming"
+                          : `Closes in ${formatCountdown(activeMarket.remainingSec)}`}
+                      </span>
+                    </>
+                  )}
+                  {activeMarket.isOnchain && activeMarket.onchainMarketPda && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <a
+                        href={solscanAccountUrl(
+                          activeMarket.onchainMarketPda,
+                          activeMarket.onchainNetwork ?? network
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--accent-primary)] transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+                      >
+                        <span>Solscan</span>
+                        <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                      </a>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="shrink-0 text-right">
+              <div className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] leading-none tabular-nums">
+                {yesPctWhole}
+                <span className="text-sm font-medium text-[var(--yes-text)] ml-0.5">%</span>
+              </div>
+              <div className="text-[13px] text-[var(--ink-muted)] mt-1 max-w-28 truncate">
+                {activeMarket.lambLabel}
+              </div>
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onOpenArena(activeMarket.id)}
-            className="btn-crisp h-11 px-3.5 rounded-xl text-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
-          >
-            <span>Open arena</span>
-            <ArrowUpRight
-              className="w-4 h-4"
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-          </button>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5 flex-1 sm:max-w-md">
+              <button
+                type="button"
+                title={`Buy Yes at ${yesCents}¢ (${yesMult} payout)`}
+                onClick={() => onOpenArena(activeMarket.id, "YES")}
+                className="btn-crisp h-10 rounded-full bg-[var(--yes-muted)] hover:bg-[var(--yes)] text-[var(--yes-text)] hover:text-[#090b0f] border border-[var(--yes-border)] px-4 text-sm font-semibold inline-flex items-center justify-between gap-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50"
+              >
+                <span>Yes · {yesCents}¢</span>
+                <span className="font-mono-num">{yesMult}</span>
+              </button>
+
+              <button
+                type="button"
+                title={`Buy No at ${noCents}¢ (${noMult} payout)`}
+                onClick={() => onOpenArena(activeMarket.id, "NO")}
+                className="btn-crisp h-10 rounded-full bg-[var(--no-muted)] hover:bg-[var(--no)] text-[var(--no-text)] hover:text-[#ffffff] border border-[var(--no-border)] px-4 text-sm font-semibold inline-flex items-center justify-between gap-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50"
+              >
+                <span>No · {noCents}¢</span>
+                <span className="font-mono-num">{noMult}</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onOpenArena(activeMarket.id)}
+              className="btn-crisp h-10 px-3.5 rounded-xl text-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+            >
+              <span>Open arena</span>
+              <ArrowUpRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Right Ranked Trending Playlist — Distinct Separated Card */}
+      {/* RIGHT: Twitch-Style Live Channels & Quick-Bet Sidebar */}
       <aside
-        aria-label="Ranked trending markets"
-        className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-hairline)] p-4 sm:p-5 flex flex-col gap-2.5 min-w-0"
+        aria-label="Live channels and quick bet"
+        className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-hairline)] flex flex-col overflow-hidden min-w-0"
       >
-        <div className="px-2 pb-2.5 flex items-center justify-between border-b border-[var(--border-hairline)]">
-          <span className="text-sm font-semibold text-[var(--ink-primary)]">
-            Trending
-          </span>
-          <span className="font-mono-num text-[13px] text-[var(--ink-muted)]">
-            {playlist.length} active
-          </span>
+        <div className="p-3 border-b border-[var(--border-hairline)]">
+          <div
+            role="tablist"
+            aria-label="Broadcast sidebar mode"
+            className="grid grid-cols-2 gap-1 rounded-xl bg-[#090b0f] border border-[var(--border-hairline)] p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={railTab === "channels"}
+              onClick={() => setRailTab("channels")}
+              className={`h-8 px-3 rounded-lg text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50 ${
+                railTab === "channels"
+                  ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)] shadow-xs"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
+              }`}
+            >
+              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[#e11d48]" />
+              <span>Channels</span>
+              <span className="font-mono-num text-[13px] text-[var(--ink-muted)]">
+                {playlist.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={railTab === "bet"}
+              onClick={() => setRailTab("bet")}
+              className={`h-8 px-3 rounded-lg text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50 ${
+                railTab === "bet"
+                  ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)] shadow-xs"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
+              }`}
+            >
+              <span>Quick bet</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex-1 flex flex-col divide-y divide-[var(--border-hairline)]/60">
-          {playlist.map((entry, idx) => {
-            const isSelected = entry.id === item.id;
-            const summary = getPlaylistItemSummary(entry);
-            return (
-              <div key={entry.id} className="py-1 first:pt-0 last:pb-0">
-                <button
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => {
-                    setSelectedItemId(entry.id);
-                    setSelectedRowId(null);
-                    setShowAllRows(false);
-                  }}
-                  className={`btn-crisp relative w-full text-left px-3 py-2.5 rounded-xl flex items-center gap-3 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 ${
-                    isSelected
-                      ? "bg-[var(--bg-elevated)]"
-                      : "hover:bg-[var(--bg-hover)]"
-                  }`}
-                >
-                  {isSelected && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute left-0 top-2.5 bottom-2.5 w-0.5 rounded-full bg-[var(--accent-primary)]"
-                    />
-                  )}
-                  <span
-                    className={`font-mono-num text-[13px] w-4 shrink-0 text-center ${
+        {railTab === "channels" ? (
+          <div className="p-3.5 flex-1 flex flex-col justify-between divide-y divide-[var(--border-hairline)]/60">
+            {playlist.map((entry, idx) => {
+              const isSelected = entry.id === item.id;
+              const summary = getPlaylistItemSummary(entry);
+              return (
+                <div key={entry.id} className="py-1.5 first:pt-0 last:pb-0">
+                  <button
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setSelectedItemId(entry.id);
+                      setSelectedRowId(null);
+                      setShowAllRows(false);
+                      setHeroView("stage");
+                      setStreamPlaying(false);
+                    }}
+                    className={`btn-crisp relative w-full text-left px-3 py-2.5 rounded-xl flex items-center gap-3 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 ${
                       isSelected
-                        ? "text-[var(--yes-text)] font-semibold"
-                        : "text-[var(--ink-muted)]"
+                        ? "bg-[var(--bg-elevated)]"
+                        : "hover:bg-[var(--bg-hover)]"
                     }`}
                   >
-                    {idx + 1}
-                  </span>
-                  {entry.kind === "group" ? (
-                    <AssetBadge asset={entry.asset} size="sm" />
-                  ) : (
-                    <MarketAvatar market={entry.market} size="sm" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div
-                      translate={summary.hasTokenTicker ? "no" : undefined}
-                      className="text-sm font-medium text-[var(--ink-primary)] truncate"
+                    {isSelected && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-2.5 bottom-2.5 w-0.5 rounded-full bg-[#e11d48]"
+                      />
+                    )}
+                    <span
+                      className={`font-mono-num text-[13px] w-4 shrink-0 text-center ${
+                        isSelected
+                          ? "text-[var(--ink-primary)] font-semibold"
+                          : "text-[var(--ink-muted)]"
+                      }`}
                     >
-                      {summary.title}
+                      {idx + 1}
+                    </span>
+                    {entry.kind === "group" ? (
+                      <AssetBadge asset={entry.asset} size="sm" />
+                    ) : (
+                      <MarketAvatar market={entry.market} size="sm" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          translate={summary.hasTokenTicker ? "no" : undefined}
+                          className="text-sm font-medium text-[var(--ink-primary)] truncate"
+                        >
+                          {summary.title}
+                        </span>
+                        {summary.isLiveChannel && (
+                          <span
+                            aria-hidden="true"
+                            className="w-1.5 h-1.5 rounded-full bg-[#e11d48] shrink-0"
+                          />
+                        )}
+                      </div>
+                      <div className="text-[13px] text-[var(--ink-muted)] truncate font-mono-num mt-0.5">
+                        {summary.subtitle}
+                      </div>
                     </div>
-                    <div className="text-[13px] text-[var(--ink-muted)] truncate font-mono-num mt-0.5">
-                      {summary.subtitle}
-                    </div>
+                    <span className="font-mono-num text-sm font-semibold text-[var(--ink-primary)] shrink-0">
+                      {summary.probPct}%
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="p-4 flex-1 flex flex-col justify-between gap-4">
+            <div className="space-y-3.5">
+              <div className="text-[13px] text-[var(--ink-secondary)] line-clamp-2 leading-snug">
+                {activeMarket.question}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  aria-pressed={quickSide === "YES"}
+                  onClick={() => setQuickSide("YES")}
+                  className={`btn-crisp rounded-xl p-3 text-left border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 ${
+                    quickSide === "YES"
+                      ? "bg-[var(--yes-muted)] border-[var(--yes-border)]"
+                      : "bg-[var(--bg-elevated)] border-[var(--border-hairline)] hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  <div className="text-[13px] text-[var(--yes-text)] font-medium">Yes</div>
+                  <div className="font-mono-num text-lg font-semibold text-[var(--ink-primary)] mt-0.5">
+                    {yesCents}¢
                   </div>
-                  <span className="font-mono-num text-sm font-semibold text-[var(--ink-primary)] shrink-0">
-                    {summary.probPct}%
-                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={quickSide === "NO"}
+                  onClick={() => setQuickSide("NO")}
+                  className={`btn-crisp rounded-xl p-3 text-left border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 ${
+                    quickSide === "NO"
+                      ? "bg-[var(--no-muted)] border-[var(--no-border)]"
+                      : "bg-[var(--bg-elevated)] border-[var(--border-hairline)] hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  <div className="text-[13px] text-[var(--no-text)] font-medium">No</div>
+                  <div className="font-mono-num text-lg font-semibold text-[var(--ink-primary)] mt-0.5">
+                    {noCents}¢
+                  </div>
                 </button>
               </div>
-            );
-          })}
-        </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[13px] text-[var(--ink-muted)]">
+                  <span>Quick stake</span>
+                  <span className="font-mono-num text-[var(--ink-primary)]">
+                    ${quickStake} USDC
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[1, 5, 25, 100].map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      aria-pressed={quickStake === amt}
+                      onClick={() => setQuickStake(amt)}
+                      className={`btn-crisp h-9 rounded-lg border font-mono-num text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 ${
+                        quickStake === amt
+                          ? "bg-[var(--cta-bg)] border-[var(--cta-bg)] text-[var(--cta-ink)]"
+                          : "bg-[var(--bg-elevated)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                      }`}
+                    >
+                      ${amt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#090b0f] border border-[var(--border-hairline)] p-3 space-y-1.5 text-[13px] font-mono-num">
+                <div className="flex items-center justify-between">
+                  <span className="font-sans text-[var(--ink-muted)]">Est. payout</span>
+                  <span className="text-[var(--yes-text)] font-semibold">
+                    {formatUsdPrecise(quickQuote.sharesOut)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="font-sans text-[var(--ink-muted)]">Avg fill</span>
+                  <span className="text-[var(--ink-primary)]">
+                    {(quickQuote.avgPrice * 100).toFixed(1)}¢
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="font-sans text-[var(--ink-muted)]">Engine</span>
+                  <span className="text-[var(--ink-secondary)]">Solana pm-AMM</span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onOpenArena(activeMarket.id, quickSide)}
+              className={`btn-crisp w-full h-11 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50 ${
+                quickSide === "YES"
+                  ? "bg-[var(--yes)] hover:bg-[var(--yes-hover)] text-[#090b0f]"
+                  : "bg-[var(--no)] hover:bg-[var(--no-hover)] text-[#ffffff]"
+              }`}
+            >
+              <span>
+                Buy {quickSide === "YES" ? "Yes" : "No"} · ${quickStake}
+              </span>
+              <ArrowUpRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </div>
+        )}
       </aside>
     </section>
   );
@@ -2347,7 +2906,17 @@ function MicroMarketsStrip({
         </span>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div
+        className={`grid gap-4 ${
+          markets.length === 1
+            ? "grid-cols-1"
+            : markets.length === 2
+              ? "grid-cols-1 sm:grid-cols-2"
+              : markets.length === 3
+                ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
+                : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
+        }`}
+      >
         {markets.map((m) => {
           const prob = safeProb(m.yesProb, 0.5);
           const pct = Math.round(prob * 100);

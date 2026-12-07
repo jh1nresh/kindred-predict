@@ -404,7 +404,7 @@ export function groupMarketsForLobby(
 
     const first = bucket.entries[0].parsed;
     const title = singleStrike
-      ? `${bucket.asset} ${first.operator} ${first.strikeText} by...`
+      ? `${bucket.asset} ${first.operator} ${first.strikeText} by…`
       : `${bucket.asset} price targets`;
 
     const subtitle = singleStrike
@@ -450,7 +450,7 @@ export function selectTrendingItem(
     item.kind === "group" ? item.isOnchain : Boolean(item.market.isOnchain)
   );
   if (onchainItems.length > 0) {
-    return [...onchainItems].sort(
+    return onchainItems.toSorted(
       (a, b) => b.totalVolumeUsdc - a.totalVolumeUsdc
     )[0];
   }

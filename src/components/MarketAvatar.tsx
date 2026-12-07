@@ -128,6 +128,8 @@ function LogoCircle({
       <img
         src={src}
         alt=""
+        width={40}
+        height={40}
         referrerPolicy="no-referrer"
         loading="lazy"
         decoding="async"

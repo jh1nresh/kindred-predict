@@ -158,24 +158,22 @@ async function fetchJsonWithTimeout<T>(
   init?: RequestInit & { next?: { revalidate?: number } },
   timeoutMs = FETCH_TIMEOUT_MS
 ): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      ...init,
-      signal: controller.signal,
-      headers: {
-        Accept: "application/json",
-        ...(init?.headers ?? {}),
-      },
-    });
-    if (!res.ok) {
-      throw new Error(`Upstream HTTP ${res.status} for ${url}`);
-    }
-    return (await res.json()) as T;
-  } finally {
-    clearTimeout(timer);
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const signal = init?.signal
+    ? AbortSignal.any([init.signal, timeoutSignal])
+    : timeoutSignal;
+  const res = await fetch(url, {
+    ...init,
+    signal,
+    headers: {
+      Accept: "application/json",
+      ...(init?.headers ?? {}),
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`Upstream HTTP ${res.status} for ${url}`);
   }
+  return (await res.json()) as T;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1951,7 +1949,7 @@ function buildCuratedWsopAndEsports(): { wsop: KindredMarket; esports: KindredMa
       "Broadcast preview arena (paper mode). Launch a live Solana $PREDICT pm-AMM pool via ?curator=1 to settle against official WSOP standings.",
     programPda: makeProgramPda("wsop:paradise:2026"),
     league: "WSOP",
-    streamUrl: "https://kick.com/wsop",
+    streamUrl: "https://www.youtube.com/watch?v=2XZsDc7i1Yw",
     dataSource: "curated",
     trending: true,
   };
