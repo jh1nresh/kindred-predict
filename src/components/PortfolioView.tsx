@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { ArrowUpRight, ExternalLink, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowUpRight, ExternalLink, Flame, RefreshCw, Trash2 } from "lucide-react";
 import { KindredMarket } from "@/data/markets";
 import {
   formatProbCents,
@@ -13,25 +13,37 @@ import {
   safeProb,
 } from "@/lib/format";
 import { shortenAddress, solscanTxUrl } from "@/lib/solana-config";
+import {
+  computeStreakStats,
+  type FreePredictionCall,
+  type StreakStats,
+} from "@/lib/predictions";
 import { useKindredWallet } from "./KindredWalletProvider";
 import { MarketAvatar } from "./MarketAvatar";
+import { ShareSlipButton } from "./ShareSlipButton";
 import type { UserPosition } from "./TradeTicket";
 
 interface PortfolioViewProps {
   positions: UserPosition[];
+  freeCalls?: FreePredictionCall[];
+  streakStats?: StreakStats;
   markets: KindredMarket[];
   onOpenArena: (marketId: string, side?: "YES" | "NO") => void;
   onBrowseMarkets: () => void;
   onClearPaperPositions?: () => void;
+  onClearFreeCalls?: () => void;
   loadingOnchainHoldings?: boolean;
 }
 
 export function PortfolioView({
   positions,
+  freeCalls = [],
+  streakStats,
   markets,
   onOpenArena,
   onBrowseMarkets,
   onClearPaperPositions,
+  onClearFreeCalls,
   loadingOnchainHoldings = false,
 }: PortfolioViewProps) {
   const {
@@ -400,7 +412,7 @@ export function PortfolioView({
                   <th className="py-3 px-3 font-normal text-right w-24">Mark</th>
                   <th className="py-3 px-3 font-normal text-right w-24">Value</th>
                   <th className="py-3 px-3 font-normal text-right w-32">Unrealized PnL</th>
-                  <th className="py-3 pl-3 pr-5 font-normal text-right w-24">Action</th>
+                  <th className="py-3 pl-3 pr-5 font-normal text-right w-40">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-hairline)]">
@@ -509,14 +521,28 @@ export function PortfolioView({
                       </td>
 
                       <td className="py-3.5 pl-3 pr-5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onOpenArena(row.pos.marketId, row.pos.side)}
-                          className="btn-crisp h-8 px-2.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center gap-1 text-[13px] font-medium text-[var(--ink-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-                        >
-                          <span>Trade</span>
-                          <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <ShareSlipButton
+                            marketId={row.pos.marketId}
+                            question={row.pos.question}
+                            side={row.pos.side}
+                            entrySideProb={
+                              row.hasKnownCost ? row.pos.avgPrice : row.markPrice
+                            }
+                            stakeUsdc={row.hasKnownCost ? row.costUsdc : undefined}
+                            payoutUsdc={row.shares}
+                            isFreeCall={false}
+                            compact
+                          />
+                          <button
+                            type="button"
+                            onClick={() => onOpenArena(row.pos.marketId, row.pos.side)}
+                            className="btn-crisp h-8 px-2.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center gap-1 text-[13px] font-medium text-[var(--ink-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                          >
+                            <span>Trade</span>
+                            <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -526,6 +552,131 @@ export function PortfolioView({
           </div>
         )}
       </section>
+
+      {/* Free Prediction Calls & Streak Log (Zero Fake Cash — Pure Call Accuracy) */}
+      {freeCalls.length > 0 && (() => {
+        const stats = streakStats ?? computeStreakStats(freeCalls);
+        return (
+          <section className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <Flame className="w-4 h-4 text-[var(--yes-text)]" strokeWidth={1.75} aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-[var(--ink-primary)]">
+                  Free prediction calls
+                </h2>
+                <span className="font-mono-num text-[13px] text-[var(--ink-secondary)]">
+                  {stats.currentStreak > 0 ? `${stats.currentStreak} streak` : `${stats.openCount} open`}
+                  {stats.hitRatePct !== null ? ` · ${stats.hitRatePct}% hit rate (${stats.wonCount}/${stats.settledCount})` : ""}
+                  {stats.bestStreak >= 2 ? ` · Best ${stats.bestStreak}` : ""}
+                </span>
+              </div>
+              {onClearFreeCalls && (
+                <button
+                  type="button"
+                  onClick={onClearFreeCalls}
+                  className="inline-flex items-center gap-1 text-[13px] text-[var(--ink-secondary)] hover:text-[var(--no-text)] transition-colors duration-150 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                >
+                  <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                  <span>Clear calls</span>
+                </button>
+              )}
+            </div>
+
+            <div className="divide-y divide-[var(--border-hairline)]">
+              {freeCalls.slice(0, 12).map((call) => {
+                const liveMarket = marketsById.get(call.marketId);
+                const entrySideProb =
+                  call.side === "YES"
+                    ? safeProb(call.entryProb, 0.5)
+                    : 1 - safeProb(call.entryProb, 0.5);
+                const liveYes = liveMarket
+                  ? safeProb(liveMarket.yesProb, call.entryProb)
+                  : call.finalYesProb ?? call.entryProb;
+                const liveSideProb = call.side === "YES" ? liveYes : 1 - liveYes;
+                const deltaCents = (liveSideProb - entrySideProb) * 100;
+
+                return (
+                  <div
+                    key={call.id}
+                    className="px-5 py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-[var(--bg-hover)] transition-colors duration-150"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => onOpenArena(call.marketId, call.side)}
+                        className="text-left text-sm font-medium text-[var(--ink-primary)] hover:text-[var(--accent-primary)] line-clamp-1 rounded-sm transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                      >
+                        {call.question}
+                      </button>
+                      <div className="flex flex-wrap items-center gap-2 text-[13px] font-mono-num text-[var(--ink-muted)]">
+                        <span
+                          className={
+                            call.side === "YES"
+                              ? "text-[var(--yes-text)] font-medium"
+                              : "text-[var(--no-text)] font-medium"
+                          }
+                        >
+                          Called {call.side === "YES" ? "Yes" : "No"}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>Entry {(entrySideProb * 100).toFixed(1)}¢</span>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={
+                            deltaCents >= 0
+                              ? "text-[var(--yes-text)]"
+                              : "text-[var(--no-text)]"
+                          }
+                        >
+                          Now {(liveSideProb * 100).toFixed(1)}¢ ({deltaCents >= 0 ? "+" : ""}
+                          {deltaCents.toFixed(1)}¢)
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={
+                            call.status === "won"
+                              ? "text-[var(--yes-text)] font-medium"
+                              : call.status === "lost"
+                                ? "text-[var(--no-text)] font-medium"
+                                : "text-[var(--ink-secondary)]"
+                          }
+                        >
+                          {call.status === "won"
+                            ? "Won"
+                            : call.status === "lost"
+                              ? "Missed"
+                              : "Live"}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <ShareSlipButton
+                        marketId={call.marketId}
+                        question={call.question}
+                        side={call.side}
+                        entrySideProb={entrySideProb}
+                        isFreeCall
+                        currentStreak={stats.currentStreak}
+                        compact
+                        showDownload
+                      />
+                      <button
+                        type="button"
+                        onClick={() => onOpenArena(call.marketId, call.side)}
+                        className="btn-crisp h-7 px-2.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center gap-1 text-[13px] font-medium text-[var(--ink-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                      >
+                        <span>Back USDC</span>
+                        <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })()}
     </div>
   );
 }
