@@ -14,6 +14,7 @@ import {
 } from "@/lib/format";
 import { shortenAddress, solscanTxUrl } from "@/lib/solana-config";
 import { useKindredWallet } from "./KindredWalletProvider";
+import { MarketAvatar } from "./MarketAvatar";
 import type { UserPosition } from "./TradeTicket";
 
 interface PortfolioViewProps {
@@ -275,41 +276,50 @@ export function PortfolioView({
                       className="hover:bg-[var(--bg-hover)] transition-colors duration-150"
                     >
                       <td className="py-3.5 pl-5 pr-4 min-w-64">
-                        <button
-                          type="button"
-                          onClick={() => onOpenArena(row.pos.marketId, row.pos.side)}
-                          title={row.pos.question}
-                          className="text-left text-sm font-medium text-[var(--ink-primary)] hover:text-[var(--accent-primary)] line-clamp-2 break-words leading-snug rounded-sm transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-                        >
-                          {row.pos.question}
-                        </button>
-                        <div className="flex items-center gap-2 text-[13px] text-[var(--ink-muted)] mt-1">
-                          <span
-                            className={
-                              row.pos.isOnchain
-                                ? "text-[var(--accent-primary)] font-medium"
-                                : "text-[var(--ink-muted)]"
-                            }
-                          >
-                            {row.pos.isOnchain ? "On-chain" : "Paper"}
-                          </span>
-                          {row.pos.txSignature && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <a
-                                href={solscanTxUrl(
-                                  row.pos.txSignature,
-                                  row.pos.network ?? network
-                                )}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-mono-num text-[var(--ink-secondary)] hover:text-[var(--accent-primary)] rounded-sm transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-                              >
-                                <span translate="no">{shortenAddress(row.pos.txSignature)}</span>
-                                <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
-                              </a>
-                            </>
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          {row.market && (
+                            <span className="mt-0.5 shrink-0">
+                              <MarketAvatar market={row.market} size="sm" />
+                            </span>
                           )}
+                          <div className="min-w-0 flex-1">
+                            <button
+                              type="button"
+                              onClick={() => onOpenArena(row.pos.marketId, row.pos.side)}
+                              title={row.pos.question}
+                              className="text-left text-sm font-medium text-[var(--ink-primary)] hover:text-[var(--accent-primary)] line-clamp-2 break-words leading-snug rounded-sm transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                            >
+                              {row.pos.question}
+                            </button>
+                            <div className="flex items-center gap-2 text-[13px] text-[var(--ink-muted)] mt-1">
+                              <span
+                                className={
+                                  row.pos.isOnchain
+                                    ? "text-[var(--accent-primary)] font-medium"
+                                    : "text-[var(--ink-muted)]"
+                                }
+                              >
+                                {row.pos.isOnchain ? "On-chain" : "Paper"}
+                              </span>
+                              {row.pos.txSignature && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <a
+                                    href={solscanTxUrl(
+                                      row.pos.txSignature,
+                                      row.pos.network ?? network
+                                    )}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 font-mono-num text-[var(--ink-secondary)] hover:text-[var(--accent-primary)] rounded-sm transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                                  >
+                                    <span translate="no">{shortenAddress(row.pos.txSignature)}</span>
+                                    <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                                  </a>
+                                </>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </td>
 

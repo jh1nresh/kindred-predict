@@ -182,12 +182,36 @@ async function fetchJsonWithTimeout<T>(
 /* 1. ESPN Public Scoreboards (NBA / NHL / NFL)                               */
 /* -------------------------------------------------------------------------- */
 
+export function sanitizeLogoUrl(raw?: string | null): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 512) return undefined;
+  if (trimmed.toLowerCase().includes("missing.png")) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return undefined;
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function sanitizeTeamColor(raw?: string | null): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const hex = raw.trim().replace(/^#/, "");
+  if (!/^[0-9a-fA-F]{6}$/.test(hex)) return undefined;
+  return `#${hex.toLowerCase()}`;
+}
+
 interface EspnTeamRef {
   id?: string;
   abbreviation?: string;
   displayName?: string;
   shortDisplayName?: string;
   name?: string;
+  logo?: string;
+  logos?: { href?: string }[];
+  color?: string;
 }
 
 interface EspnCompetitor {
@@ -582,6 +606,10 @@ function mapEspnEventToMarket(
   const awayShort = away.team.shortDisplayName || away.team.name || awayName;
   const homeCode = (home.team.abbreviation || homeShort.slice(0, 3)).toUpperCase();
   const awayCode = (away.team.abbreviation || awayShort.slice(0, 3)).toUpperCase();
+  const homeLogoUrl = sanitizeLogoUrl(home.team.logo ?? home.team.logos?.[0]?.href);
+  const awayLogoUrl = sanitizeLogoUrl(away.team.logo ?? away.team.logos?.[0]?.href);
+  const homeColor = sanitizeTeamColor(home.team.color);
+  const awayColor = sanitizeTeamColor(away.team.color);
   const homeScore = Number.parseInt(home.score ?? "0", 10) || 0;
   const awayScore = Number.parseInt(away.score ?? "0", 10) || 0;
 
@@ -714,8 +742,20 @@ function mapEspnEventToMarket(
       kind: "sports",
       league: `${cfg.fullName}${broadcast ? ` · ${broadcast}` : ""}`,
       clockLabel,
-      homeTeam: { name: homeName, code: homeCode, score: homeScore },
-      awayTeam: { name: awayName, code: awayCode, score: awayScore },
+      homeTeam: {
+        name: homeName,
+        code: homeCode,
+        score: homeScore,
+        ...(homeLogoUrl ? { logoUrl: homeLogoUrl } : {}),
+        ...(homeColor ? { color: homeColor } : {}),
+      },
+      awayTeam: {
+        name: awayName,
+        code: awayCode,
+        score: awayScore,
+        ...(awayLogoUrl ? { logoUrl: awayLogoUrl } : {}),
+        ...(awayColor ? { color: awayColor } : {}),
+      },
       momentumNote,
       playByPlay,
       streamLabel: broadcast ? `${broadcast} Watchalong` : `${cfg.label} Live Pulse`,
@@ -1092,6 +1132,7 @@ interface GeckoIncludedItem {
   attributes?: {
     symbol?: string;
     name?: string;
+    image_url?: string;
   };
 }
 
@@ -1111,6 +1152,7 @@ interface GeckoOhlcvResponse {
 interface ParsedSolanaTokenPool {
   symbol: string;
   name: string;
+  logoUrl?: string;
   poolAddress: string;
   dexName: string;
   priceUsd: number;
@@ -1123,29 +1165,45 @@ interface ParsedSolanaTokenPool {
   reserveUsd: number;
 }
 
-const EXCLUDED_BASE_SYMBOLS = new Set([
-  "USDC",
-  "USDT",
-  "USD1",
-  "USDS",
-  "PYUSD",
-  "DAI",
-  "FDUSD",
-  "EURC",
-  "UXD",
-  "TUSD",
-  "USDE",
-  "BUSD",
-  "SOL",
-  "WSOL",
-  "WBTC",
-  "WETH",
-]);
+/**
+ * Strict Major-3 crypto allowlist to concentrate pm-AMM liquidity into deep markets only.
+ * Backed by canonical multi-million-dollar Solana DEX pools via CoinGecko Onchain API.
+ */
+const MAJOR_CRYPTO_SYMBOLS = new Set(["SOL", "BTC", "ETH"]);
+
+const CANONICAL_MAJOR_SOLANA_POOLS: {
+  symbol: "SOL" | "BTC" | "ETH";
+  name: string;
+  poolAddress: string;
+  logoUrl: string;
+}[] = [
+  {
+    symbol: "SOL",
+    name: "Solana",
+    poolAddress: "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE", // Orca SOL / USDC
+    logoUrl: "https://coin-images.coingecko.com/coins/images/4128/large/solana.png?1718769756",
+  },
+  {
+    symbol: "ETH",
+    name: "Ethereum",
+    poolAddress: "HktfL7iwGKT5QHjywQkcDnZXScoh811k7akrMZJkCcEF", // Solana WETH / SOL
+    logoUrl: "https://coin-images.coingecko.com/coins/images/279/large/ethereum.png?1696501628",
+  },
+  {
+    symbol: "BTC",
+    name: "Bitcoin",
+    poolAddress: "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM", // Solana cbBTC / USDC
+    logoUrl: "https://coin-images.coingecko.com/coins/images/1/large/bitcoin.png?1696501400",
+  },
+];
+
+export function isMajorCryptoSymbol(symbol: string): boolean {
+  if (typeof symbol !== "string") return false;
+  return MAJOR_CRYPTO_SYMBOLS.has(symbol.trim().toUpperCase());
+}
 
 const MIN_POOL_VOLUME_24H_USD = 10_000;
 const MIN_POOL_RESERVE_USD = 10_000;
-const PREFERRED_POOL_VOLUME_24H_USD = 50_000;
-const PREFERRED_POOL_RESERVE_USD = 50_000;
 
 const CLEAN_SYMBOL_RE = /^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$/;
 
@@ -1588,6 +1646,7 @@ function buildTokenSprintMarket(
       priceUsd: tokenA.priceUsd,
       changePct: changeA,
       series: seriesA,
+      ...(tokenA.logoUrl ? { logoUrl: tokenA.logoUrl } : {}),
     },
     assetB: {
       symbol: cleanSymB,
@@ -1595,6 +1654,7 @@ function buildTokenSprintMarket(
       priceUsd: tokenB.priceUsd,
       changePct: changeB,
       series: seriesB,
+      ...(tokenB.logoUrl ? { logoUrl: tokenB.logoUrl } : {}),
     },
     realizedVolPct,
     fairYesProb,
@@ -1640,10 +1700,11 @@ export async function fetchCoinGeckoTokenSprints(): Promise<{
 }> {
   let cfg = getCoinGeckoConfig();
   let raw: GeckoTrendingPoolsResponse | null = null;
+  const multiAddrs = CANONICAL_MAJOR_SOLANA_POOLS.map((p) => p.poolAddress).join(",");
 
   try {
     raw = await fetchJsonWithTimeout<GeckoTrendingPoolsResponse>(
-      `${cfg.baseUrl}/networks/solana/trending_pools?include=base_token,quote_token`,
+      `${cfg.baseUrl}/networks/solana/pools/multi/${multiAddrs}?include=base_token`,
       { headers: cfg.headers, next: { revalidate: 20 } }
     );
   } catch {
@@ -1656,7 +1717,7 @@ export async function fetchCoinGeckoTokenSprints(): Promise<{
       };
       try {
         raw = await fetchJsonWithTimeout<GeckoTrendingPoolsResponse>(
-          `${cfg.baseUrl}/networks/solana/trending_pools?include=base_token,quote_token`,
+          `${cfg.baseUrl}/networks/solana/pools/multi/${multiAddrs}?include=base_token`,
           { next: { revalidate: 20 } }
         );
       } catch {
@@ -1667,90 +1728,58 @@ export async function fetchCoinGeckoTokenSprints(): Promise<{
     }
   }
 
-  const tokenMeta = new Map<string, { symbol: string; name: string }>();
-  for (const inc of raw?.included ?? []) {
-    if (inc.type === "token" && inc.attributes?.symbol) {
-      tokenMeta.set(inc.id, {
-        symbol: inc.attributes.symbol.trim(),
-        name: (inc.attributes.name || inc.attributes.symbol).trim(),
-      });
-    }
+  const poolByAddr = new Map<string, GeckoPoolItem>();
+  for (const pool of raw?.data ?? []) {
+    const addr = pool.attributes?.address;
+    if (addr) poolByAddr.set(addr, pool);
   }
 
-  const bestBySymbol = new Map<string, ParsedSolanaTokenPool>();
+  const parsedBySymbol = new Map<string, ParsedSolanaTokenPool>();
+  for (const spec of CANONICAL_MAJOR_SOLANA_POOLS) {
+    const pool = poolByAddr.get(spec.poolAddress);
+    const attrs = pool?.attributes;
+    if (!pool || !attrs) continue;
 
-  for (const pool of raw?.data ?? []) {
-    const attrs = pool.attributes;
-    const poolAddress = attrs?.address;
-    if (!poolAddress) continue;
-
-    const baseId = pool.relationships?.base_token?.data?.id;
-    const baseInfo = baseId ? tokenMeta.get(baseId) : undefined;
-    const fallbackSym = (attrs?.name?.split("/")?.[0] || "").trim();
-    const symbol = (baseInfo?.symbol || fallbackSym).replace(/^\$/, "").trim();
-    const name = (baseInfo?.name || symbol).trim();
-    const upperSym = symbol.toUpperCase();
-
-    if (!upperSym || EXCLUDED_BASE_SYMBOLS.has(upperSym)) continue;
-    if (!isCleanTokenSymbol(symbol, name)) continue;
-
-    const priceUsd = toFiniteFloat(attrs?.base_token_price_usd);
+    const priceUsd = toFiniteFloat(attrs.base_token_price_usd);
     if (priceUsd <= 0) continue;
 
-    const volume24hUsd = toFiniteFloat(attrs?.volume_usd?.h24);
-    const reserveUsd = toFiniteFloat(attrs?.reserve_in_usd);
+    const volume24hUsd = toFiniteFloat(attrs.volume_usd?.h24);
+    const reserveUsd = toFiniteFloat(attrs.reserve_in_usd);
     if (volume24hUsd < MIN_POOL_VOLUME_24H_USD || reserveUsd < MIN_POOL_RESERVE_USD) {
       continue;
     }
 
-    const candidate: ParsedSolanaTokenPool = {
-      symbol,
-      name,
-      poolAddress,
+    parsedBySymbol.set(spec.symbol, {
+      symbol: spec.symbol,
+      name: spec.name,
+      logoUrl: spec.logoUrl,
+      poolAddress: spec.poolAddress,
       dexName: formatDexVenue(pool.relationships?.dex?.data?.id),
       priceUsd,
-      change5m: toFiniteFloat(attrs?.price_change_percentage?.m5),
-      change15m: toFiniteFloat(attrs?.price_change_percentage?.m15),
-      change30m: toFiniteFloat(attrs?.price_change_percentage?.m30),
-      change1h: toFiniteFloat(attrs?.price_change_percentage?.h1),
-      change24h: toFiniteFloat(attrs?.price_change_percentage?.h24),
+      change5m: toFiniteFloat(attrs.price_change_percentage?.m5),
+      change15m: toFiniteFloat(attrs.price_change_percentage?.m15),
+      change30m: toFiniteFloat(attrs.price_change_percentage?.m30),
+      change1h: toFiniteFloat(attrs.price_change_percentage?.h1),
+      change24h: toFiniteFloat(attrs.price_change_percentage?.h24),
       volume24hUsd,
       reserveUsd,
-    };
-
-    const existing = bestBySymbol.get(upperSym);
-    if (
-      !existing ||
-      candidate.reserveUsd > existing.reserveUsd ||
-      (candidate.reserveUsd === existing.reserveUsd &&
-        candidate.volume24hUsd > existing.volume24hUsd)
-    ) {
-      bestBySymbol.set(upperSym, candidate);
-    }
+    });
   }
 
-  const allCandidates = Array.from(bestBySymbol.values());
+  const solPool = parsedBySymbol.get("SOL");
+  const ethPool = parsedBySymbol.get("ETH");
+  const btcPool = parsedBySymbol.get("BTC");
 
-  // Prefer higher-liquidity trending pools (>= $50k 24h volume and >= $50k reserve) first, then top up from remaining eligible pools
-  const liquid = allCandidates.filter(
-    (c) =>
-      c.volume24hUsd >= PREFERRED_POOL_VOLUME_24H_USD &&
-      c.reserveUsd >= PREFERRED_POOL_RESERVE_USD
-  );
-  const rest = allCandidates.filter(
-    (c) =>
-      c.volume24hUsd < PREFERRED_POOL_VOLUME_24H_USD ||
-      c.reserveUsd < PREFERRED_POOL_RESERVE_USD
-  );
-  const topTokens = [...liquid, ...rest].slice(0, 4);
-
-  if (topTokens.length < 2) {
+  if (!solPool || (!ethPool && !btcPool)) {
     return { ok: false, mode: "fallback", markets: [] };
   }
 
-  // Fetch real 5-minute OHLCV candles for the top 2 pools to stay well within public rate limits
+  // Fetch real 5-minute OHLCV candles for the available canonical major pools
+  const activeSpecs = [solPool, ethPool, btcPool].filter(
+    (p): p is ParsedSolanaTokenPool => Boolean(p)
+  );
   const ohlcvSettled = await Promise.allSettled(
-    topTokens.slice(0, 2).map((tok) =>
+    activeSpecs.map((tok) =>
       fetchJsonWithTimeout<GeckoOhlcvResponse>(
         `${cfg.baseUrl}/networks/solana/pools/${encodeURIComponent(
           tok.poolAddress
@@ -1759,18 +1788,42 @@ export async function fetchCoinGeckoTokenSprints(): Promise<{
       )
     )
   );
-
-  const ohlcvParsed = ohlcvSettled.map((res) =>
-    res.status === "fulfilled" ? computeOhlcvMetrics(res.value.data?.attributes?.ohlcv_list) : null
-  );
+  const ohlcvBySymbol = new Map<string, ReturnType<typeof computeOhlcvMetrics>>();
+  activeSpecs.forEach((tok, idx) => {
+    const res = ohlcvSettled[idx];
+    ohlcvBySymbol.set(
+      tok.symbol,
+      res?.status === "fulfilled"
+        ? computeOhlcvMetrics(res.value.data?.attributes?.ohlcv_list)
+        : null
+    );
+  });
 
   const markets: KindredMarket[] = [];
-  markets.push(buildTokenSprintMarket(topTokens[0], topTokens[1], ohlcvParsed[0] ?? null, ohlcvParsed[1] ?? null, 0));
-  if (topTokens.length >= 4) {
-    markets.push(buildTokenSprintMarket(topTokens[2], topTokens[3], null, null, 1));
+  if (solPool && ethPool) {
+    markets.push(
+      buildTokenSprintMarket(
+        solPool,
+        ethPool,
+        ohlcvBySymbol.get("SOL") ?? null,
+        ohlcvBySymbol.get("ETH") ?? null,
+        0
+      )
+    );
+  }
+  if (btcPool && solPool) {
+    markets.push(
+      buildTokenSprintMarket(
+        btcPool,
+        solPool,
+        ohlcvBySymbol.get("BTC") ?? null,
+        ohlcvBySymbol.get("SOL") ?? null,
+        1
+      )
+    );
   }
 
-  return { ok: true, mode: cfg.mode, markets };
+  return { ok: markets.length > 0, mode: cfg.mode, markets };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1787,7 +1840,7 @@ interface PandaScoreMatch {
   videogame?: { slug?: string; name?: string };
   league?: { name?: string };
   tournament?: { name?: string };
-  opponents?: { opponent?: { id?: number; name?: string; acronym?: string } }[];
+  opponents?: { opponent?: { id?: number; name?: string; acronym?: string; image_url?: string } }[];
   results?: { team_id?: number; score?: number }[];
   streams_list?: { embed_url?: string | null; raw_url?: string | null; main?: boolean }[];
 }
@@ -1972,8 +2025,18 @@ export async function fetchEsportsAndWsop(): Promise<{
       kind: "esports",
       tournament: `${m.league?.name || league}${m.tournament?.name ? ` · ${m.tournament.name}` : ""}`,
       gameClock: isRunning ? `Bo${m.number_of_games || 3} · Live` : "Upcoming",
-      teamA: { name: oppA.acronym || oppA.name, kills: scoreA, goldK: 0 },
-      teamB: { name: oppB.acronym || oppB.name, kills: scoreB, goldK: 0 },
+      teamA: {
+        name: oppA.acronym || oppA.name,
+        kills: scoreA,
+        goldK: 0,
+        ...(sanitizeLogoUrl(oppA.image_url) ? { logoUrl: sanitizeLogoUrl(oppA.image_url) } : {}),
+      },
+      teamB: {
+        name: oppB.acronym || oppB.name,
+        kills: scoreB,
+        goldK: 0,
+        ...(sanitizeLogoUrl(oppB.image_url) ? { logoUrl: sanitizeLogoUrl(oppB.image_url) } : {}),
+      },
       objectiveNote: `${oppA.name} ${scoreA}–${scoreB} ${oppB.name} · PandaScore live feed`,
       events: [
         {
@@ -2035,8 +2098,8 @@ function isCleanTokenSprintMarket(market: KindredMarket): boolean {
   return (
     isCleanTokenSymbol(assetA.symbol, assetA.name) &&
     isCleanTokenSymbol(assetB.symbol, assetB.name) &&
-    !EXCLUDED_BASE_SYMBOLS.has(assetA.symbol.toUpperCase()) &&
-    !EXCLUDED_BASE_SYMBOLS.has(assetB.symbol.toUpperCase())
+    MAJOR_CRYPTO_SYMBOLS.has(assetA.symbol.toUpperCase()) &&
+    MAJOR_CRYPTO_SYMBOLS.has(assetB.symbol.toUpperCase())
   );
 }
 

@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { KindredMarket, PREDICT_PROGRAM_ID } from "@/data/markets";
+import { TeamBadge } from "./MarketAvatar";
 import {
   formatCompactUsd,
   formatCtaAmount,
@@ -518,13 +519,29 @@ export function TradeTicket({
                   }`}
                 >
                   <div
-                    className={`text-[13px] font-medium ${
+                    className={`flex items-center justify-between gap-1.5 text-[13px] font-medium ${
                       selectedSide === "YES"
                         ? "text-[var(--yes-text)]"
                         : "text-[var(--ink-secondary)]"
                     }`}
                   >
-                    Yes
+                    <span>Yes</span>
+                    {market.liveFeed.kind === "sports" ? (
+                      <TeamBadge
+                        code={market.liveFeed.homeTeam.code}
+                        logoUrl={market.liveFeed.homeTeam.logoUrl}
+                        teamColor={market.liveFeed.homeTeam.color}
+                        size="xs"
+                        variant="crest"
+                      />
+                    ) : market.liveFeed.kind === "tokens" && !market.isOnchain ? (
+                      <TeamBadge
+                        code={market.liveFeed.assetA.symbol}
+                        logoUrl={market.liveFeed.assetA.logoUrl}
+                        size="xs"
+                        variant="coin"
+                      />
+                    ) : null}
                   </div>
                   <div
                     className={`font-mono-num text-xl font-semibold mt-1 ${
@@ -554,13 +571,29 @@ export function TradeTicket({
                   }`}
                 >
                   <div
-                    className={`text-[13px] font-medium ${
+                    className={`flex items-center justify-between gap-1.5 text-[13px] font-medium ${
                       selectedSide === "NO"
                         ? "text-[var(--no-text)]"
                         : "text-[var(--ink-secondary)]"
                     }`}
                   >
-                    No
+                    <span>No</span>
+                    {market.liveFeed.kind === "sports" ? (
+                      <TeamBadge
+                        code={market.liveFeed.awayTeam.code}
+                        logoUrl={market.liveFeed.awayTeam.logoUrl}
+                        teamColor={market.liveFeed.awayTeam.color}
+                        size="xs"
+                        variant="crest"
+                      />
+                    ) : market.liveFeed.kind === "tokens" && !market.isOnchain ? (
+                      <TeamBadge
+                        code={market.liveFeed.assetB.symbol}
+                        logoUrl={market.liveFeed.assetB.logoUrl}
+                        size="xs"
+                        variant="coin"
+                      />
+                    ) : null}
                   </div>
                   <div
                     className={`font-mono-num text-xl font-semibold mt-1 ${
