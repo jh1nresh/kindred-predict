@@ -9,7 +9,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
-import { ArrowLeft, ArrowUpRight, ChevronDown, ExternalLink, Flame, Play, Radio, RefreshCw, Search, TrendingUp } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CheckCircle2, ChevronDown, ExternalLink, Flame, Loader2, Play, Radio, RefreshCw, Search, TrendingUp, Zap } from "lucide-react";
 import {
   KindredMarket,
 } from "@/data/markets";
@@ -35,12 +35,24 @@ import {
 } from "@/lib/market-groups";
 import { dynamicLiquidity, quoteBuyOutcome } from "@/lib/pm-amm";
 import {
+  buildSwapTransaction,
+  decodePmAmmError,
   fetchUserOnchainHoldings,
   type OnchainOutcomeHolding,
 } from "@/lib/pm-amm-onchain";
 import {
+  FREE_CALLS_STORAGE_KEY,
+  computeStreakStats,
+  computeWinPayoff,
+  reconcileFreeCalls,
+  type FreePredictionCall,
+  type StreakStats,
+} from "@/lib/predictions";
+import {
+  PM_AMM_SWAP_FEE_BPS,
   shortenAddress,
   solscanAccountUrl,
+  solscanTxUrl,
   type SolanaNetwork,
 } from "@/lib/solana-config";
 import { parseStreamEmbedUrl } from "@/lib/streams";
@@ -51,6 +63,7 @@ import { ArenaCharts } from "./ArenaCharts";
 import { TradeTicket, UserPosition } from "./TradeTicket";
 import { CreateMarketModal } from "./CreateMarketModal";
 import { PortfolioView } from "./PortfolioView";
+import { ShareSlipButton } from "./ShareSlipButton";
 import { AssetBadge, MarketAvatar, TeamBadge } from "./MarketAvatar";
 import { useKindredWallet } from "./KindredWalletProvider";
 
@@ -424,6 +437,92 @@ function clearStoredPaperPositions() {
   positionListeners.forEach((listener) => listener());
 }
 
+const EMPTY_FREE_CALLS: FreePredictionCall[] = [];
+const freeCallListeners = new Set<() => void>();
+let cachedFreeCallsRaw: string | null = null;
+let cachedFreeCallsParsed: FreePredictionCall[] = EMPTY_FREE_CALLS;
+
+function subscribeFreeCalls(callback: () => void) {
+  freeCallListeners.add(callback);
+  if (typeof window !== "undefined") {
+    window.addEventListener("storage", callback);
+  }
+  return () => {
+    freeCallListeners.delete(callback);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("storage", callback);
+    }
+  };
+}
+
+function getClientFreeCalls(): FreePredictionCall[] {
+  if (typeof window === "undefined") return EMPTY_FREE_CALLS;
+  try {
+    const raw = window.localStorage.getItem(FREE_CALLS_STORAGE_KEY);
+    if (raw === cachedFreeCallsRaw) return cachedFreeCallsParsed;
+    cachedFreeCallsRaw = raw;
+    if (!raw) {
+      cachedFreeCallsParsed = EMPTY_FREE_CALLS;
+      return EMPTY_FREE_CALLS;
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      cachedFreeCallsParsed = EMPTY_FREE_CALLS;
+      return EMPTY_FREE_CALLS;
+    }
+    const valid = parsed.filter(
+      (c): c is FreePredictionCall =>
+        Boolean(c) &&
+        typeof c.id === "string" &&
+        typeof c.marketId === "string" &&
+        typeof c.question === "string" &&
+        (c.side === "YES" || c.side === "NO") &&
+        typeof c.entryProb === "number" &&
+        Number.isFinite(c.entryProb) &&
+        typeof c.createdAtMs === "number" &&
+        typeof c.expiresAtMs === "number" &&
+        (c.status === "open" || c.status === "won" || c.status === "lost")
+    );
+    cachedFreeCallsParsed = valid;
+    return valid;
+  } catch {
+    return EMPTY_FREE_CALLS;
+  }
+}
+
+function getServerFreeCalls(): FreePredictionCall[] {
+  return EMPTY_FREE_CALLS;
+}
+
+function writeFreeCalls(next: FreePredictionCall[]) {
+  cachedFreeCallsParsed = next;
+  if (typeof window !== "undefined") {
+    try {
+      if (next.length === 0) {
+        cachedFreeCallsRaw = null;
+        window.localStorage.removeItem(FREE_CALLS_STORAGE_KEY);
+      } else {
+        const serialized = JSON.stringify(next);
+        cachedFreeCallsRaw = serialized;
+        window.localStorage.setItem(FREE_CALLS_STORAGE_KEY, serialized);
+      }
+    } catch {
+      // Keep in-memory state when storage is unavailable
+    }
+  }
+  freeCallListeners.forEach((listener) => listener());
+}
+
+function appendFreeCall(call: FreePredictionCall) {
+  const prev = getClientFreeCalls();
+  // Keep latest 50 calls to stay lightweight
+  writeFreeCalls([call, ...prev].slice(0, 50));
+}
+
+function clearStoredFreeCalls() {
+  writeFreeCalls([]);
+}
+
 function getClientDeepLinkMarketId(): string | null {
   if (typeof window === "undefined") return null;
   const val = new URLSearchParams(window.location.search).get("market")?.trim();
@@ -435,6 +534,14 @@ function getClientDeepLinkSide(): "YES" | "NO" | null {
   const raw = new URLSearchParams(window.location.search).get("side")?.trim().toUpperCase();
   if (raw === "YES" || raw === "NO") return raw;
   return null;
+}
+
+function getClientDeepLinkStake(): number | null {
+  if (typeof window === "undefined") return null;
+  const raw = new URLSearchParams(window.location.search).get("stake")?.trim();
+  if (!raw) return null;
+  const parsed = Number.parseFloat(raw);
+  return Number.isFinite(parsed) && parsed > 0 && parsed <= 1_000_000 ? parsed : null;
 }
 
 function getServerNull(): null {
@@ -458,6 +565,7 @@ export function KindredApp() {
   const [activeMarketId, setActiveMarketId] = useState<string | null>(null);
   const [dismissedDeepLink, setDismissedDeepLink] = useState<boolean>(false);
   const [selectedSideOverride, setSelectedSideOverride] = useState<"YES" | "NO" | null>(null);
+  const [initialStakeOverride, setInitialStakeOverride] = useState<number | null>(null);
   const [filter, setFilter] = useState<FilterKey>("all");
   const [showUnlistedDevnet, setShowUnlistedDevnet] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -474,16 +582,28 @@ export function KindredApp() {
     getClientDeepLinkSide,
     getServerNull
   );
+  const deepLinkStake = useSyncExternalStore(
+    subscribeDevFixture,
+    getClientDeepLinkStake,
+    getServerNull
+  );
   const effectiveActiveMarketId =
     activeMarketId ?? (dismissedDeepLink ? null : deepLinkMarketId);
   const selectedSide: "YES" | "NO" =
     selectedSideOverride ?? deepLinkSide ?? "YES";
+  const effectiveInitialStake = initialStakeOverride ?? deepLinkStake ?? undefined;
   const setSelectedSide = (side: "YES" | "NO") => setSelectedSideOverride(side);
   const storedPositions = useSyncExternalStore(
     subscribePositions,
     getClientPositions,
     getServerPositions
   );
+  const freeCalls = useSyncExternalStore(
+    subscribeFreeCalls,
+    getClientFreeCalls,
+    getServerFreeCalls
+  );
+  const streakStats = useMemo(() => computeStreakStats(freeCalls), [freeCalls]);
   const devFixture = useSyncExternalStore(
     subscribeDevFixture,
     getClientDevFixture,
@@ -1185,9 +1305,55 @@ export function KindredApp() {
     return base;
   }, [displayMarkets, activeMarket]);
 
-  const handleOpenArena = (marketId: string, side?: "YES" | "NO") => {
+  // Periodically reconcile expired Free Prediction Calls against real live market outcomes
+  useEffect(() => {
+    if (freeCalls.length === 0 || displayMarkets.length === 0) return;
+    const byId = new Map(displayMarkets.map((m) => [m.id, m]));
+    const checkNow = () => {
+      const latest = getClientFreeCalls();
+      const updated = reconcileFreeCalls(latest, byId, Date.now());
+      if (updated !== latest) {
+        writeFreeCalls(updated);
+      }
+    };
+    checkNow();
+    const timer = setInterval(checkNow, 10_000);
+    return () => clearInterval(timer);
+  }, [freeCalls.length, displayMarkets]);
+
+  const handlePlaceFreeCall = useCallback(
+    (market: KindredMarket, side: "YES" | "NO"): FreePredictionCall => {
+      const nowMs = Date.now();
+      const remainingMs =
+        Math.max(60, safeNumber(market.remainingSec, 300)) * 1000;
+      const call: FreePredictionCall = {
+        id: `call-${nowMs}-${Math.random().toString(36).slice(2, 7)}`,
+        marketId: market.id,
+        question: market.question,
+        side,
+        entryProb: safeProb(market.yesProb, 0.5),
+        createdAtMs: nowMs,
+        expiresAtMs: nowMs + remainingMs,
+        status: "open",
+      };
+      appendFreeCall(call);
+      return call;
+    },
+    []
+  );
+
+  const handleOpenArena = (
+    marketId: string,
+    side?: "YES" | "NO",
+    stakeUsdc?: number
+  ) => {
     setActiveMarketId(marketId);
     if (side) setSelectedSide(side);
+    setInitialStakeOverride(
+      stakeUsdc !== undefined && Number.isFinite(stakeUsdc) && stakeUsdc > 0
+        ? stakeUsdc
+        : null
+    );
     const prefersReducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1209,24 +1375,26 @@ export function KindredApp() {
     setActiveTab("portfolio");
   };
 
-  const handleExecuteTrade = (params: {
-    side: "YES" | "NO";
-    usdcIn: number;
-    sharesOut: number;
-    newYesProb: number;
-    avgPrice: number;
-    txSignature?: string;
-    isOnchainExecution?: boolean;
-  }) => {
-    if (!activeMarket) return;
-    tradedMarketIdsRef.current.add(activeMarket.id);
+  const handleExecuteTradeForMarket = (
+    targetMarket: KindredMarket,
+    params: {
+      side: "YES" | "NO";
+      usdcIn: number;
+      sharesOut: number;
+      newYesProb: number;
+      avgPrice: number;
+      txSignature?: string;
+      isOnchainExecution?: boolean;
+    }
+  ) => {
+    tradedMarketIdsRef.current.add(targetMarket.id);
     if (!params.isOnchainExecution) {
       setDemoUsdcBalance((b) => Math.max(0, b - params.usdcIn));
     }
 
     const applyTrade = (prev: KindredMarket[]) =>
       prev.map((m) => {
-        if (m.id !== activeMarket.id) return m;
+        if (m.id !== targetMarket.id) return m;
         const fillPriceCents =
           (params.side === "YES" ? params.newYesProb : 1 - params.newYesProb) *
           100;
@@ -1265,8 +1433,8 @@ export function KindredApp() {
 
     appendStoredPosition({
       id: params.txSignature ?? `pos-${Date.now()}-${positions.length}`,
-      marketId: activeMarket.id,
-      question: activeMarket.question,
+      marketId: targetMarket.id,
+      question: targetMarket.question,
       side: params.side,
       shares: params.sharesOut,
       costUsdc: params.usdcIn,
@@ -1274,9 +1442,22 @@ export function KindredApp() {
       isOnchain: Boolean(params.isOnchainExecution),
       txSignature: params.txSignature,
       network: params.isOnchainExecution
-        ? activeMarket.onchainNetwork ?? network
+        ? targetMarket.onchainNetwork ?? network
         : undefined,
     });
+  };
+
+  const handleExecuteTrade = (params: {
+    side: "YES" | "NO";
+    usdcIn: number;
+    sharesOut: number;
+    newYesProb: number;
+    avgPrice: number;
+    txSignature?: string;
+    isOnchainExecution?: boolean;
+  }) => {
+    if (!activeMarket) return;
+    handleExecuteTradeForMarket(activeMarket, params);
   };
 
   const handleCreateMarket = (newMarket: KindredMarket) => {
@@ -1313,21 +1494,29 @@ export function KindredApp() {
         {!activeMarket && activeTab === "portfolio" ? (
           <PortfolioView
             positions={positions}
+            freeCalls={freeCalls}
+            streakStats={streakStats}
             markets={displayMarkets}
             onOpenArena={handleOpenArena}
             onBrowseMarkets={handleGoMarkets}
             onClearPaperPositions={clearStoredPaperPositions}
+            onClearFreeCalls={clearStoredFreeCalls}
             loadingOnchainHoldings={loadingOnchainHoldings}
           />
         ) : !activeMarket ? (
           /* ===================== COOL ARCHITECTURAL EXCHANGE LOBBY ===================== */
           <div className="space-y-6">
-            {/* Unified Crisp White Architectural Hero: Live Curve Stage + Ranked Trending Playlist */}
+            {/* Unified Obsidian Twitch Broadcast Theater + Live Quick-Bet Sidebar */}
             {heroPlaylist.length > 0 && (
               <TrendingSpotlight
                 playlist={heroPlaylist}
                 network={network}
+                positions={positions}
+                freeCalls={freeCalls}
+                streakStats={streakStats}
                 onOpenArena={handleOpenArena}
+                onPlaceFreeCall={handlePlaceFreeCall}
+                onExecuteQuickTrade={handleExecuteTradeForMarket}
               />
             )}
 
@@ -1472,6 +1661,24 @@ export function KindredApp() {
                   />
                 </div>
 
+                {(streakStats.openCount > 0 || streakStats.settledCount > 0) && (
+                  <button
+                    type="button"
+                    onClick={handleGoPortfolio}
+                    title="View your prediction calls and streak in Portfolio"
+                    className="btn-crisp hidden lg:inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[var(--yes-muted)] border border-[var(--yes-border)] text-[13px] font-mono-num font-medium text-[var(--yes-text)] whitespace-nowrap hover:bg-[#22c55e]/22 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
+                  >
+                    <Flame className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <span>
+                      {streakStats.currentStreak >= 2
+                        ? `${streakStats.currentStreak} streak`
+                        : streakStats.settledCount > 0
+                          ? `${streakStats.wonCount}/${streakStats.settledCount} calls`
+                          : `${streakStats.openCount} live ${streakStats.openCount === 1 ? "call" : "calls"}`}
+                    </span>
+                  </button>
+                )}
+
                 <div className="hidden md:flex items-center gap-2 text-[13px] text-[var(--ink-muted)] font-mono-num whitespace-nowrap">
                   <span className="text-[var(--ink-primary)] font-medium">
                     {venueStats.onchainCount} on-chain
@@ -1539,6 +1746,7 @@ export function KindredApp() {
               microMarkets.length > 0 && (
                 <MicroMarketsStrip
                   markets={microMarkets}
+                  freeCalls={freeCalls}
                   onOpenArena={handleOpenArena}
                 />
               )}
@@ -1865,11 +2073,16 @@ export function KindredApp() {
               </div>
 
               <TradeTicket
+                key={`${activeMarket.id}-${effectiveInitialStake ?? "d"}`}
                 market={activeMarket}
                 selectedSide={selectedSide}
+                initialStake={effectiveInitialStake}
                 onSelectSide={setSelectedSide}
                 onExecuteTrade={handleExecuteTrade}
+                onPlaceFreeCall={handlePlaceFreeCall}
                 positions={positions}
+                freeCalls={freeCalls}
+                streakStats={streakStats}
               />
             </div>
           </div>
@@ -2484,12 +2697,43 @@ function HeroSportsStage({
 function TrendingSpotlight({
   playlist,
   network,
+  positions,
+  freeCalls,
+  streakStats,
   onOpenArena,
+  onPlaceFreeCall,
+  onExecuteQuickTrade,
 }: {
   playlist: LobbyMarketItem[];
   network: SolanaNetwork;
-  onOpenArena: (id: string, side?: "YES" | "NO") => void;
+  positions: UserPosition[];
+  freeCalls: FreePredictionCall[];
+  streakStats: StreakStats;
+  onOpenArena: (id: string, side?: "YES" | "NO", stakeUsdc?: number) => void;
+  onPlaceFreeCall: (market: KindredMarket, side: "YES" | "NO") => FreePredictionCall;
+  onExecuteQuickTrade: (
+    market: KindredMarket,
+    params: {
+      side: "YES" | "NO";
+      usdcIn: number;
+      sharesOut: number;
+      newYesProb: number;
+      avgPrice: number;
+      txSignature?: string;
+      isOnchainExecution?: boolean;
+    }
+  ) => void;
 }) {
+  const {
+    authenticated,
+    walletMode,
+    address,
+    onchainUsdcBalance,
+    login,
+    signAndSendTransaction,
+    refreshBalances,
+  } = useKindredWallet();
+
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
   const [showAllRows, setShowAllRows] = useState<boolean>(false);
@@ -2498,6 +2742,18 @@ function TrendingSpotlight({
   const [railTab, setRailTab] = useState<"channels" | "bet">("channels");
   const [quickSide, setQuickSide] = useState<"YES" | "NO">("YES");
   const [quickStake, setQuickStake] = useState<number>(25);
+  const [quickSubmitting, setQuickSubmitting] = useState<boolean>(false);
+  const [quickFeedback, setQuickFeedback] = useState<{
+    marketId: string;
+    side: "YES" | "NO";
+    tone: "yes" | "no" | "error";
+    message: string;
+    isFreeCall?: boolean;
+    stakeUsdc?: number;
+    payoutUsdc?: number;
+    entrySideProb?: number;
+    txUrl?: string;
+  } | null>(null);
   const embedParentHost = useSyncExternalStore(
     subscribeNoop,
     getClientHostname,
@@ -2560,13 +2816,113 @@ function TrendingSpotlight({
     activeMarket.remainingSec,
     activeMarket.totalDurationSec
   );
+  const effectiveQuickFeeBps = activeMarket.isOnchain
+    ? PM_AMM_SWAP_FEE_BPS
+    : safeNumber(activeMarket.feeBps, 35);
   const quickQuote = quoteBuyOutcome({
     currentYesProb: prob,
     activeL: Math.max(1000, activeL),
     side: quickSide,
     usdcIn: quickStake,
-    feeBps: activeMarket.feeBps,
+    feeBps: effectiveQuickFeeBps,
   });
+  const quickPayoff = computeWinPayoff(quickStake, quickQuote.sharesOut);
+  const isUrgentClose =
+    activeMarket.status === "live" &&
+    activeMarket.remainingSec > 0 &&
+    activeMarket.remainingSec <= 60;
+
+  const isLiveOnchainChannel = Boolean(
+    activeMarket.isOnchain &&
+      activeMarket.onchainMarketPda &&
+      authenticated &&
+      walletMode !== "demo" &&
+      address
+  );
+  const availableOnchainCash = Math.max(0, safeNumber(onchainUsdcBalance, 0));
+  const marketNetwork = activeMarket.onchainNetwork ?? network;
+  const channelPosition = positions.find((p) => p.marketId === activeMarket.id);
+  const channelFreeCall = freeCalls.find(
+    (c) => c.marketId === activeMarket.id && c.status === "open"
+  );
+  const visibleQuickFeedback =
+    quickFeedback && quickFeedback.marketId === activeMarket.id
+      ? quickFeedback
+      : null;
+
+  const handleQuickExecute = async () => {
+    if (quickSubmitting) return;
+
+    // 1. Live on-chain Solana pm-AMM swap right inside the Hero sidebar (never leaves the stream!)
+    if (isLiveOnchainChannel && activeMarket.onchainMarketPda && address) {
+      if (quickStake > availableOnchainCash) {
+        setQuickFeedback({
+          marketId: activeMarket.id,
+          side: quickSide,
+          tone: "error",
+          message: `Insufficient ${marketNetwork === "devnet" ? "mUSDC" : "USDC"} (${formatUsdPrecise(availableOnchainCash)} available)`,
+        });
+        return;
+      }
+      setQuickSubmitting(true);
+      try {
+        const built = await buildSwapTransaction({
+          network: marketNetwork,
+          marketPda: activeMarket.onchainMarketPda,
+          userPubkey: address,
+          side: quickSide,
+          direction: "buy",
+          amountUsdcOrShares: quickStake,
+        });
+        const signature = await signAndSendTransaction(built.transaction);
+        await refreshBalances();
+        const filledShares =
+          built.estimatedOutput > 0 ? built.estimatedOutput : quickQuote.sharesOut;
+        onExecuteQuickTrade(activeMarket, {
+          side: quickSide,
+          usdcIn: quickStake,
+          sharesOut: filledShares,
+          newYesProb: quickQuote.newYesProb,
+          avgPrice: quickQuote.avgPrice,
+          txSignature: signature,
+          isOnchainExecution: true,
+        });
+        setQuickFeedback({
+          marketId: activeMarket.id,
+          side: quickSide,
+          tone: quickSide === "YES" ? "yes" : "no",
+          message: `Filled on Solana · Win ${formatUsdPrecise(filledShares)}`,
+          isFreeCall: false,
+          stakeUsdc: quickStake,
+          payoutUsdc: filledShares,
+          entrySideProb: quickQuote.avgPrice,
+          txUrl: solscanTxUrl(signature, marketNetwork),
+        });
+      } catch (err) {
+        setQuickFeedback({
+          marketId: activeMarket.id,
+          side: quickSide,
+          tone: "error",
+          message: decodePmAmmError(err),
+        });
+      } finally {
+        setQuickSubmitting(false);
+      }
+      return;
+    }
+
+    // 2. Zero-friction 1-tap Free Prediction Call (no wallet wall, no fake cash!)
+    const locked = onPlaceFreeCall(activeMarket, quickSide);
+    const sideProb = quickSide === "YES" ? locked.entryProb : 1 - locked.entryProb;
+    setQuickFeedback({
+      marketId: activeMarket.id,
+      side: quickSide,
+      tone: quickSide === "YES" ? "yes" : "no",
+      message: `Locked ${quickSide === "YES" ? "Yes" : "No"} at ${(sideProb * 100).toFixed(1)}¢ · Tracking live`,
+      isFreeCall: true,
+      entrySideProb: sideProb,
+    });
+  };
 
   const stageOverlayToggle = hasBroadcastStage ? (
     <div className="flex items-center gap-2">
@@ -2793,6 +3149,86 @@ function TrendingSpotlight({
           </div>
         )}
 
+        {/* STICKY ACTIVE POSITION / FREE CALL TICKER BAR RIGHT BELOW THE STREAM */}
+        {(channelPosition || channelFreeCall) && (() => {
+          const isPaidPos = Boolean(channelPosition);
+          const side = channelPosition ? channelPosition.side : channelFreeCall!.side;
+          const entrySideProb = channelPosition
+            ? safeProb(channelPosition.avgPrice, 0.5)
+            : side === "YES"
+              ? safeProb(channelFreeCall!.entryProb, 0.5)
+              : 1 - safeProb(channelFreeCall!.entryProb, 0.5);
+          const markSideProb = side === "YES" ? prob : 1 - prob;
+          const deltaCents = (markSideProb - entrySideProb) * 100;
+          const livePnlUsd =
+            channelPosition && !channelPosition.costBasisUnknown && channelPosition.costUsdc > 0
+              ? channelPosition.shares * markSideProb - channelPosition.costUsdc
+              : null;
+          const deltaPositive =
+            livePnlUsd !== null ? livePnlUsd >= 0 : deltaCents >= 0;
+
+          return (
+            <div className="px-5 py-2.5 border-t border-[var(--border-hairline)] bg-[#0c0f15] flex flex-wrap items-center justify-between gap-2 text-[13px]">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 font-mono-num">
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[13px] font-medium ${
+                    side === "YES"
+                      ? "bg-[var(--yes-muted)] text-[var(--yes-text)] border border-[var(--yes-border)]"
+                      : "bg-[var(--no-muted)] text-[var(--no-text)] border border-[var(--no-border)]"
+                  }`}
+                >
+                  <Zap className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />
+                  <span>
+                    {isPaidPos
+                      ? `Live ${side === "YES" ? "Yes" : "No"}`
+                      : `Called ${side === "YES" ? "Yes" : "No"}`}
+                  </span>
+                </span>
+                <span className="text-[var(--ink-secondary)]">
+                  @ {(entrySideProb * 100).toFixed(1)}¢
+                </span>
+                <span aria-hidden="true" className="text-[var(--ink-muted)]">·</span>
+                <span
+                  className={`font-semibold ${
+                    deltaPositive ? "text-[var(--yes-text)]" : "text-[var(--no-text)]"
+                  }`}
+                >
+                  {livePnlUsd !== null
+                    ? `${livePnlUsd >= 0 ? "+" : "-"}${formatUsdPrecise(Math.abs(livePnlUsd))}`
+                    : `${formatSignedCentsDelta(deltaCents)} live`}
+                </span>
+                <span aria-hidden="true" className="text-[var(--ink-muted)]">·</span>
+                <span
+                  className={
+                    isUrgentClose
+                      ? "text-[var(--no-text)] font-semibold"
+                      : "text-[var(--ink-muted)]"
+                  }
+                >
+                  {isUrgentClose
+                    ? `Closing in ${formatCountdown(activeMarket.remainingSec)}`
+                    : formatCountdown(activeMarket.remainingSec)}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <ShareSlipButton
+                  marketId={activeMarket.id}
+                  question={activeMarket.question}
+                  side={side}
+                  entrySideProb={entrySideProb}
+                  stakeUsdc={channelPosition?.costUsdc}
+                  payoutUsdc={channelPosition?.shares}
+                  isFreeCall={!isPaidPos}
+                  currentStreak={streakStats.currentStreak}
+                  compact
+                  showDownload
+                />
+              </div>
+            </div>
+          );
+        })()}
+
         {/* BELOW-PLAYER TWITCH CHANNEL INFO + INSTANT EXECUTION BAR */}
         <div className="px-5 py-4 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] space-y-3.5">
           <div className="flex items-start justify-between gap-4 min-w-0">
@@ -2846,10 +3282,18 @@ function TrendingSpotlight({
                         {heroVolText}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span>
+                      <span
+                        className={
+                          isUrgentClose
+                            ? "text-[var(--no-text)] font-semibold"
+                            : undefined
+                        }
+                      >
                         {activeMarket.status === "vault"
                           ? "Upcoming"
-                          : `Closes in ${formatCountdown(activeMarket.remainingSec)}`}
+                          : isUrgentClose
+                            ? `Closing in ${formatCountdown(activeMarket.remainingSec)}`
+                            : `Closes in ${formatCountdown(activeMarket.remainingSec)}`}
                       </span>
                     </>
                   )}
@@ -2889,8 +3333,11 @@ function TrendingSpotlight({
             <div className="grid grid-cols-2 gap-2.5 flex-1 sm:max-w-md">
               <button
                 type="button"
-                title={`Buy Yes at ${yesCents}¢ (${yesMult} payout)`}
-                onClick={() => onOpenArena(activeMarket.id, "YES")}
+                title={`Quick bet Yes at ${yesCents}¢ (${yesMult} payout) without leaving stream`}
+                onClick={() => {
+                  setQuickSide("YES");
+                  setRailTab("bet");
+                }}
                 className="btn-crisp h-10 rounded-full bg-[var(--yes-muted)] hover:bg-[var(--yes)] text-[var(--yes-text)] hover:text-[#090b0f] border border-[var(--yes-border)] px-4 text-sm font-semibold inline-flex items-center justify-between gap-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50"
               >
                 <span>Yes · {yesCents}¢</span>
@@ -2899,8 +3346,11 @@ function TrendingSpotlight({
 
               <button
                 type="button"
-                title={`Buy No at ${noCents}¢ (${noMult} payout)`}
-                onClick={() => onOpenArena(activeMarket.id, "NO")}
+                title={`Quick bet No at ${noCents}¢ (${noMult} payout) without leaving stream`}
+                onClick={() => {
+                  setQuickSide("NO");
+                  setRailTab("bet");
+                }}
                 className="btn-crisp h-10 rounded-full bg-[var(--no-muted)] hover:bg-[var(--no)] text-[var(--no-text)] hover:text-[#ffffff] border border-[var(--no-border)] px-4 text-sm font-semibold inline-flex items-center justify-between gap-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50"
               >
                 <span>No · {noCents}¢</span>
@@ -2910,7 +3360,7 @@ function TrendingSpotlight({
 
             <button
               type="button"
-              onClick={() => onOpenArena(activeMarket.id)}
+              onClick={() => onOpenArena(activeMarket.id, quickSide, quickStake)}
               className="btn-crisp h-10 px-3.5 rounded-xl text-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
             >
               <span>Open arena</span>
@@ -3102,38 +3552,142 @@ function TrendingSpotlight({
 
               <div className="rounded-xl bg-[#090b0f] border border-[var(--border-hairline)] p-3 space-y-1.5 text-[13px] font-mono-num">
                 <div className="flex items-center justify-between">
-                  <span className="font-sans text-[var(--ink-muted)]">Est. payout</span>
+                  <span className="font-sans text-[var(--ink-muted)]">To win</span>
                   <span className="text-[var(--yes-text)] font-semibold">
-                    {formatUsdPrecise(quickQuote.sharesOut)}
+                    {formatUsdPrecise(quickPayoff.payoutUsdc)}{" "}
+                    <span className="text-[var(--ink-secondary)] font-normal">
+                      (+{formatUsdPrecise(quickPayoff.profitUsdc)})
+                    </span>
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="font-sans text-[var(--ink-muted)]">Return</span>
+                  <span className="text-[var(--ink-primary)]">
+                    {quickPayoff.multiplier.toFixed(2)}× (+{Math.round(quickPayoff.roiPct)}%)
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="font-sans text-[var(--ink-muted)]">Avg fill</span>
-                  <span className="text-[var(--ink-primary)]">
-                    {(quickQuote.avgPrice * 100).toFixed(1)}¢
+                  <span className="text-[var(--ink-secondary)]">
+                    {(quickQuote.avgPrice * 100).toFixed(1)}¢ ·{" "}
+                    {isLiveOnchainChannel ? "Solana pm-AMM" : "Free call or Arena"}
                   </span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-sans text-[var(--ink-muted)]">Engine</span>
-                  <span className="text-[var(--ink-secondary)]">Solana pm-AMM</span>
-                </div>
               </div>
+
+              {visibleQuickFeedback && (
+                <div
+                  className={`rounded-xl border px-3 py-2.5 text-[13px] space-y-2 ${
+                    visibleQuickFeedback.tone === "error"
+                      ? "bg-[var(--no-muted)] border-[var(--no-border)] text-[var(--no-text)]"
+                      : "bg-[#090b0f] border-[var(--yes-border)] text-[var(--ink-primary)]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      {visibleQuickFeedback.tone !== "error" && (
+                        <CheckCircle2
+                          className="w-4 h-4 text-[var(--yes-text)] shrink-0"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="truncate font-mono-num">
+                        {visibleQuickFeedback.message}
+                      </span>
+                    </span>
+                    {visibleQuickFeedback.txUrl && (
+                      <a
+                        href={visibleQuickFeedback.txUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[var(--yes-text)] hover:underline shrink-0"
+                      >
+                        <span>Solscan</span>
+                        <ExternalLink className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+                  {visibleQuickFeedback.tone !== "error" && (
+                    <div className="flex items-center justify-between gap-2">
+                      <ShareSlipButton
+                        marketId={activeMarket.id}
+                        question={activeMarket.question}
+                        side={visibleQuickFeedback.side}
+                        entrySideProb={visibleQuickFeedback.entrySideProb ?? quickQuote.avgPrice}
+                        stakeUsdc={visibleQuickFeedback.stakeUsdc}
+                        payoutUsdc={visibleQuickFeedback.payoutUsdc}
+                        isFreeCall={visibleQuickFeedback.isFreeCall}
+                        currentStreak={streakStats.currentStreak}
+                        compact
+                        showDownload
+                      />
+                      {visibleQuickFeedback.isFreeCall && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            authenticated
+                              ? onOpenArena(activeMarket.id, quickSide, quickStake)
+                              : login()
+                          }
+                          className="text-[13px] font-medium text-[var(--yes-text)] hover:underline shrink-0"
+                        >
+                          Back with USDC →
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => onOpenArena(activeMarket.id, quickSide)}
-              className={`btn-crisp w-full h-11 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50 ${
-                quickSide === "YES"
-                  ? "bg-[var(--yes)] hover:bg-[var(--yes-hover)] text-[#090b0f]"
-                  : "bg-[var(--no)] hover:bg-[var(--no-hover)] text-[#ffffff]"
-              }`}
-            >
-              <span>
-                Buy {quickSide === "YES" ? "Yes" : "No"} · ${quickStake}
-              </span>
-              <ArrowUpRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={quickSubmitting}
+                onClick={() => void handleQuickExecute()}
+                className={`btn-crisp w-full h-11 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50 ${
+                  quickSide === "YES"
+                    ? "bg-[var(--yes)] hover:bg-[var(--yes-hover)] text-[#090b0f]"
+                    : "bg-[var(--no)] hover:bg-[var(--no-hover)] text-[#ffffff]"
+                }`}
+              >
+                {quickSubmitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 motion-safe:animate-spin" aria-hidden="true" />
+                    <span>Confirming on Solana…</span>
+                  </>
+                ) : isLiveOnchainChannel ? (
+                  <span>
+                    Buy {quickSide === "YES" ? "Yes" : "No"} · ${quickStake} → Win{" "}
+                    {formatCompactUsd(quickPayoff.payoutUsdc)}
+                  </span>
+                ) : (
+                  <>
+                    <Zap className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+                    <span>
+                      Call {quickSide === "YES" ? "Yes" : "No"} ·{" "}
+                      {quickSide === "YES" ? yesMult : noMult} (Free)
+                    </span>
+                  </>
+                )}
+              </button>
+
+              {!isLiveOnchainChannel && (
+                <button
+                  type="button"
+                  onClick={() => onOpenArena(activeMarket.id, quickSide, quickStake)}
+                  className="btn-crisp w-full h-9 rounded-full bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] text-[13px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] inline-flex items-center justify-center gap-1.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+                >
+                  <span>
+                    {activeMarket.isOnchain
+                      ? `Trade $${quickStake} on Solana`
+                      : `Open full arena · $${quickStake}`}
+                  </span>
+                  <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                </button>
+              )}
+            </div>
           </div>
         )}
       </aside>
@@ -3143,10 +3697,12 @@ function TrendingSpotlight({
 
 function MicroMarketsStrip({
   markets,
+  freeCalls,
   onOpenArena,
 }: {
   markets: KindredMarket[];
-  onOpenArena: (id: string, side?: "YES" | "NO") => void;
+  freeCalls: FreePredictionCall[];
+  onOpenArena: (id: string, side?: "YES" | "NO", stakeUsdc?: number) => void;
 }) {
   return (
     <section
@@ -3188,11 +3744,19 @@ function MicroMarketsStrip({
             ? "On-chain micro"
             : m.categoryLabel || "5m micro";
           const microVol = formatHonestVolume(m);
+          const isClosingSoon = m.remainingSec > 0 && m.remainingSec <= 60;
+          const activeCall = freeCalls.find(
+            (c) => c.marketId === m.id && c.status === "open"
+          );
 
           return (
             <article
               key={m.id}
-              className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-hairline)] hover:border-[var(--border-strong)] p-4 flex flex-col justify-between gap-3.5 transition-colors duration-150"
+              className={`bg-[var(--bg-surface)] rounded-2xl border p-4 flex flex-col justify-between gap-3.5 transition-colors duration-150 ${
+                isClosingSoon
+                  ? "border-[var(--no-border)] hover:border-[var(--no)]"
+                  : "border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
+              }`}
             >
               <div className="space-y-1.5 min-w-0">
                 <div className="flex items-center justify-between gap-2">
@@ -3214,13 +3778,34 @@ function MicroMarketsStrip({
                       </button>
                     </h3>
                   </div>
-                  <span className="font-mono-num text-[13px] font-medium text-[var(--yes-text)] shrink-0">
-                    {formatCountdown(m.remainingSec)}
+                  <span
+                    className={`font-mono-num text-[13px] font-medium shrink-0 whitespace-nowrap ${
+                      isClosingSoon
+                        ? "text-[var(--no-text)] font-semibold"
+                        : "text-[var(--yes-text)]"
+                    }`}
+                  >
+                    {isClosingSoon
+                      ? `Closing · ${formatCountdown(m.remainingSec)}`
+                      : formatCountdown(m.remainingSec)}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between gap-2 text-[13px] font-mono-num text-[var(--ink-muted)]">
-                  <span className="truncate">{windowTag}</span>
+                  <span className="truncate inline-flex items-center gap-1.5">
+                    <span>{windowTag}</span>
+                    {activeCall && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[12px] leading-none font-medium ${
+                          activeCall.side === "YES"
+                            ? "bg-[var(--yes-muted)] text-[var(--yes-text)]"
+                            : "bg-[var(--no-muted)] text-[var(--no-text)]"
+                        }`}
+                      >
+                        Called {activeCall.side === "YES" ? "Yes" : "No"}
+                      </span>
+                    )}
+                  </span>
                   <span
                     title={microVol.tooltip}
                     className={`shrink-0 whitespace-nowrap ${
@@ -3407,7 +3992,7 @@ function MultiOptionEventCard({
             />
           </button>
         ) : (
-          <span>Soonest {formatCountdown(event.soonestRemainingSec)}</span>
+          <span>Closes in {formatCountdown(event.soonestRemainingSec)}</span>
         )}
 
         {event.isOnchain && event.rows[0]?.market.onchainMarketPda && (

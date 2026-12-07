@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Loader2,
   ShieldCheck,
+  Zap,
 } from "lucide-react";
 import { KindredMarket, PREDICT_PROGRAM_ID } from "@/data/markets";
 import { TeamBadge } from "./MarketAvatar";
@@ -32,7 +33,13 @@ import {
   solscanTxUrl,
   type SolanaNetwork,
 } from "@/lib/solana-config";
+import {
+  computeWinPayoff,
+  type FreePredictionCall,
+  type StreakStats,
+} from "@/lib/predictions";
 import { useKindredWallet } from "./KindredWalletProvider";
+import { ShareSlipButton } from "./ShareSlipButton";
 
 export interface UserPosition {
   id?: string;
@@ -51,6 +58,7 @@ export interface UserPosition {
 interface TradeTicketProps {
   market: KindredMarket;
   selectedSide: "YES" | "NO";
+  initialStake?: number;
   onSelectSide: (s: "YES" | "NO") => void;
   onExecuteTrade: (params: {
     side: "YES" | "NO";
@@ -61,7 +69,10 @@ interface TradeTicketProps {
     txSignature?: string;
     isOnchainExecution?: boolean;
   }) => void;
+  onPlaceFreeCall?: (market: KindredMarket, side: "YES" | "NO") => FreePredictionCall;
   positions: UserPosition[];
+  freeCalls?: FreePredictionCall[];
+  streakStats?: StreakStats;
 }
 
 type TicketTab = "buy" | "sell" | "liquidity";
@@ -114,9 +125,13 @@ function formatFriendlySolanaError(err: unknown): string {
 export function TradeTicket({
   market,
   selectedSide,
+  initialStake,
   onSelectSide,
   onExecuteTrade,
+  onPlaceFreeCall,
   positions,
+  freeCalls = [],
+  streakStats,
 }: TradeTicketProps) {
   const {
     authenticated,
@@ -133,10 +148,21 @@ export function TradeTicket({
   } = useKindredWallet();
 
   const [ticketTab, setTicketTab] = useState<TicketTab>("buy");
-  const [amountStr, setAmountStr] = useState<string>("5");
+  const [amountStr, setAmountStr] = useState<string>(() =>
+    initialStake && Number.isFinite(initialStake) && initialStake > 0
+      ? String(initialStake)
+      : "25"
+  );
   const [lpAmountStr, setLpAmountStr] = useState<string>("100");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [status, setStatus] = useState<TicketStatus | null>(null);
+  const [lastSlip, setLastSlip] = useState<{
+    side: "YES" | "NO";
+    entrySideProb: number;
+    stakeUsdc?: number;
+    payoutUsdc?: number;
+    isFreeCall: boolean;
+  } | null>(null);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -188,6 +214,13 @@ export function TradeTicket({
 
   const yesCents = (safeYes * 100).toFixed(1);
   const noCents = ((1 - safeYes) * 100).toFixed(1);
+  const sideProb = selectedSide === "YES" ? safeYes : 1 - safeYes;
+  const sideMult = `${Math.min(99, 1 / Math.max(0.01, sideProb)).toFixed(2)}×`;
+  const payoff = computeWinPayoff(usdcIn, quote.sharesOut);
+  const openMarketCall = useMemo(
+    () => freeCalls.find((c) => c.marketId === market.id && c.status === "open"),
+    [freeCalls, market.id]
+  );
 
   const marketPositions = useMemo(
     () => positions.filter((p) => p.marketId === market.id),
@@ -254,6 +287,13 @@ export function TradeTicket({
           txSignature: signature,
           isOnchainExecution: true,
         });
+        setLastSlip({
+          side: selectedSide,
+          entrySideProb: quote.avgPrice,
+          stakeUsdc: usdcIn,
+          payoutUsdc: filledShares,
+          isFreeCall: false,
+        });
 
         showStatus(
           {
@@ -285,10 +325,33 @@ export function TradeTicket({
       avgPrice: quote.avgPrice,
       isOnchainExecution: false,
     });
+    setLastSlip({
+      side: selectedSide,
+      entrySideProb: quote.avgPrice,
+      stakeUsdc: usdcIn,
+      payoutUsdc: quote.sharesOut,
+      isFreeCall: false,
+    });
 
     const sideLabel = selectedSide === "YES" ? "Yes" : "No";
     showStatus({
       message: `Filled ${formatShares(quote.sharesOut, 1)} ${sideLabel} at ${(quote.avgPrice * 100).toFixed(1)}¢`,
+      tone: selectedSide === "YES" ? "yes" : "no",
+    });
+  };
+
+  const handleFreeCall = () => {
+    if (!onPlaceFreeCall) return;
+    const locked = onPlaceFreeCall(market, selectedSide);
+    const lockedSideProb =
+      selectedSide === "YES" ? locked.entryProb : 1 - locked.entryProb;
+    setLastSlip({
+      side: selectedSide,
+      entrySideProb: lockedSideProb,
+      isFreeCall: true,
+    });
+    showStatus({
+      message: `Locked ${selectedSide === "YES" ? "Yes" : "No"} at ${(lockedSideProb * 100).toFixed(1)}¢ · Tracking live`,
       tone: selectedSide === "YES" ? "yes" : "no",
     });
   };
@@ -781,7 +844,7 @@ export function TradeTicket({
                 })()}
               <div className="flex items-center justify-between gap-2 pt-1">
                 <span className="text-[var(--ink-primary)] font-medium shrink-0">
-                  Potential payout
+                  To win
                 </span>
                 <span
                   className={`font-mono-num font-medium truncate ${
@@ -790,39 +853,97 @@ export function TradeTicket({
                       : "text-[var(--no-text)]"
                   }`}
                 >
-                  {formatUsdPrecise(quote.maxPayoutUsdc)} (+{Math.min(9999, quote.roiPct).toFixed(0)}%)
+                  {formatUsdPrecise(payoff.payoutUsdc)} (+{formatUsdPrecise(payoff.profitUsdc)} · +{Math.min(9999, payoff.roiPct).toFixed(0)}%)
                 </span>
               </div>
             </div>
 
-            {/* Decisive 44px CTA Button */}
-            <button
-              type="button"
-              onClick={handleBuy}
-              disabled={
-                isSubmitting ||
-                (authenticated && (usdcIn <= 0 || usdcIn > safeBalance))
-              }
-              className={`btn-crisp h-11 w-full px-4 truncate rounded-lg text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-1 ${
-                !authenticated
-                  ? "bg-[var(--cta-bg)] text-[var(--cta-ink)] hover:bg-[var(--cta-hover)]"
-                  : selectedSide === "YES"
-                    ? "bg-[var(--yes)] text-[#090b0f] hover:bg-[var(--yes-hover)] font-semibold"
-                    : "bg-[var(--no)] text-[#ffffff] hover:bg-[var(--no-hover)] font-semibold"
-              }`}
-            >
-              {!authenticated
-                ? privyEnabled
-                  ? "Sign in to trade"
-                  : "Connect wallet"
-                : isSubmitting
-                  ? "Confirming on Solana…"
-                  : usdcIn > safeBalance
-                    ? `Insufficient ${usdcSymbol}`
+            {/* Decisive 44px CTA Button + Zero-Wall Free Call when Disconnected */}
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={handleBuy}
+                disabled={
+                  isSubmitting ||
+                  (authenticated && (usdcIn <= 0 || usdcIn > safeBalance))
+                }
+                className={`btn-crisp h-11 w-full px-4 truncate rounded-lg text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-1 ${
+                  !authenticated
+                    ? "bg-[var(--cta-bg)] text-[var(--cta-ink)] hover:bg-[var(--cta-hover)] font-semibold"
                     : selectedSide === "YES"
-                      ? `Buy Yes · ${formatCtaAmount(usdcIn)}`
-                      : `Buy No · ${formatCtaAmount(usdcIn)}`}
-            </button>
+                      ? "bg-[var(--yes)] text-[#090b0f] hover:bg-[var(--yes-hover)] font-semibold"
+                      : "bg-[var(--no)] text-[#ffffff] hover:bg-[var(--no-hover)] font-semibold"
+                }`}
+              >
+                {!authenticated
+                  ? privyEnabled
+                    ? "Sign in to trade USDC"
+                    : "Connect wallet to trade"
+                  : isSubmitting
+                    ? "Confirming on Solana…"
+                    : usdcIn > safeBalance
+                      ? `Insufficient ${usdcSymbol}`
+                      : selectedSide === "YES"
+                        ? `Buy Yes · ${formatCtaAmount(usdcIn)} → Win ${formatCompactUsd(payoff.payoutUsdc)}`
+                        : `Buy No · ${formatCtaAmount(usdcIn)} → Win ${formatCompactUsd(payoff.payoutUsdc)}`}
+              </button>
+
+              {!authenticated && onPlaceFreeCall && (
+                <button
+                  type="button"
+                  onClick={handleFreeCall}
+                  className={`btn-crisp h-10 w-full px-4 rounded-lg border text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                    selectedSide === "YES"
+                      ? "bg-[var(--yes-muted)] border-[var(--yes-border)] text-[var(--yes-text)] hover:bg-[#22c55e]/24"
+                      : "bg-[var(--no-muted)] border-[var(--no-border)] text-[var(--no-text)] hover:bg-[#f43f5e]/24"
+                  }`}
+                >
+                  <Zap className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                  <span>
+                    Call {selectedSide === "YES" ? "Yes" : "No"} · {sideMult} (Free)
+                  </span>
+                </button>
+              )}
+
+              {(lastSlip || openMarketCall) && (() => {
+                const slip = lastSlip ?? {
+                  side: openMarketCall!.side,
+                  entrySideProb:
+                    openMarketCall!.side === "YES"
+                      ? safeProb(openMarketCall!.entryProb, 0.5)
+                      : 1 - safeProb(openMarketCall!.entryProb, 0.5),
+                  isFreeCall: true,
+                };
+                return (
+                  <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] px-3 py-2 flex items-center justify-between gap-2 text-[13px]">
+                    <span className="font-mono-num text-[var(--ink-secondary)] truncate">
+                      {slip.isFreeCall ? "Call locked" : "Slip ready"} ·{" "}
+                      <span
+                        className={
+                          slip.side === "YES"
+                            ? "text-[var(--yes-text)] font-medium"
+                            : "text-[var(--no-text)] font-medium"
+                        }
+                      >
+                        {slip.side === "YES" ? "Yes" : "No"} @ {(slip.entrySideProb * 100).toFixed(1)}¢
+                      </span>
+                    </span>
+                    <ShareSlipButton
+                      marketId={market.id}
+                      question={market.question}
+                      side={slip.side}
+                      entrySideProb={slip.entrySideProb}
+                      stakeUsdc={slip.stakeUsdc}
+                      payoutUsdc={slip.payoutUsdc}
+                      isFreeCall={slip.isFreeCall}
+                      currentStreak={streakStats?.currentStreak}
+                      compact
+                      showDownload
+                    />
+                  </div>
+                );
+              })()}
+            </div>
 
             {/* Fixed-height status / program footer slot (zero layout shift on toast) */}
             {renderStatusSlot(
