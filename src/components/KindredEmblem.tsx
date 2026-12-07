@@ -13,23 +13,23 @@ export function KindredEmblem({ className = "w-6 h-6" }: { className?: string })
         cx="20"
         cy="20"
         r="18"
-        fill="#141414"
-        stroke="rgba(20, 20, 20, 0.14)"
+        fill="#11141b"
+        stroke="rgba(255, 255, 255, 0.18)"
         strokeWidth="1.5"
       />
-      {/* Signal Orange hardware half */}
+      {/* Emerald binary half */}
       <path
         d="M19.5 6.5C12.4 6.8 7 12.6 7 20C7 27.4 12.4 33.2 19.5 33.5C15.8 30.3 14.5 25.4 16.6 20C14.5 14.6 15.8 9.7 19.5 6.5Z"
-        fill="#ff4f17"
+        fill="#22c55e"
       />
-      {/* Warm Ivory hardware half */}
+      {/* Pure White binary half */}
       <path
         d="M20.5 6.5C27.6 6.8 33 12.6 33 20C33 27.4 27.6 33.2 20.5 33.5C24.2 30.3 25.5 25.4 23.4 20C25.5 14.6 24.2 9.7 20.5 6.5Z"
-        fill="#f5f5f3"
+        fill="#ffffff"
       />
-      <circle cx="12.6" cy="18.6" r="1.4" fill="#141414" />
-      <path d="M25.6 17.6L29.1 19L26.2 20Z" fill="#141414" />
-      <path d="M20 17L21.3 20L20 23L18.7 20Z" fill="#ff4f17" />
+      <circle cx="12.6" cy="18.6" r="1.4" fill="#090b0f" />
+      <path d="M25.6 17.6L29.1 19L26.2 20Z" fill="#090b0f" />
+      <path d="M20 17L21.3 20L20 23L18.7 20Z" fill="#22c55e" />
     </svg>
   );
 }

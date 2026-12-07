@@ -3,6 +3,7 @@
 import React, {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -44,11 +45,13 @@ import { ArenaCharts } from "./ArenaCharts";
 import { TradeTicket, UserPosition } from "./TradeTicket";
 import { CreateMarketModal } from "./CreateMarketModal";
 import { PortfolioView } from "./PortfolioView";
+import { AssetBadge, MarketAvatar } from "./MarketAvatar";
 import { useKindredWallet } from "./KindredWalletProvider";
 
 type FilterKey =
   | "all"
   | "onchain"
+  | "micro"
   | "live_sports"
   | "NBA"
   | "NHL"
@@ -57,6 +60,26 @@ type FilterKey =
   | "poker"
   | "esports"
   | "vault";
+
+function isMicroMarket(market: KindredMarket): boolean {
+  return (
+    market.status === "live" &&
+    market.totalDurationSec > 0 &&
+    market.totalDurationSec <= 3600
+  );
+}
+
+function formatCompactOptionLabel(raw: string): string {
+  const cleaned = raw
+    .replace(/\b\d{1,2}:\d{2}\s*(?:UTC|GMT|ET)\b/gi, "")
+    .replace(/\b(?:UTC|GMT)\b/gi, "")
+    .replace(/\s*·\s*(?:\d+[hm]|12h|24h|rolling)\s*$/i, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s*·\s*·\s*/g, " · ")
+    .replace(/\s*·\s*$/g, "")
+    .trim();
+  return cleaned || raw.trim();
+}
 
 interface OnchainMarketsApiResponse {
   markets?: KindredMarket[];
@@ -175,7 +198,7 @@ function formatHonestVolume(market: KindredMarket): {
   }
   return {
     label: "Execution",
-    value: "—",
+    value: "",
     isMuted: true,
   };
 }
@@ -210,15 +233,25 @@ function getLiveContextLine(market: KindredMarket): string {
     if (market.status === "vault") {
       return `${feed.league} · ${feed.clockLabel}`;
     }
-    return `${feed.homeTeam.code} ${feed.homeTeam.score} – ${feed.awayTeam.score} ${feed.awayTeam.code} · ${feed.clockLabel}`;
+    return `${feed.homeTeam.code} ${feed.homeTeam.score}–${feed.awayTeam.score} ${feed.awayTeam.code} · ${feed.clockLabel}`;
   }
   if (feed.kind === "tokens") {
     return `${feed.assetA.symbol} ${formatSignedPct(feed.assetA.changePct, 2)} vs ${feed.assetB.symbol} ${formatSignedPct(feed.assetB.changePct, 2)} · σ ${Math.round(safeNumber(feed.realizedVolPct))}%`;
   }
   if (feed.kind === "poker") {
-    return `${feed.blinds || "—"} · Pot ${feed.potChips || "—"} · ${Math.max(0, Math.floor(safeNumber(feed.playersRemaining)))} left`;
+    const remaining = Math.max(0, Math.floor(safeNumber(feed.playersRemaining)));
+    if (remaining <= 0) {
+      return "WSOP Paradise 2026 · Official live stream · Baha Mar";
+    }
+    const blinds =
+      feed.blinds && feed.blinds !== "—" ? feed.blinds : "Final table";
+    const pot =
+      feed.potChips && feed.potChips !== "—"
+        ? `Pot ${feed.potChips}`
+        : "Live table";
+    return `${blinds} · ${pot} · ${remaining} left`;
   }
-  return `${feed.teamA.name} ${safeNumber(feed.teamA.kills)} – ${safeNumber(feed.teamB.kills)} ${feed.teamB.name} · ${feed.gameClock || "Live"}`;
+  return `${feed.teamA.name} ${safeNumber(feed.teamA.kills)}–${safeNumber(feed.teamB.kills)} ${feed.teamB.name} · ${feed.gameClock || "Live"}`;
 }
 
 type DevFixtureMode = "live" | "worst" | "empty" | null;
@@ -718,6 +751,7 @@ export function KindredApp() {
   }, [effectiveActiveMarketId, displayMarkets]);
 
   const availableCategoryCounts = useMemo(() => {
+    let micro = 0;
     let liveSports = 0;
     let liveNba = 0;
     let liveNhl = 0;
@@ -726,6 +760,7 @@ export function KindredApp() {
     let esports = 0;
     let vault = 0;
     for (const m of displayMarkets) {
+      if (isMicroMarket(m)) micro += 1;
       if (m.category === "sports" && m.status === "live") {
         liveSports += 1;
         if (matchesLeagueFilter(m, "NBA")) liveNba += 1;
@@ -736,10 +771,11 @@ export function KindredApp() {
       if (m.category === "esports") esports += 1;
       if (m.status === "vault") vault += 1;
     }
-    return { liveSports, liveNba, liveNhl, liveNfl, poker, esports, vault };
+    return { micro, liveSports, liveNba, liveNhl, liveNfl, poker, esports, vault };
   }, [displayMarkets]);
 
   const effectiveFilter: FilterKey = useMemo(() => {
+    if (filter === "micro" && availableCategoryCounts.micro === 0) return "all";
     if (filter === "live_sports" && availableCategoryCounts.liveSports === 0) return "all";
     if (filter === "NBA" && availableCategoryCounts.liveNba === 0) return "all";
     if (filter === "NHL" && availableCategoryCounts.liveNhl === 0) return "all";
@@ -772,6 +808,7 @@ export function KindredApp() {
         }
       }
       if (effectiveFilter === "onchain" && !m.isOnchain) return false;
+      if (effectiveFilter === "micro" && !isMicroMarket(m)) return false;
       if (
         effectiveFilter === "live_sports" &&
         !(m.category === "sports" && m.status === "live")
@@ -878,21 +915,30 @@ export function KindredApp() {
   }, [showSpotlight, trendingItem, lobbyItems]);
 
   const microMarkets = useMemo(() => {
-    if (!showSpotlight) return [];
-    return filteredMarkets
-      .filter(
-        (m) =>
-          m.status === "live" &&
-          m.totalDurationSec > 0 &&
-          m.totalDurationSec <= 3600
-      )
-      .slice(0, 4);
-  }, [showSpotlight, filteredMarkets]);
+    if (effectiveFilter === "micro") {
+      return filteredMarkets.filter(isMicroMarket);
+    }
+    if (showSpotlight) {
+      return filteredMarkets.filter(isMicroMarket).slice(0, 4);
+    }
+    return [];
+  }, [effectiveFilter, showSpotlight, filteredMarkets]);
 
   const gridItems = useMemo(() => {
-    if (!trendingItem) return lobbyItems;
-    return lobbyItems.filter((item) => item.id !== trendingItem.id);
-  }, [lobbyItems, trendingItem]);
+    if (effectiveFilter === "micro") return [];
+    const microIds =
+      effectiveFilter === "all" && microMarkets.length > 0
+        ? new Set(microMarkets.map((m) => m.id))
+        : null;
+
+    return lobbyItems.filter((item) => {
+      if (trendingItem && item.id === trendingItem.id) return false;
+      if (microIds && item.kind === "single" && microIds.has(item.market.id)) {
+        return false;
+      }
+      return true;
+    });
+  }, [effectiveFilter, lobbyItems, trendingItem, microMarkets]);
 
   const switcherMarkets = useMemo(() => {
     const base = displayMarkets.slice(0, 7);
@@ -1023,7 +1069,10 @@ export function KindredApp() {
         onOpenCreate={curatorMode ? () => setCreateOpen(true) : undefined}
       />
 
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
+      <main
+        id="main-content"
+        className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6"
+      >
         {!activeMarket && activeTab === "portfolio" ? (
           <PortfolioView
             positions={positions}
@@ -1032,9 +1081,9 @@ export function KindredApp() {
             onBrowseMarkets={handleGoMarkets}
           />
         ) : !activeMarket ? (
-          /* ===================== HARDWARE INSTRUMENTS LOBBY ===================== */
+          /* ===================== COOL ARCHITECTURAL EXCHANGE LOBBY ===================== */
           <div className="space-y-6">
-            {/* World-Inspired Dual-Column Matte-Carbon Hero: Live Curve Stage + Ranked Trending Playlist */}
+            {/* Unified Crisp White Architectural Hero: Live Curve Stage + Ranked Trending Playlist */}
             {heroPlaylist.length > 0 && (
               <TrendingSpotlight
                 playlist={heroPlaylist}
@@ -1043,24 +1092,25 @@ export function KindredApp() {
               />
             )}
 
-            {/* 5m–15m Continuous Micro-Markets Strip (Same-Feed Oracle, >= 300s pm-AMM Compliant) */}
-            {microMarkets.length > 0 && (
-              <MicroMarketsStrip
-                markets={microMarkets}
-                onOpenArena={handleOpenArena}
-              />
-            )}
-
-            {/* Single Clean Category Bar + Quiet Inline Live Summary */}
+            {/* Clean Connected Category Bar Directly Under Hero + Quiet TVL Summary */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div
                 role="tablist"
                 aria-label="Filter markets"
-                className="inline-flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5 scroll-strip"
+                className="inline-flex items-center gap-0.5 p-1 rounded-full bg-[var(--bg-elevated)] overflow-x-auto max-w-full scroll-strip"
               >
                 {[
                   { id: "all", label: "All", count: 0 },
                   { id: "onchain", label: "On-chain", count: onchainCount },
+                  ...(availableCategoryCounts.micro > 0
+                    ? [
+                        {
+                          id: "micro",
+                          label: "5m–15m Micro",
+                          count: availableCategoryCounts.micro,
+                        },
+                      ]
+                    : []),
                   ...(availableCategoryCounts.liveSports > 0
                     ? [
                         {
@@ -1070,12 +1120,23 @@ export function KindredApp() {
                         },
                       ]
                     : []),
-                  { id: "tokens", label: "Token sprints", count: 0 },
                   ...(availableCategoryCounts.poker > 0
-                    ? [{ id: "poker", label: "WSOP Poker", count: availableCategoryCounts.poker }]
+                    ? [
+                        {
+                          id: "poker",
+                          label: "WSOP Poker",
+                          count: availableCategoryCounts.poker,
+                        },
+                      ]
                     : []),
                   ...(availableCategoryCounts.esports > 0
-                    ? [{ id: "esports", label: "Esports", count: availableCategoryCounts.esports }]
+                    ? [
+                        {
+                          id: "esports",
+                          label: "Esports",
+                          count: availableCategoryCounts.esports,
+                        },
+                      ]
                     : []),
                   ...(availableCategoryCounts.vault > 0
                     ? [
@@ -1095,26 +1156,19 @@ export function KindredApp() {
                       role="tab"
                       aria-selected={isActive}
                       onClick={() => setFilter(item.id as FilterKey)}
-                      className={`btn-crisp h-9 sm:h-8 px-3.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors duration-150 ${
+                      className={`btn-crisp h-9 sm:h-8 px-3.5 rounded-full text-sm font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 ${
                         isActive
-                          ? "bg-[var(--cta-bg)] text-[var(--cta-ink)]"
-                          : "bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:bg-[#ffffff] hover:text-[var(--ink-primary)]"
+                          ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs"
+                          : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                       }`}
                     >
-                      {(item.id === "onchain" || item.id === "live_sports") && (
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                            item.id === "live_sports"
-                              ? "bg-[var(--hw-signal)] animate-live-dot"
-                              : "bg-[var(--hw-signal)]"
-                          }`}
-                        />
-                      )}
                       <span>{item.label}</span>
                       {item.count > 0 && (
                         <span
-                          className={`font-mono-num text-xs ${
-                            isActive ? "opacity-80" : "text-[var(--ink-muted)]"
+                          className={`font-mono-num text-[13px] ${
+                            isActive
+                              ? "text-[var(--ink-secondary)]"
+                              : "text-[var(--ink-muted)]"
                           }`}
                         >
                           {item.count}
@@ -1125,30 +1179,36 @@ export function KindredApp() {
                 })}
               </div>
 
-              {/* Mobile Search + Compact Real On-chain Status */}
+              {/* Mobile Search + Quiet On-chain TVL Summary + Refresh */}
               <div className="flex items-center gap-2.5 w-full sm:w-auto justify-between sm:justify-end">
-                <div className="flex sm:hidden items-center h-10 flex-1 max-w-64 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus-within:border-[var(--border-strong)] px-3 gap-2">
+                <div className="flex sm:hidden items-center h-10 flex-1 max-w-64 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus-within:border-[var(--accent-primary)] focus-within:ring-2 focus-within:ring-[var(--accent-primary)]/30 px-3 gap-2 transition-[border-color,box-shadow] duration-150">
+                  <label htmlFor="mobile-market-search" className="sr-only">
+                    Search markets
+                  </label>
                   <Search
                     className="w-4 h-4 text-[var(--ink-muted)] shrink-0"
                     strokeWidth={1.5}
                     aria-hidden="true"
                   />
                   <input
-                    type="text"
+                    id="mobile-market-search"
+                    name="mobile-market-search"
+                    type="search"
                     enterKeyHint="search"
+                    autoComplete="off"
                     autoCapitalize="none"
                     autoCorrect="off"
+                    spellCheck={false}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search markets"
+                    placeholder="Search markets…"
                     aria-label="Search markets"
-                    className="w-full min-w-0 bg-transparent text-base sm:text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+                    className="w-full min-w-0 bg-transparent text-base sm:text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
                   />
                 </div>
 
-                <div className="hidden md:flex items-center gap-2 text-xs text-[var(--ink-muted)] font-mono-num whitespace-nowrap">
-                  <span className="inline-flex items-center gap-1.5 text-[var(--kindred-lamb)] font-medium">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--kindred-lamb)]" />
+                <div className="hidden md:flex items-center gap-2 text-[13px] text-[var(--ink-muted)] font-mono-num whitespace-nowrap">
+                  <span className="text-[var(--ink-primary)] font-medium">
                     {venueStats.onchainCount} on-chain
                   </span>
                   <span aria-hidden="true">·</span>
@@ -1166,37 +1226,48 @@ export function KindredApp() {
                   disabled={isRefreshing}
                   aria-label="Refresh markets"
                   title="Refresh live feeds"
-                  className="btn-crisp h-9 w-9 sm:h-8 sm:w-8 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] shrink-0 disabled:opacity-50"
+                  className="btn-crisp h-9 w-9 sm:h-8 sm:w-8 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] shrink-0 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
                 >
                   <RefreshCw
-                    className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`}
+                    className={`w-4 h-4 ${isRefreshing ? "motion-safe:animate-spin" : ""}`}
                     strokeWidth={1.5}
+                    aria-hidden="true"
                   />
                 </button>
               </div>
             </div>
 
             {effectiveFilter === "vault" && (
-              <p className="text-xs text-[var(--ink-secondary)] bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl px-4 py-2.5 leading-relaxed">
-                Live continuous-score sports automatically promote to the main Lobby once tip-off begins, where dynamic pm-AMM liquidity decay shines.
+              <p className="text-sm text-[var(--ink-secondary)] bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-2xl px-4 py-3 leading-relaxed">
+                Live continuous-score sports automatically promote to the main Lobby once tip-off begins, where dynamic{" "}
+                <span className="whitespace-nowrap">pm-AMM</span> liquidity decay shines.
               </p>
             )}
 
-            {/* Scannable 3-Column Warm-Ivory Grid (Binary + Polymarket-style Multi-Option Cards) */}
+            {/* Integrated 5m–15m Micro-Markets Row (Only on All or Micro tab, never duplicated below) */}
+            {(effectiveFilter === "all" || effectiveFilter === "micro") &&
+              microMarkets.length > 0 && (
+                <MicroMarketsStrip
+                  markets={microMarkets}
+                  onOpenArena={handleOpenArena}
+                />
+              )}
+
+            {/* Scannable 3-Column Gallery Grid (Binary + Multi-Option Event Cards) */}
             {lobbyItems.length === 0 ? (
-              <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] py-16 px-6 text-center flex flex-col items-center justify-center gap-2">
-                <div className="text-base font-medium text-[var(--ink-primary)]">
+              <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] py-16 px-6 text-center flex flex-col items-center justify-center gap-2.5">
+                <div className="text-base font-semibold text-[var(--ink-primary)]">
                   {!hasLoadedFeeds
-                    ? "Loading live markets..."
+                    ? "Loading live markets…"
                     : displayMarkets.length === 0
                       ? "No markets available right now"
                       : "No markets match your filter"}
                 </div>
-                <p className="text-xs text-[var(--ink-muted)] max-w-sm leading-relaxed">
+                <p className="text-sm text-[var(--ink-muted)] max-w-sm leading-relaxed">
                   {!hasLoadedFeeds
                     ? "Syncing Solana $PREDICT pools and live reference feeds."
                     : searchQuery.trim()
-                      ? `No results for "${searchQuery.trim()}". Try clearing your search or switching categories.`
+                      ? `No results for “${searchQuery.trim()}”. Try clearing your search or switching categories.`
                       : "Switch back to All to browse active on-chain pools and live reference markets."}
                 </p>
                 {hasLoadedFeeds && (
@@ -1216,7 +1287,7 @@ export function KindredApp() {
                         setSearchQuery("");
                       }
                     }}
-                    className="btn-crisp mt-2 h-9 px-4 rounded-lg bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] text-xs font-medium"
+                    className="btn-crisp mt-2 h-10 px-4 rounded-xl bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
                   >
                     {displayMarkets.length === 0
                       ? "Refresh feeds"
@@ -1228,7 +1299,7 @@ export function KindredApp() {
                   </button>
                 )}
               </section>
-            ) : (
+            ) : gridItems.length > 0 ? (
               <section
                 aria-label="Markets"
                 className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
@@ -1251,7 +1322,7 @@ export function KindredApp() {
                   )
                 )}
               </section>
-            )}
+            ) : null}
 
             {effectiveHiddenDevnetCount > 0 &&
               (effectiveFilter === "all" || effectiveFilter === "onchain") &&
@@ -1260,16 +1331,17 @@ export function KindredApp() {
                 const rawPoolUnit =
                   effectiveHiddenDevnetCount === 1 ? "pool" : "pools";
                 return (
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <p className="text-xs text-[var(--ink-muted)]">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-hairline)]">
+                    <p className="text-[13px] text-[var(--ink-muted)]">
                       {showUnlistedDevnet
-                        ? `Showing ${effectiveHiddenDevnetCount} raw ${rawPoolScope} ${rawPoolUnit} alongside curated continuous pm-AMM markets.`
-                        : `${effectiveHiddenDevnetCount} noisy ${rawPoolScope} ${rawPoolUnit} hidden to keep the lobby focused on continuous pm-AMM markets.`}
+                        ? `Showing ${effectiveHiddenDevnetCount} raw ${rawPoolScope} ${rawPoolUnit} alongside curated continuous `
+                        : `${effectiveHiddenDevnetCount} noisy ${rawPoolScope} ${rawPoolUnit} hidden to keep the lobby focused on continuous `}
+                      <span className="whitespace-nowrap">pm-AMM</span> markets.
                     </p>
                     <button
                       type="button"
                       onClick={() => setShowUnlistedDevnet((v) => !v)}
-                      className="btn-crisp h-8 px-3.5 rounded-full bg-[var(--bg-surface)] hover:bg-[#ffffff] border border-[var(--border-hairline)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] whitespace-nowrap shrink-0 transition-colors duration-150"
+                      className="btn-crisp h-9 px-3.5 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] text-[13px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
                     >
                       {showUnlistedDevnet
                         ? `Hide raw ${rawPoolScope} ${rawPoolUnit}`
@@ -1280,17 +1352,17 @@ export function KindredApp() {
               })()}
           </div>
         ) : (
-          /* ===================== INSTITUTIONAL ARENA VIEW ===================== */
+          /* ===================== ARCHITECTURAL ARENA VIEW ===================== */
           <div className="space-y-4">
             {/* Compact Breadcrumb + Quiet Horizontal Market Switcher */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={() => setActiveMarketId(null)}
-                className="btn-crisp min-h-10 sm:min-h-8 px-2 -ml-2 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                className="btn-crisp min-h-10 sm:min-h-8 px-2.5 -ml-2 rounded-lg inline-flex items-center gap-1.5 text-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
               >
-                <ArrowLeft className="w-4 h-4" strokeWidth={1.5} />
-                Markets
+                <ArrowLeft className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+                <span>Markets</span>
               </button>
 
               <div className="flex items-center gap-1 overflow-x-auto max-w-full scroll-strip">
@@ -1303,10 +1375,11 @@ export function KindredApp() {
                       key={m.id}
                       type="button"
                       title={m.question}
+                      aria-current={isCurrent ? "page" : undefined}
                       onClick={() => setActiveMarketId(m.id)}
-                      className={`btn-crisp h-9 sm:h-7 max-w-48 px-2.5 rounded-md border font-mono-num text-xs font-medium whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 ${
+                      className={`btn-crisp h-9 sm:h-8 max-w-52 px-3 rounded-lg border font-mono-num text-[13px] font-medium whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 ${
                         isCurrent
-                          ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
+                          ? "bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--ink-primary)] shadow-xs"
                           : "bg-transparent border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-surface)]"
                       }`}
                     >
@@ -1318,22 +1391,17 @@ export function KindredApp() {
               </div>
             </div>
 
-            {/* Clean 1-Row Market Header */}
-            <section className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-muted)]">
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      activeMarket.isOnchain
-                        ? "bg-[var(--kindred-lamb)]"
-                        : activeMarket.status === "live"
-                          ? "bg-[var(--yes)] animate-live-dot"
-                          : "bg-[var(--kindred-wolf)]"
-                    }`}
-                  />
+            {/* Clean Architectural Market Header (Starts Directly with H1, Metadata Below) */}
+            <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <h1 className="font-display text-xl sm:text-2xl font-semibold text-[var(--ink-primary)] tracking-tight leading-snug break-words text-balance">
+                  {activeMarket.question}
+                </h1>
+
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--ink-muted)]">
                   {activeMarket.isOnchain ? (
                     <>
-                      <span className="text-[var(--kindred-lamb)] font-medium whitespace-nowrap">
+                      <span className="text-[var(--yes-text)] font-medium whitespace-nowrap">
                         On-chain
                       </span>
                       {activeMarket.onchainMarketPda && (
@@ -1347,12 +1415,16 @@ export function KindredApp() {
                             target="_blank"
                             rel="noopener noreferrer"
                             title={`View ${activeMarket.onchainMarketPda} on Solscan`}
-                            className="inline-flex items-center gap-1 font-mono-num text-[var(--ink-secondary)] hover:text-[var(--kindred-lamb)] whitespace-nowrap transition-colors duration-150"
+                            className="inline-flex items-center gap-1 font-mono-num text-[var(--ink-secondary)] hover:text-[var(--accent-primary)] whitespace-nowrap transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
                           >
-                            <span>
+                            <span translate="no">
                               {shortenAddress(activeMarket.onchainMarketPda)}
                             </span>
-                            <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+                            <ExternalLink
+                              className="w-3.5 h-3.5"
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                            />
                           </a>
                         </>
                       )}
@@ -1409,13 +1481,14 @@ export function KindredApp() {
                                 href={activeMarket.externalRef.url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150"
+                                className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--accent-primary)] transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
                               >
                                 <span className="font-sans">Polymarket ref</span>
                                 <span>{formatProbCents(refProb)}</span>
                                 <ExternalLink
-                                  className="w-3 h-3 shrink-0"
+                                  className="w-3.5 h-3.5 shrink-0"
                                   strokeWidth={1.5}
+                                  aria-hidden="true"
                                 />
                               </a>
                             ) : (
@@ -1442,10 +1515,6 @@ export function KindredApp() {
                     </>
                   ) : null}
                 </div>
-
-                <h1 className="text-xl sm:text-2xl font-medium text-[var(--ink-primary)] leading-snug break-words">
-                  {activeMarket.question}
-                </h1>
               </div>
 
               {(() => {
@@ -1458,22 +1527,22 @@ export function KindredApp() {
                 return (
                   <div className="flex items-center gap-6 shrink-0 font-mono-num">
                     <div className="text-left sm:text-right">
-                      <div className="font-sans text-xs text-[var(--ink-muted)]">
+                      <div className="font-sans text-[13px] text-[var(--ink-muted)]">
                         {arenaVol.label}
                       </div>
-                      <div className="text-base font-medium text-[var(--ink-primary)] mt-0.5">
-                        {arenaVol.value === "—" ? "Paper · Ref" : arenaVol.value}
+                      <div className="text-base font-semibold text-[var(--ink-primary)] mt-0.5">
+                        {arenaVol.value || "Paper · Ref"}
                       </div>
                     </div>
                     <div className="h-8 w-px bg-[var(--border-hairline)]" />
                     <div className="text-left sm:text-right">
-                      <div className="font-sans text-xs text-[var(--ink-muted)]">
+                      <div className="font-sans text-[13px] text-[var(--ink-muted)]">
                         {activeMarket.isOnchain ? "Active depth" : "Sim depth"}
                       </div>
                       <div
-                        className={`text-base font-medium mt-0.5 ${
+                        className={`text-base font-semibold mt-0.5 ${
                           activeMarket.isOnchain
-                            ? "text-[var(--kindred-lamb)]"
+                            ? "text-[var(--accent-primary)]"
                             : "text-[var(--ink-secondary)]"
                         }`}
                       >
@@ -1507,19 +1576,23 @@ export function KindredApp() {
       </main>
 
       <footer className="border-t border-[var(--border-hairline)] mt-12 safe-bottom">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--ink-muted)]">
-          <div className="flex items-center gap-2.5">
-            <span className="font-medium text-[var(--ink-primary)]">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-[13px] text-[var(--ink-muted)]">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span translate="no" className="font-semibold text-[var(--ink-primary)]">
               Kindred
             </span>
             <span aria-hidden="true">·</span>
-            <span>Continuous-time pm-AMM prediction markets on Solana</span>
+            <span>
+              Continuous-time <span className="whitespace-nowrap">pm-AMM</span> prediction markets on Solana
+            </span>
           </div>
-          <div className="flex items-center gap-3 font-mono-num">
-            <span>PREDICT pm-AMM</span>
+          <div className="flex flex-wrap items-center gap-3 font-mono-num">
+            <span translate="no" className="whitespace-nowrap">
+              PREDICT pm-AMM
+            </span>
             <span aria-hidden="true">·</span>
             <span className="font-sans text-[var(--ink-secondary)]">
-              Live feeds: ESPN · CoinGecko API
+              Live feeds: ESPN · Data by CoinGecko API
             </span>
           </div>
         </div>
@@ -1538,7 +1611,7 @@ export function KindredApp() {
         <div
           role="region"
           aria-label="Dev dataset switcher"
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1 p-1 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-xs font-mono-num"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1 p-1 rounded-full bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-sm text-[13px] font-mono-num"
         >
           {(
             [
@@ -1550,8 +1623,9 @@ export function KindredApp() {
             <button
               key={opt.id}
               type="button"
+              aria-pressed={devFixture === opt.id}
               onClick={() => handleSelectDevFixture(opt.id)}
-              className={`h-7 px-3 rounded-full whitespace-nowrap ${
+              className={`h-8 px-3 rounded-full whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 ${
                 devFixture === opt.id
                   ? "bg-[var(--cta-bg)] text-[var(--cta-ink)] font-medium"
                   : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -1566,10 +1640,7 @@ export function KindredApp() {
   );
 }
 
-/* ===================== HARDWARE INSTRUMENTS: TRENDING SPOTLIGHT + CALM IVORY CARDS ===================== */
-const LED_SEGMENT_INDICES = Array.from({ length: 24 }, (_, idx) => idx);
-const CARD_TICK_INDICES = Array.from({ length: 20 }, (_, idx) => idx);
-
+/* ===================== COOL ARCHITECTURAL EXCHANGE: HERO + GALLERY CARDS ===================== */
 function formatPayoutMultiplier(prob: number): string {
   const safe = Math.min(0.99, Math.max(0.01, prob));
   return `${(1 / safe).toFixed(2)}×`;
@@ -1579,85 +1650,286 @@ function HeroProbabilityChart({
   history,
   currentProb,
   label,
+  termPoints,
+  yesLabel,
+  noLabel,
 }: {
   history: { t: string; yesProb: number }[];
   currentProb: number;
   label: string;
+  termPoints?: { label: string; prob: number; active: boolean }[];
+  yesLabel?: string;
+  noLabel?: string;
 }) {
+  const gradientId = useId();
   const safeCurrent = safeProb(currentProb, 0.5);
+  const useTermCurve = Boolean(termPoints && termPoints.length >= 2);
+
+  const width = 760;
+  const height = 164;
+  const padLeft = 10;
+  const padRight = 56;
+  const padTop = 18;
+  const padBottom = 18;
+  const plotW = width - padLeft - padRight;
+  const plotH = height - padTop - padBottom;
+
+  if (useTermCurve && termPoints) {
+    const coords = termPoints.map((pt, idx) => {
+      const p = safeProb(pt.prob, 0.5);
+      const x =
+        padLeft +
+        (termPoints.length > 1 ? (idx / (termPoints.length - 1)) * plotW : plotW);
+      const y = padTop + (1 - p) * plotH;
+      return { x, y, p, label: pt.label, active: pt.active };
+    });
+
+    const linePath = coords
+      .map((c, idx) => `${idx === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+      .join(" ");
+    const last = coords[coords.length - 1];
+    const areaPath = `${linePath} L${last.x.toFixed(1)},${(height - padBottom).toFixed(1)} L${coords[0].x.toFixed(1)},${(height - padBottom).toFixed(1)} Z`;
+    const activeNode = coords.find((c) => c.active) ?? coords[0];
+    const activePct = `${(activeNode.p * 100).toFixed(1)}%`;
+
+    return (
+      <div className="w-full space-y-2">
+        <div className="flex items-center justify-between text-[13px] font-mono-num">
+          <span className="text-[var(--ink-muted)]">
+            Implied probability across expiries
+          </span>
+          <span className="text-[var(--yes-text)] font-medium">
+            Selected: {activePct}
+          </span>
+        </div>
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          className="w-full h-36 sm:h-40 overflow-visible"
+          role="img"
+          aria-label={`${label}: expiry term structure curve, selected at ${activePct}`}
+        >
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#22c55e" stopOpacity="0.16" />
+              <stop offset="100%" stopColor="#22c55e" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          {[0.25, 0.5, 0.75].map((level) => {
+            const y = padTop + (1 - level) * plotH;
+            return (
+              <g key={level}>
+                <line
+                  x1={padLeft}
+                  y1={y}
+                  x2={width - padRight}
+                  y2={y}
+                  stroke="rgba(255,255,255,0.07)"
+                  strokeDasharray="3 5"
+                />
+                <text
+                  x={width - padRight + 8}
+                  y={y + 4}
+                  fill="#8b97a8"
+                  fontSize="11"
+                  fontFamily="var(--font-inter), sans-serif"
+                >
+                  {Math.round(level * 100)}%
+                </text>
+              </g>
+            );
+          })}
+          <path d={areaPath} fill={`url(#${gradientId})`} />
+          <path
+            d={linePath}
+            fill="none"
+            stroke="#4ade80"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {coords.map((c) => {
+            const pillX = Math.min(Math.max(c.x - 24, padLeft), width - padRight - 52);
+            const pillY = Math.max(2, c.y - 28);
+            return (
+              <g key={c.label}>
+                {c.active && (
+                  <>
+                    <circle
+                      cx={c.x}
+                      cy={c.y}
+                      r="10"
+                      fill="rgba(34, 197, 94, 0.25)"
+                    />
+                    <rect
+                      x={pillX}
+                      y={pillY}
+                      width="48"
+                      height="20"
+                      rx="10"
+                      fill="#22c55e"
+                    />
+                    <text
+                      x={pillX + 24}
+                      y={pillY + 13.5}
+                      textAnchor="middle"
+                      fill="#090b0f"
+                      fontSize="11"
+                      fontWeight="600"
+                      fontFamily="var(--font-inter), sans-serif"
+                    >
+                      {(c.p * 100).toFixed(1)}%
+                    </text>
+                  </>
+                )}
+                <circle
+                  cx={c.x}
+                  cy={c.y}
+                  r={c.active ? "5" : "3.5"}
+                  fill={c.active ? "#4ade80" : "#11141b"}
+                  stroke="#4ade80"
+                  strokeWidth="2"
+                />
+              </g>
+            );
+          })}
+        </svg>
+        <div className="flex items-center justify-between text-[13px] font-mono-num text-[var(--ink-muted)] pr-12">
+          {coords.map((c) => (
+            <span
+              key={c.label}
+              className={c.active ? "text-[var(--ink-primary)] font-medium" : ""}
+            >
+              {c.label}
+            </span>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   const points =
     history.length >= 2
       ? history.map((pt) => safeProb(pt.yesProb, safeCurrent))
       : [Math.max(0.05, Math.min(0.95, safeCurrent - 0.04)), safeCurrent];
 
-  const width = 320;
-  const height = 112;
-  const padX = 8;
-  const padY = 14;
-  const plotW = width - padX * 2;
-  const plotH = height - padY * 2;
-
-  const coords = points.map((p, idx) => {
+  const yesCoords = points.map((p, idx) => {
     const x =
-      padX + (points.length > 1 ? (idx / (points.length - 1)) * plotW : plotW);
-    const y = padY + (1 - p) * plotH;
-    return { x, y };
+      padLeft + (points.length > 1 ? (idx / (points.length - 1)) * plotW : plotW);
+    const y = padTop + (1 - p) * plotH;
+    return { x, y, p };
+  });
+  const noCoords = points.map((p, idx) => {
+    const inv = 1 - p;
+    const x =
+      padLeft + (points.length > 1 ? (idx / (points.length - 1)) * plotW : plotW);
+    const y = padTop + (1 - inv) * plotH;
+    return { x, y, p: inv };
   });
 
-  const linePath = coords
+  const yesPath = yesCoords
     .map((c, idx) => `${idx === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
     .join(" ");
-  const last = coords[coords.length - 1];
-  const areaPath = `${linePath} L${last.x.toFixed(1)},${(height - padY).toFixed(1)} L${coords[0].x.toFixed(1)},${(height - padY).toFixed(1)} Z`;
-  const pctLabel = `${(safeCurrent * 100).toFixed(1)}%`;
+  const noPath = noCoords
+    .map((c, idx) => `${idx === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+    .join(" ");
+  const lastYes = yesCoords[yesCoords.length - 1];
+  const lastNo = noCoords[noCoords.length - 1];
+  const areaPath = `${yesPath} L${lastYes.x.toFixed(1)},${(height - padBottom).toFixed(1)} L${yesCoords[0].x.toFixed(1)},${(height - padBottom).toFixed(1)} Z`;
+  const yesPctStr = `${(safeCurrent * 100).toFixed(1)}%`;
+  const noPctStr = `${((1 - safeCurrent) * 100).toFixed(1)}%`;
 
   return (
-    <div className="rounded-2xl bg-[var(--hw-shell-elevated)] border border-white/5 p-3.5 space-y-2">
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="text-[var(--hw-muted)] truncate">{label}</span>
-        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[var(--hw-signal)] text-[#141414] font-mono-num font-semibold">
-          {pctLabel}
+    <div className="w-full space-y-2">
+      <div className="flex flex-wrap items-center gap-4 text-[13px] font-mono-num">
+        <span className="inline-flex items-center gap-1.5 text-[var(--ink-primary)]">
+          <span className="w-2 h-2 rounded-full bg-[#4ade80]" aria-hidden="true" />
+          <span>{yesLabel || "Yes"}</span>
+          <span className="text-[var(--yes-text)] font-medium">{yesPctStr}</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
+          <span className="w-2 h-2 rounded-full bg-[#38bdf8]" aria-hidden="true" />
+          <span>{noLabel || "No"}</span>
+          <span className="text-[#38bdf8] font-medium">{noPctStr}</span>
         </span>
       </div>
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-28 overflow-visible"
+        className="w-full h-36 sm:h-40 overflow-visible"
         role="img"
-        aria-label={`Live probability trajectory currently at ${pctLabel}`}
+        aria-label={`${label}: Yes at ${yesPctStr}, No at ${noPctStr}`}
       >
         <defs>
-          <linearGradient id="heroCurveFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#ff4f17" stopOpacity="0.26" />
-            <stop offset="100%" stopColor="#ff4f17" stopOpacity="0" />
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#22c55e" stopOpacity="0.14" />
+            <stop offset="100%" stopColor="#22c55e" stopOpacity="0" />
           </linearGradient>
         </defs>
         {[0.25, 0.5, 0.75].map((level) => {
-          const y = padY + (1 - level) * plotH;
+          const y = padTop + (1 - level) * plotH;
           return (
-            <line
-              key={level}
-              x1={padX}
-              y1={y}
-              x2={width - padX}
-              y2={y}
-              stroke="rgba(255,255,255,0.09)"
-              strokeDasharray="3 4"
-            />
+            <g key={level}>
+              <line
+                x1={padLeft}
+                y1={y}
+                x2={width - padRight}
+                y2={y}
+                stroke="rgba(255,255,255,0.07)"
+                strokeDasharray="3 5"
+              />
+              <text
+                x={width - padRight + 8}
+                y={y + 4}
+                fill="#8b97a8"
+                fontSize="11"
+                fontFamily="var(--font-inter), sans-serif"
+              >
+                {Math.round(level * 100)}%
+              </text>
+            </g>
           );
         })}
-        <path d={areaPath} fill="url(#heroCurveFill)" />
+        <path d={areaPath} fill={`url(#${gradientId})`} />
         <path
-          d={linePath}
+          d={noPath}
           fill="none"
-          stroke="#ff4f17"
-          strokeWidth="2.25"
+          stroke="#38bdf8"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity="0.9"
+        />
+        <path
+          d={yesPath}
+          fill="none"
+          stroke="#4ade80"
+          strokeWidth="2.5"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        <circle cx={last.x} cy={last.y} r="6" fill="rgba(255,79,23,0.28)" />
-        <circle cx={last.x} cy={last.y} r="3.2" fill="#ff4f17" />
+        <circle cx={lastNo.x} cy={lastNo.y} r="3.5" fill="#38bdf8" />
+        <circle cx={lastYes.x} cy={lastYes.y} r="8" fill="rgba(34, 197, 94, 0.25)" />
+        <circle cx={lastYes.x} cy={lastYes.y} r="4" fill="#4ade80" />
+        <rect
+          x={Math.max(padLeft, lastYes.x - 52)}
+          y={Math.max(2, lastYes.y - 26)}
+          width="48"
+          height="20"
+          rx="10"
+          fill="#22c55e"
+        />
+        <text
+          x={Math.max(padLeft, lastYes.x - 52) + 24}
+          y={Math.max(2, lastYes.y - 26) + 13.5}
+          textAnchor="middle"
+          fill="#090b0f"
+          fontSize="11"
+          fontWeight="600"
+          fontFamily="var(--font-inter), sans-serif"
+        >
+          {yesPctStr}
+        </text>
       </svg>
-      <div className="flex items-center justify-between text-xs font-mono-num text-[var(--hw-muted)]">
+      <div className="flex items-center justify-between text-[13px] font-mono-num text-[var(--ink-muted)] pr-12">
         <span>{history[0]?.t ?? "Open"}</span>
         <span>50% mid</span>
         <span>Now</span>
@@ -1670,7 +1942,7 @@ function getPlaylistItemSummary(item: LobbyMarketItem): {
   title: string;
   subtitle: string;
   probPct: number;
-  isLiveBadge: boolean;
+  hasTokenTicker: boolean;
 } {
   if (item.kind === "group") {
     const lead = item.rows[0].market;
@@ -1682,7 +1954,7 @@ function getPlaylistItemSummary(item: LobbyMarketItem): {
       title: item.title,
       subtitle: `${item.rows.length} pools · Vault ${vol}`,
       probPct: Math.round(safeProb(lead.yesProb, 0.5) * 100),
-      isLiveBadge: false,
+      hasTokenTicker: false,
     };
   }
   const m = item.market;
@@ -1692,15 +1964,17 @@ function getPlaylistItemSummary(item: LobbyMarketItem): {
       title: `${s.homeTeam.name} vs ${s.awayTeam.name}`,
       subtitle: `${m.league ?? "Live"} · ${s.homeTeam.code} ${s.homeTeam.score}–${s.awayTeam.score} ${s.awayTeam.code} · ${s.clockLabel}`,
       probPct: Math.round(safeProb(m.yesProb, 0.5) * 100),
-      isLiveBadge: m.status === "live",
+      hasTokenTicker: false,
     };
   }
   if (m.liveFeed.kind === "tokens" && !m.isOnchain) {
+    const mins = Math.max(1, Math.round(m.totalDurationSec / 60));
+    const durTag = mins >= 60 ? `${Math.round(mins / 60)}h` : `${mins}m`;
     return {
-      title: `${m.liveFeed.assetA.symbol} vs ${m.liveFeed.assetB.symbol} 1h`,
+      title: `${m.liveFeed.assetA.symbol} vs ${m.liveFeed.assetB.symbol} ${durTag}`,
       subtitle: `Solana DEX sprint · ${formatCountdown(m.remainingSec)}`,
       probPct: Math.round(safeProb(m.yesProb, 0.5) * 100),
-      isLiveBadge: true,
+      hasTokenTicker: true,
     };
   }
   const vol = m.onchainCollateralVaultUsdc ?? m.volumeUsdc;
@@ -1710,7 +1984,7 @@ function getPlaylistItemSummary(item: LobbyMarketItem): {
       ? `On-chain · Vault ${vol > 0 && vol < 1000 ? formatUsdPrecise(vol) : formatCompactUsd(vol)}`
       : m.categoryLabel,
     probPct: Math.round(safeProb(m.yesProb, 0.5) * 100),
-    isLiveBadge: m.status === "live",
+    hasTokenTicker: false,
   };
 }
 
@@ -1732,8 +2006,8 @@ function TrendingSpotlight({
 
   const isGroup = item.kind === "group";
   const visibleRows =
-    isGroup && !showAllRows && item.rows.length > 8
-      ? item.rows.slice(0, 8)
+    isGroup && !showAllRows && item.rows.length > 6
+      ? item.rows.slice(0, 6)
       : isGroup
         ? item.rows
         : [];
@@ -1752,7 +2026,6 @@ function TrendingSpotlight({
   const noCents = ((1 - prob) * 100).toFixed(1);
   const yesMult = formatPayoutMultiplier(prob);
   const noMult = formatPayoutMultiplier(1 - prob);
-  const litTicks = Math.max(1, Math.min(24, Math.round(prob * 24)));
   const totalVol = item.totalVolumeUsdc;
   const volDisplay =
     totalVol > 0 && totalVol < 1000
@@ -1765,185 +2038,176 @@ function TrendingSpotlight({
   return (
     <section
       aria-label="Trending markets spotlight"
-      className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.72fr)_minmax(0,1fr)] gap-4 items-stretch"
+      className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] gap-4 items-stretch"
     >
-      {/* Left: Matte-Carbon Featured Live Stage with Embedded Curve + Hardware Keys */}
-      <div className="hw-tile rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--hw-muted)]">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--hw-shell-elevated)] text-[#ffffff] font-medium">
-              <span className="w-2 h-2 rounded-full bg-[var(--hw-signal)] animate-live-dot shrink-0" />
-              <span>
-                {sportsFeed && activeMarket.status === "live"
-                  ? `Live · ${activeMarket.league ?? "Match"} ${sportsFeed.clockLabel}`
-                  : "Trending now"}
-              </span>
-            </span>
-            <span className="font-mono-num">
-              {activeMarket.isOnchain
-                ? `Vault ${volDisplay}`
-                : activeMarket.externalRef?.volumeUsd
-                  ? `Poly ${formatCompactUsd(activeMarket.externalRef.volumeUsd)}`
-                  : "Live feed"}
-            </span>
-            <span className="font-mono-num">
-              {activeMarket.status === "vault"
-                ? "Upcoming"
-                : `Closes in ${formatCountdown(activeMarket.remainingSec)}`}
-            </span>
-            {activeMarket.isOnchain && activeMarket.onchainMarketPda && (
-              <a
-                href={solscanAccountUrl(
-                  activeMarket.onchainMarketPda,
-                  activeMarket.onchainNetwork ?? network
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-mono-num text-[#d4d4ce] hover:text-[var(--hw-signal)] transition-colors duration-150"
-              >
-                <span>Solscan</span>
-                <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
-              </a>
+      {/* Left Main Stage: Deep Obsidian Card */}
+      <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-hairline)] p-6 sm:p-7 flex flex-col justify-between gap-5 min-w-0">
+        {/* Heading + Asset/Team Badge + Large Percentage Readout */}
+        <div className="flex items-start justify-between gap-4 min-w-0">
+          <div className="flex items-start gap-3.5 min-w-0 flex-1">
+            {isGroup ? (
+              <AssetBadge asset={item.asset} size="lg" />
+            ) : (
+              <MarketAvatar market={activeMarket} size="lg" />
             )}
-          </div>
-          <button
-            type="button"
-            onClick={() => onOpenArena(activeMarket.id)}
-            className="btn-crisp inline-flex items-center gap-1 text-xs font-medium text-[#d4d4ce] hover:text-[#ffffff]"
-          >
-            <span>Open arena</span>
-            <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.5} />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-5 items-center">
-          <div className="space-y-4 min-w-0">
-            <div className="space-y-1.5 min-w-0">
-              <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#ffffff] leading-tight break-words">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] tracking-tight leading-tight text-balance break-words">
                 {isGroup
                   ? item.title
                   : sportsFeed
                     ? `${sportsFeed.homeTeam.name} vs ${sportsFeed.awayTeam.name}`
                     : activeMarket.question}
               </h1>
-              <p className="text-xs text-[var(--hw-muted)]">
-                {isGroup
-                  ? `${item.subtitle} · Each option trades on its own Solana $PREDICT pm-AMM pool.`
-                  : getLiveContextLine(activeMarket)}
-              </p>
-            </div>
 
-            {sportsFeed && (
-              <div className="grid grid-cols-2 gap-2 font-mono-num">
-                <div className="rounded-xl bg-[var(--hw-shell-elevated)] border border-white/5 px-3 py-2 flex items-center justify-between gap-2">
-                  <span className="text-xs text-[#d4d4ce] truncate font-sans">
-                    {sportsFeed.homeTeam.name}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--ink-secondary)] font-mono-num">
+              {sportsFeed ? (
+                <>
+                  <span>
+                    {activeMarket.league ?? "Match"} {sportsFeed.clockLabel}
                   </span>
-                  <span className="text-lg font-semibold text-[#ffffff]">
-                    {sportsFeed.homeTeam.score}
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    <span translate="no">{sportsFeed.homeTeam.code}</span>{" "}
+                    {sportsFeed.homeTeam.score}–{sportsFeed.awayTeam.score}{" "}
+                    <span translate="no">{sportsFeed.awayTeam.code}</span>
                   </span>
-                </div>
-                <div className="rounded-xl bg-[var(--hw-shell-elevated)] border border-white/5 px-3 py-2 flex items-center justify-between gap-2">
-                  <span className="text-xs text-[#d4d4ce] truncate font-sans">
-                    {sportsFeed.awayTeam.name}
-                  </span>
-                  <span className="text-lg font-semibold text-[#ffffff]">
-                    {sportsFeed.awayTeam.score}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {isGroup && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {visibleRows.map((row) => {
-                  const isSelected = row.market.id === activeMarket.id;
-                  const rowPct = Math.round(
-                    safeProb(row.market.yesProb, 0.5) * 100
-                  );
-                  return (
-                    <button
-                      key={row.market.id}
-                      type="button"
-                      onClick={() => setSelectedRowId(row.market.id)}
-                      className={`btn-crisp h-8 px-3 rounded-full text-xs font-mono-num inline-flex items-center gap-1.5 transition-colors duration-150 ${
-                        isSelected
-                          ? "bg-[#ffffff] text-[#141414] font-semibold"
-                          : "bg-[var(--hw-shell-elevated)] text-[#d4d4ce] hover:bg-[#2a2a2a]"
-                      }`}
-                    >
-                      <span>{row.shortLabel}</span>
-                      <span
-                        className={
-                          isSelected
-                            ? "text-[var(--hw-signal-ink)]"
-                            : "text-[var(--hw-muted)]"
-                        }
-                      >
-                        {rowPct}%
+                  {activeMarket.externalRef?.volumeUsd ? (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        Poly {formatCompactUsd(activeMarket.externalRef.volumeUsd)}
                       </span>
-                    </button>
-                  );
-                })}
-                {(hiddenRowCount > 0 || showAllRows) && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllRows((v) => !v)}
-                    className="btn-crisp h-8 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1 bg-[var(--hw-shell-elevated)] text-[var(--hw-muted)] hover:text-[#ffffff] hover:bg-[#2a2a2a] transition-colors duration-150"
+                    </>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <span>
+                    {activeMarket.isOnchain
+                      ? `Vault ${volDisplay}`
+                      : activeMarket.externalRef?.volumeUsd
+                        ? `Poly ${formatCompactUsd(activeMarket.externalRef.volumeUsd)}`
+                        : getLiveContextLine(activeMarket)}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {activeMarket.status === "vault"
+                      ? "Upcoming"
+                      : `Closes in ${formatCountdown(activeMarket.remainingSec)}`}
+                  </span>
+                </>
+              )}
+              {activeMarket.isOnchain && activeMarket.onchainMarketPda && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <a
+                    href={solscanAccountUrl(
+                      activeMarket.onchainMarketPda,
+                      activeMarket.onchainNetwork ?? network
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--accent-primary)] transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
                   >
-                    <span>
-                      {showAllRows ? "Show fewer" : `+${hiddenRowCount} more`}
-                    </span>
-                  </button>
-                )}
-              </div>
-            )}
+                    <span>Solscan</span>
+                    <ExternalLink
+                      className="w-3.5 h-3.5"
+                      strokeWidth={1.5}
+                      aria-hidden="true"
+                    />
+                  </a>
+                </>
+              )}
+            </div>
+            </div>
           </div>
 
-          {/* Embedded Live Probability Curve (World-inspired Hero Chart) */}
-          <HeroProbabilityChart
-            history={activeMarket.history}
-            currentProb={prob}
-            label={`${activeMarket.lambLabel} · Live pm-AMM curve`}
-          />
+          <div className="shrink-0 text-right">
+            <div className="font-display text-3xl sm:text-4xl font-semibold text-[var(--ink-primary)] leading-none tabular-nums">
+              {yesPctWhole}
+              <span className="text-base font-medium text-[var(--yes-text)] ml-0.5">
+                %
+              </span>
+            </div>
+            <div className="text-[13px] text-[var(--ink-muted)] mt-1 max-w-32 truncate">
+              {activeMarket.lambLabel}
+            </div>
+          </div>
         </div>
 
-        {/* Bottom Instrument Bar: 24-LED Meter + Hardware Action Keys */}
-        <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-4 items-center pt-1 border-t border-white/10">
-          <div className="space-y-1.5 min-w-0">
-            <div className="flex items-baseline justify-between gap-2 text-xs">
-              <span className="font-display text-2xl font-semibold text-[#ffffff] leading-none tabular-nums">
-                {yesPctWhole}
-                <span className="text-sm text-[var(--hw-signal)] ml-0.5">%</span>
-                <span className="text-xs font-sans font-normal text-[var(--hw-muted)] ml-2">
-                  {activeMarket.lambLabel}
-                </span>
-              </span>
-              <span className="font-mono-num text-[var(--hw-muted)]">
-                24-bar pm-AMM gauge
-              </span>
-            </div>
-            <div
-              className="grid grid-cols-[repeat(24,minmax(0,1fr))] gap-0.5 h-4"
-              aria-hidden="true"
-            >
-              {LED_SEGMENT_INDICES.map((idx) => (
-                <span
-                  key={idx}
-                  className={`rounded-xs h-full ${
-                    idx < litTicks ? "hw-led-lit" : "bg-[var(--hw-tick-off)]"
-                  }`}
-                />
-              ))}
-            </div>
-          </div>
+        {/* Live Term-Structure Curve (for Multi-Expiry Groups) or Dual-Line Live Curve */}
+        <HeroProbabilityChart
+          history={activeMarket.history}
+          currentProb={prob}
+          label={`${activeMarket.lambLabel} pm-AMM curve`}
+          yesLabel={activeMarket.lambLabel}
+          noLabel={activeMarket.wolfLabel}
+          termPoints={
+            isGroup && item.rows.length >= 2
+              ? item.rows.slice(0, 6).map((row) => ({
+                  label: formatCompactOptionLabel(row.shortLabel),
+                  prob: row.market.yesProb,
+                  active: row.market.id === activeMarket.id,
+                }))
+              : undefined
+          }
+        />
 
-          <div className="grid grid-cols-2 gap-2 sm:min-w-72">
+        {/* Interactive Multi-Option Strike / Date Pills */}
+        {isGroup && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {visibleRows.map((row) => {
+              const isSelected = row.market.id === activeMarket.id;
+              const rowPct = Math.round(
+                safeProb(row.market.yesProb, 0.5) * 100
+              );
+              const compactLabel = formatCompactOptionLabel(row.shortLabel);
+              return (
+                <button
+                  key={row.market.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  title={row.market.question}
+                  onClick={() => setSelectedRowId(row.market.id)}
+                  className={`btn-crisp h-8 px-3 rounded-full text-[13px] font-mono-num inline-flex items-center gap-1.5 max-w-full border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 ${
+                    isSelected
+                      ? "bg-[var(--cta-bg)] border-[var(--cta-bg)] text-[var(--cta-ink)] font-semibold"
+                      : "bg-[var(--bg-elevated)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+                  }`}
+                >
+                  <span className="truncate">{compactLabel}</span>
+                  <span
+                    className={
+                      isSelected
+                        ? "text-[#090b0f]/75 shrink-0"
+                        : "text-[var(--ink-muted)] shrink-0"
+                    }
+                  >
+                    {rowPct}%
+                  </span>
+                </button>
+              );
+            })}
+            {(hiddenRowCount > 0 || showAllRows) && (
+              <button
+                type="button"
+                onClick={() => setShowAllRows((v) => !v)}
+                className="btn-crisp h-8 px-3 rounded-full text-[13px] font-medium inline-flex items-center bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+              >
+                {showAllRows ? "Show fewer" : `+${hiddenRowCount} more`}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Crisp 2-Button Execution Row + Open Arena */}
+        <div className="pt-4 border-t border-[var(--border-hairline)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="grid grid-cols-2 gap-2.5 flex-1 sm:max-w-md">
             <button
               type="button"
               title={`Buy Yes at ${yesCents}¢ (${yesMult} payout)`}
               onClick={() => onOpenArena(activeMarket.id, "YES")}
-              className="btn-crisp h-11 rounded-full bg-[var(--hw-signal)] hover:bg-[var(--hw-signal-hover)] text-[#141414] px-4 text-xs font-semibold inline-flex items-center justify-between gap-2"
+              className="btn-crisp h-11 rounded-full bg-[var(--yes)] hover:bg-[var(--yes-hover)] text-[#090b0f] px-4 text-sm font-semibold inline-flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50"
             >
               <span>Yes · {yesCents}¢</span>
               <span className="font-mono-num">{yesMult}</span>
@@ -1953,72 +2217,98 @@ function TrendingSpotlight({
               type="button"
               title={`Buy No at ${noCents}¢ (${noMult} payout)`}
               onClick={() => onOpenArena(activeMarket.id, "NO")}
-              className="btn-crisp h-11 rounded-full bg-[#ffffff] hover:bg-[#e6e5e1] text-[#141414] px-4 text-xs font-semibold inline-flex items-center justify-between gap-2"
+              className="btn-crisp h-11 rounded-full bg-[var(--no-muted)] hover:bg-[#f43f5e]/24 text-[var(--no-text)] border border-[var(--no-border)] px-4 text-sm font-semibold inline-flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50"
             >
               <span>No · {noCents}¢</span>
               <span className="font-mono-num">{noMult}</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => onOpenArena(activeMarket.id)}
+            className="btn-crisp h-11 px-3.5 rounded-xl text-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+          >
+            <span>Open arena</span>
+            <ArrowUpRight
+              className="w-4 h-4"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          </button>
         </div>
       </div>
 
-      {/* Right: World-Inspired Ranked Trending Playlist (1..6) */}
+      {/* Right Ranked Trending Playlist — Distinct Separated Card */}
       <aside
         aria-label="Ranked trending markets"
-        className="hw-tile rounded-3xl p-4 flex flex-col justify-between gap-2"
+        className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-hairline)] p-4 sm:p-5 flex flex-col gap-2.5 min-w-0"
       >
-        <div className="px-2 pt-1 pb-2 flex items-center justify-between text-xs border-b border-white/10">
-          <span className="font-medium text-[#ffffff]">Trending playlist</span>
-          <span className="font-mono-num text-[var(--hw-muted)]">
+        <div className="px-2 pb-2.5 flex items-center justify-between border-b border-[var(--border-hairline)]">
+          <span className="text-sm font-semibold text-[var(--ink-primary)]">
+            Trending
+          </span>
+          <span className="font-mono-num text-[13px] text-[var(--ink-muted)]">
             {playlist.length} active
           </span>
         </div>
 
-        <div className="flex-1 flex flex-col justify-between gap-1">
+        <div className="flex-1 flex flex-col divide-y divide-[var(--border-hairline)]/60">
           {playlist.map((entry, idx) => {
             const isSelected = entry.id === item.id;
             const summary = getPlaylistItemSummary(entry);
             return (
-              <button
-                key={entry.id}
-                type="button"
-                onClick={() => {
-                  setSelectedItemId(entry.id);
-                  setSelectedRowId(null);
-                  setShowAllRows(false);
-                }}
-                className={`btn-crisp w-full text-left px-3 py-2.5 rounded-2xl flex items-center gap-3 transition-colors duration-150 ${
-                  isSelected
-                    ? "bg-[var(--hw-shell-elevated)] ring-1 ring-white/10"
-                    : "hover:bg-white/5"
-                }`}
-              >
-                <span
-                  className={`font-mono-num text-xs w-4 shrink-0 text-center ${
+              <div key={entry.id} className="py-1 first:pt-0 last:pb-0">
+                <button
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    setSelectedItemId(entry.id);
+                    setSelectedRowId(null);
+                    setShowAllRows(false);
+                  }}
+                  className={`btn-crisp relative w-full text-left px-3 py-2.5 rounded-xl flex items-center gap-3 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 ${
                     isSelected
-                      ? "text-[var(--hw-signal)] font-semibold"
-                      : "text-[var(--hw-muted)]"
+                      ? "bg-[var(--bg-elevated)]"
+                      : "hover:bg-[var(--bg-hover)]"
                   }`}
                 >
-                  {idx + 1}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-medium text-[#ffffff] truncate">
-                    {summary.title}
-                  </div>
-                  <div className="text-xs text-[var(--hw-muted)] truncate flex items-center gap-1.5 mt-0.5">
-                    {summary.isLiveBadge && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--hw-signal)] shrink-0" />
-                    )}
-                    <span className="truncate font-mono-num">
+                  {isSelected && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-2.5 bottom-2.5 w-0.5 rounded-full bg-[var(--accent-primary)]"
+                    />
+                  )}
+                  <span
+                    className={`font-mono-num text-[13px] w-4 shrink-0 text-center ${
+                      isSelected
+                        ? "text-[var(--yes-text)] font-semibold"
+                        : "text-[var(--ink-muted)]"
+                    }`}
+                  >
+                    {idx + 1}
+                  </span>
+                  {entry.kind === "group" ? (
+                    <AssetBadge asset={entry.asset} size="sm" />
+                  ) : (
+                    <MarketAvatar market={entry.market} size="sm" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div
+                      translate={summary.hasTokenTicker ? "no" : undefined}
+                      className="text-sm font-medium text-[var(--ink-primary)] truncate"
+                    >
+                      {summary.title}
+                    </div>
+                    <div className="text-[13px] text-[var(--ink-muted)] truncate font-mono-num mt-0.5">
                       {summary.subtitle}
-                    </span>
+                    </div>
                   </div>
-                </div>
-                <span className="font-mono-num text-sm font-semibold text-[#ffffff] shrink-0">
-                  {summary.probPct}%
-                </span>
-              </button>
+                  <span className="font-mono-num text-sm font-semibold text-[var(--ink-primary)] shrink-0">
+                    {summary.probPct}%
+                  </span>
+                </button>
+              </div>
             );
           })}
         </div>
@@ -2035,32 +2325,31 @@ function MicroMarketsStrip({
   onOpenArena: (id: string, side?: "YES" | "NO") => void;
 }) {
   return (
-    <section aria-label="Micro-markets 5m to 15m" className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-        <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-[var(--hw-signal)] animate-live-dot shrink-0" />
-          <h2 className="font-display text-base font-semibold text-[var(--ink-primary)]">
+    <section
+      aria-label="Micro-markets 5m to 15m"
+      className="border-t border-[var(--border-hairline)] pt-6 space-y-4"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <h2 className="font-display text-base font-semibold text-[var(--ink-primary)] text-balance">
             Micro-markets
           </h2>
-          <span className="text-xs text-[var(--ink-muted)] font-mono-num">
+          <span className="text-[13px] text-[var(--ink-muted)] font-mono-num">
             5m–15m rolling · Same-feed settlement
           </span>
         </div>
-        <span className="text-xs text-[var(--ink-muted)] font-mono-num">
-          Min 300s pm-AMM compliant
+        <span className="text-[13px] text-[var(--ink-muted)] font-mono-num">
+          Min 300s <span className="whitespace-nowrap">pm-AMM</span> compliant
         </span>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {markets.map((m) => {
           const prob = safeProb(m.yesProb, 0.5);
           const pct = Math.round(prob * 100);
           const yesMult = formatPayoutMultiplier(prob);
           const noMult = formatPayoutMultiplier(1 - prob);
           const tokenFeed = m.liveFeed.kind === "tokens" ? m.liveFeed : null;
-          const title = tokenFeed
-            ? `${tokenFeed.assetA.symbol} vs ${tokenFeed.assetB.symbol}`
-            : getShortMarketTitle(m);
           const windowTag = m.isOnchain
             ? "On-chain micro"
             : m.categoryLabel || "5m micro";
@@ -2068,44 +2357,65 @@ function MicroMarketsStrip({
           return (
             <article
               key={m.id}
-              className="hw-card rounded-2xl p-4 flex flex-col justify-between gap-3"
+              className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-hairline)] hover:border-[var(--border-strong)] p-4 flex flex-col justify-between gap-3.5 transition-colors duration-150"
             >
               <div className="space-y-1.5 min-w-0">
-                <div className="flex items-center justify-between gap-2 text-xs font-mono-num text-[var(--ink-muted)]">
-                  <span className="inline-flex items-center gap-1.5 text-[var(--hw-signal-ink)] font-medium truncate">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--hw-signal)] shrink-0" />
-                    <span className="truncate">{windowTag}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <MarketAvatar market={m} size="sm" />
+                    <h3 className="text-sm font-semibold text-[var(--ink-primary)] leading-snug min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenArena(m.id)}
+                        className="text-left w-full truncate hover:text-[var(--yes-text)] transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+                      >
+                        {tokenFeed ? (
+                          <span translate="no">
+                            {tokenFeed.assetA.symbol} vs {tokenFeed.assetB.symbol}
+                          </span>
+                        ) : (
+                          getShortMarketTitle(m)
+                        )}
+                      </button>
+                    </h3>
+                  </div>
+                  <span className="font-mono-num text-[13px] font-medium text-[var(--yes-text)] shrink-0">
+                    {formatCountdown(m.remainingSec)}
                   </span>
-                  <span className="shrink-0">{formatCountdown(m.remainingSec)}</span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onOpenArena(m.id)}
-                  className="text-left text-sm font-semibold text-[var(--ink-primary)] hover:text-[var(--hw-signal-ink)] transition-colors duration-150 line-clamp-2 w-full"
-                >
-                  {title}
-                </button>
+                <div className="flex items-center justify-between gap-2 text-[13px] font-mono-num text-[var(--ink-muted)]">
+                  <span className="truncate">{windowTag}</span>
+                </div>
 
-                <p className="text-xs text-[var(--ink-secondary)] truncate font-mono-num">
-                  {tokenFeed
-                    ? `${tokenFeed.assetA.symbol} ${tokenFeed.assetA.changePct >= 0 ? "+" : ""}${tokenFeed.assetA.changePct.toFixed(1)}% vs ${tokenFeed.assetB.symbol} ${tokenFeed.assetB.changePct >= 0 ? "+" : ""}${tokenFeed.assetB.changePct.toFixed(1)}%`
-                    : getLiveContextLine(m)}
+                <p className="text-[13px] text-[var(--ink-secondary)] truncate font-mono-num">
+                  {tokenFeed ? (
+                    <>
+                      <span translate="no">{tokenFeed.assetA.symbol}</span>{" "}
+                      {tokenFeed.assetA.changePct >= 0 ? "+" : ""}
+                      {tokenFeed.assetA.changePct.toFixed(1)}% vs{" "}
+                      <span translate="no">{tokenFeed.assetB.symbol}</span>{" "}
+                      {tokenFeed.assetB.changePct >= 0 ? "+" : ""}
+                      {tokenFeed.assetB.changePct.toFixed(1)}%
+                    </>
+                  ) : (
+                    getLiveContextLine(m)
+                  )}
                 </p>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="h-1.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-[var(--hw-signal)]"
+                    className="h-full rounded-full bg-[var(--yes)]"
                     style={{ width: `${pct}%` }}
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => onOpenArena(m.id, "YES")}
-                    className="btn-crisp h-8 rounded-full bg-[var(--hw-signal-soft)] hover:bg-[#ffe3d8] text-[var(--hw-signal-ink)] px-2.5 text-xs font-medium inline-flex items-center justify-between gap-1"
+                    className="btn-crisp h-9 rounded-full bg-[var(--yes-muted)] hover:bg-[#22c55e]/25 border border-[var(--yes-border)] text-[var(--yes-text)] px-3 text-[13px] font-medium inline-flex items-center justify-between gap-1 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
                   >
                     <span>Yes {pct}%</span>
                     <span className="font-mono-num">{yesMult}</span>
@@ -2113,7 +2423,7 @@ function MicroMarketsStrip({
                   <button
                     type="button"
                     onClick={() => onOpenArena(m.id, "NO")}
-                    className="btn-crisp h-8 rounded-full bg-[var(--bg-subtle)] hover:bg-[#dad8d0] text-[var(--ink-primary)] px-2.5 text-xs font-medium inline-flex items-center justify-between gap-1"
+                    className="btn-crisp h-9 rounded-full bg-[var(--no-muted)] hover:bg-[#f43f5e]/24 border border-[var(--no-border)] text-[var(--no-text)] px-3 text-[13px] font-medium inline-flex items-center justify-between gap-1 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
                   >
                     <span>No</span>
                     <span className="font-mono-num">{noMult}</span>
@@ -2128,7 +2438,7 @@ function MicroMarketsStrip({
   );
 }
 
-/* ===================== POLYMARKET-STYLE MULTI-OPTION EVENT CARD (WARM IVORY) ===================== */
+/* ===================== MULTI-OPTION EVENT CARD (GALLERY WHITE) ===================== */
 function MultiOptionEventCard({
   event,
   network,
@@ -2147,85 +2457,70 @@ function MultiOptionEventCard({
       : formatCompactUsd(event.totalVolumeUsdc);
 
   return (
-    <article className="hw-card rounded-3xl p-5 flex flex-col justify-between gap-3.5">
-      {/* Header + Title */}
-      <div className="space-y-2 min-w-0">
-        <div className="flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)] min-w-0">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                event.isOnchain ? "bg-[var(--hw-signal)]" : "bg-[var(--ink-muted)]"
-              }`}
-            />
-            <span className="font-medium text-[var(--ink-secondary)] truncate">
-              {event.isOnchain ? "On-chain" : "Multi-option"} · {event.rows.length} pools
+    <article className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-hairline)] hover:border-[var(--border-strong)] p-5 flex flex-col gap-3.5 transition-colors duration-150">
+      {/* Asset Avatar + Title + Quiet Metadata */}
+      <div className="flex items-start gap-3 min-w-0">
+        <AssetBadge asset={event.asset} size="md" />
+        <div className="space-y-1 min-w-0 flex-1">
+          <h2
+            title={event.title}
+            className="font-display text-base font-semibold text-[var(--ink-primary)] leading-snug line-clamp-2 break-words text-balance"
+          >
+            {event.title}
+          </h2>
+          <div className="flex items-center justify-between gap-2 text-[13px] text-[var(--ink-muted)] font-mono-num min-w-0">
+            <span className="truncate">
+              {event.isOnchain ? "On-chain" : "Multi-option"} · {event.rows.length}{" "}
+              pools
+            </span>
+            <span className="shrink-0 whitespace-nowrap">
+              {event.isOnchain ? `Vault ${volDisplay}` : volDisplay}
             </span>
           </div>
-          <span className="font-mono-num shrink-0 whitespace-nowrap">
-            {event.isOnchain ? `Vault ${volDisplay}` : volDisplay}
-          </span>
         </div>
-
-        <h2
-          title={event.title}
-          className="font-display text-base sm:text-lg font-semibold text-[var(--ink-primary)] leading-snug line-clamp-2 break-words"
-        >
-          {event.title}
-        </h2>
       </div>
 
-      {/* Multi-Option Rows */}
-      <div className="divide-y divide-[var(--border-hairline)] flex-1">
+      {/* Multi-Option Rows (No Nested Interactive Controls) */}
+      <div className="divide-y divide-[var(--border-hairline)]/70">
         {visibleRows.map((row) => {
           const prob = safeProb(row.market.yesProb, 0.5);
           const pct = Math.round(prob * 100);
           const yesMult = formatPayoutMultiplier(prob);
           const noMult = formatPayoutMultiplier(1 - prob);
+          const compactLabel = formatCompactOptionLabel(row.shortLabel);
           return (
             <div
               key={row.market.id}
-              role="button"
-              tabIndex={0}
-              onClick={() => onOpenArena(row.market.id)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onOpenArena(row.market.id);
-                }
-              }}
-              className="py-2 first:pt-0.5 last:pb-0.5 flex items-center justify-between gap-2 hover:bg-[var(--bg-hover)]/60 -mx-2 px-2 rounded-lg transition-colors duration-150 cursor-pointer"
+              className="py-2 first:pt-0.5 last:pb-0.5 flex items-center justify-between gap-2"
             >
-              <span
+              <button
+                type="button"
                 title={row.market.question}
-                className="text-xs font-medium text-[var(--ink-primary)] truncate min-w-0 flex-1"
+                onClick={() => onOpenArena(row.market.id)}
+                className="flex items-center justify-between gap-2 min-w-0 flex-1 text-left rounded-lg py-1 px-1.5 -mx-1.5 hover:bg-[var(--bg-hover)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
               >
-                {row.shortLabel}
-              </span>
-
-              <span className="font-mono-num text-xs font-semibold text-[var(--ink-primary)] w-9 text-right shrink-0">
-                {pct}%
-              </span>
+                <span className="text-sm font-medium text-[var(--ink-primary)] truncate min-w-0 flex-1">
+                  {compactLabel}
+                </span>
+                <span className="font-mono-num text-sm font-semibold text-[var(--ink-primary)] shrink-0">
+                  {pct}%
+                </span>
+              </button>
 
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   title={`Buy Yes at ${(prob * 100).toFixed(1)}¢ (${yesMult})`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenArena(row.market.id, "YES");
-                  }}
-                  className="btn-crisp h-7 px-2.5 rounded-full bg-[var(--hw-signal-soft)] hover:bg-[var(--hw-signal)] border border-[var(--hw-signal-border)] hover:border-[var(--hw-signal)] text-[var(--hw-signal-ink)] hover:text-[#141414] font-mono-num text-xs font-medium whitespace-nowrap"
+                  onClick={() => onOpenArena(row.market.id, "YES")}
+                  className="btn-crisp h-8 px-2.5 rounded-full bg-[var(--yes-muted)] hover:bg-[#22c55e]/25 border border-[var(--yes-border)] text-[var(--yes-text)] font-mono-num text-[13px] font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
                 >
                   Yes {yesMult}
                 </button>
                 <button
                   type="button"
                   title={`Buy No at ${((1 - prob) * 100).toFixed(1)}¢ (${noMult})`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenArena(row.market.id, "NO");
-                  }}
-                  className="btn-crisp h-7 px-2.5 rounded-full bg-[var(--bg-elevated)] hover:bg-[#141414] text-[var(--ink-primary)] hover:text-[#ffffff] font-mono-num text-xs font-medium whitespace-nowrap"
+                  onClick={() => onOpenArena(row.market.id, "NO")}
+                  className="btn-crisp h-8 px-2.5 rounded-full bg-[var(--no-muted)] hover:bg-[#f43f5e]/24 border border-[var(--no-border)] text-[var(--no-text)] font-mono-num text-[13px] font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
                 >
                   No {noMult}
                 </button>
@@ -2235,20 +2530,23 @@ function MultiOptionEventCard({
         })}
       </div>
 
-      {/* Footer / Expand Toggle */}
-      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-hairline)] text-xs font-mono-num text-[var(--ink-muted)]">
+      {/* Unified Footer */}
+      <div className="mt-auto flex items-center justify-between gap-2 pt-2.5 border-t border-[var(--border-hairline)] text-[13px] font-mono-num text-[var(--ink-muted)]">
         {hiddenCount > 0 || expanded ? (
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] font-sans font-medium"
+            className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] font-sans font-medium rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
           >
-            <span>{expanded ? "Show fewer" : `+${hiddenCount} more outcomes`}</span>
+            <span>
+              {expanded ? "Show fewer" : `+${hiddenCount} more outcomes`}
+            </span>
             <ChevronDown
               className={`w-3.5 h-3.5 transition-transform duration-150 ${
                 expanded ? "rotate-180" : ""
               }`}
               strokeWidth={1.5}
+              aria-hidden="true"
             />
           </button>
         ) : (
@@ -2263,10 +2561,14 @@ function MultiOptionEventCard({
             )}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--hw-signal-ink)] transition-colors duration-150"
+            className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--accent-primary)] transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
           >
             <span>Solscan</span>
-            <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+            <ExternalLink
+              className="w-3.5 h-3.5"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
           </a>
         )}
       </div>
@@ -2274,7 +2576,7 @@ function MultiOptionEventCard({
   );
 }
 
-/* ===================== CALM WARM-IVORY SINGLE MARKET CARD ===================== */
+/* ===================== GALLERY WHITE SINGLE MARKET CARD ===================== */
 function MarketCard({
   market,
   network,
@@ -2290,7 +2592,6 @@ function MarketCard({
   const noCents = ((1 - prob) * 100).toFixed(1);
   const yesMult = formatPayoutMultiplier(prob);
   const noMult = formatPayoutMultiplier(1 - prob);
-  const litTicks = Math.max(1, Math.min(20, Math.round(prob * 20)));
   const volMeta = formatHonestVolume(market);
   const sourceTag = market.isOnchain
     ? "On-chain"
@@ -2300,150 +2601,121 @@ function MarketCard({
   const contextLine = getLiveContextLine(market);
 
   return (
-    <article
-      role="button"
-      tabIndex={0}
-      onClick={() => onOpenArena(market.id)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onOpenArena(market.id);
-        }
-      }}
-      className="hw-card rounded-3xl p-5 flex flex-col justify-between gap-4 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hw-signal)]"
-    >
-      {/* 1. Source Indicator + Countdown */}
-      <div className="space-y-2.5 min-w-0">
-        <div className="flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)] min-w-0">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                market.isOnchain
-                  ? "bg-[var(--hw-signal)]"
-                  : "bg-[var(--ink-muted)]"
-              }`}
-            />
-            <span className="truncate font-medium text-[var(--ink-secondary)]">
-              {sourceTag}
-            </span>
-            {!market.isOnchain && (
-              <span className="text-[var(--ink-muted)] shrink-0 whitespace-nowrap">
-                · Paper
-              </span>
-            )}
-          </div>
-
-          <span className="font-mono-num text-[var(--ink-muted)] whitespace-nowrap shrink-0">
-            {market.status === "vault"
-              ? "Upcoming"
-              : formatCountdown(market.remainingSec)}
-          </span>
-        </div>
-
-        {/* 2. Question + Live Context */}
-        <div className="space-y-1 min-w-0">
-          <h2
-            title={market.question}
-            className="font-display text-base sm:text-lg font-semibold text-[var(--ink-primary)] leading-snug line-clamp-2 break-words min-h-12"
-          >
-            {market.question}
-          </h2>
-          {!market.isOnchain && (
-            <p
-              title={contextLine}
-              className="font-mono-num text-xs text-[var(--ink-muted)] truncate"
+    <article className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-hairline)] hover:border-[var(--border-strong)] p-5 flex flex-col justify-between gap-4 transition-colors duration-150">
+      {/* 1. Asset/Team Avatar + Title + Quiet Metadata */}
+      <div className="space-y-3 min-w-0">
+        <div className="flex items-start gap-3 min-w-0">
+          <MarketAvatar market={market} size="md" />
+          <div className="space-y-1.5 min-w-0 flex-1">
+            <h2
+              title={market.question}
+              className="font-display text-base font-semibold text-[var(--ink-primary)] leading-snug break-words text-balance"
             >
-              {contextLine}
-            </p>
-          )}
-        </div>
-
-        {/* 3. Crisp Percentage Readout + Real Metric */}
-        <div className="flex items-baseline justify-between gap-2 pt-0.5 min-w-0">
-          <div className="font-display text-3xl font-semibold text-[var(--ink-primary)] leading-none tabular-nums">
-            {yesPctWhole}
-            <span className="text-base text-[var(--hw-signal-ink)] ml-0.5">%</span>
-          </div>
-
-          <div className="flex items-center gap-2 font-mono-num text-xs text-[var(--ink-muted)] min-w-0">
-            <span className="truncate">
-              {market.isOnchain
-                ? `Vault ${volMeta.value}`
-                : volMeta.value !== "—"
-                  ? volMeta.value
-                  : "Ref odds"}
-            </span>
-            {market.isOnchain && market.onchainMarketPda && (
-              <a
-                href={solscanAccountUrl(
-                  market.onchainMarketPda,
-                  market.onchainNetwork ?? network
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => e.stopPropagation()}
-                title={`View ${market.onchainMarketPda} on Solscan`}
-                aria-label="View pool on Solscan"
-                className="text-[var(--ink-secondary)] hover:text-[var(--hw-signal-ink)] shrink-0 transition-colors duration-150"
+              <button
+                type="button"
+                onClick={() => onOpenArena(market.id)}
+                className="text-left w-full line-clamp-2 hover:text-[var(--yes-text)] transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
               >
-                <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} />
-              </a>
+                {market.question}
+              </button>
+            </h2>
+
+            <div className="flex items-center justify-between gap-2 text-[13px] text-[var(--ink-muted)] font-mono-num min-w-0">
+              <span className="truncate">
+                {sourceTag}
+                {!market.isOnchain ? " · Paper" : ""}
+              </span>
+              <span className="whitespace-nowrap shrink-0">
+                {market.status === "vault"
+                  ? "Upcoming"
+                  : formatCountdown(market.remainingSec)}
+              </span>
+            </div>
+
+            {!market.isOnchain && (
+              <p
+                title={contextLine}
+                className="font-mono-num text-[13px] text-[var(--ink-secondary)] truncate"
+              >
+                {contextLine}
+              </p>
             )}
           </div>
+        </div>
+
+        {/* 2. Architectural Percentage Readout + Volume */}
+        <div className="flex items-baseline justify-between gap-2 min-w-0">
+          <div className="font-display text-2xl font-semibold text-[var(--ink-primary)] leading-none tabular-nums">
+            {yesPctWhole}
+            <span className="text-sm font-medium text-[var(--yes-text)] ml-0.5">
+              %
+            </span>
+          </div>
+
+          <span className="font-mono-num text-[13px] text-[var(--ink-muted)] truncate">
+            {market.isOnchain
+              ? `Vault ${volMeta.value}`
+              : volMeta.value || "Ref odds"}
+          </span>
         </div>
       </div>
 
-      {/* 4. Calm 20-Tick Dieter Rams Scale (Charcoal + Single Signal Orange Tip) + Low-Fatigue Pills */}
+      {/* 3. Sleek Proportional Bar + Emerald/Rose Binary Pills + Unified Footer */}
       <div className="space-y-3">
         <div
-          className="grid grid-cols-[repeat(20,minmax(0,1fr))] gap-0.5 h-3.5"
+          className="h-1.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden"
           aria-hidden="true"
         >
-          {CARD_TICK_INDICES.map((idx) => {
-            const isTip = idx === litTicks - 1;
-            const isLit = idx < litTicks;
-            return (
-              <span
-                key={idx}
-                className={`rounded-xs h-full ${
-                  isTip
-                    ? "bg-[var(--hw-signal)]"
-                    : isLit
-                      ? "bg-[#1c1c1a]"
-                      : "bg-[var(--bg-elevated)]"
-                }`}
-              />
-            );
-          })}
+          <div
+            className="h-full rounded-full bg-[var(--yes)]"
+            style={{ width: `${yesPctWhole}%` }}
+          />
         </div>
 
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             title={`Buy Yes at ${yesCents}¢ (${yesMult} payout)`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenArena(market.id, "YES");
-            }}
-            className="btn-crisp h-10 rounded-full bg-[var(--hw-signal-soft)] hover:bg-[var(--hw-signal)] border border-[var(--hw-signal-border)] hover:border-[var(--hw-signal)] text-[var(--hw-signal-ink)] hover:text-[#141414] px-3.5 text-xs font-semibold inline-flex items-center justify-between gap-2"
+            onClick={() => onOpenArena(market.id, "YES")}
+            className="btn-crisp h-10 rounded-full bg-[var(--yes-muted)] hover:bg-[#22c55e]/25 border border-[var(--yes-border)] text-[var(--yes-text)] px-3.5 text-sm font-medium inline-flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
           >
             <span>Yes</span>
-            <span className="font-mono-num">{yesMult}</span>
+            <span className="font-mono-num text-[13px]">{yesMult}</span>
           </button>
 
           <button
             type="button"
             title={`Buy No at ${noCents}¢ (${noMult} payout)`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenArena(market.id, "NO");
-            }}
-            className="btn-crisp h-10 rounded-full bg-[var(--bg-elevated)] hover:bg-[#141414] text-[var(--ink-primary)] hover:text-[#ffffff] px-3.5 text-xs font-semibold inline-flex items-center justify-between gap-2"
+            onClick={() => onOpenArena(market.id, "NO")}
+            className="btn-crisp h-10 rounded-full bg-[var(--no-muted)] hover:bg-[#f43f5e]/24 border border-[var(--no-border)] text-[var(--no-text)] px-3.5 text-sm font-medium inline-flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
           >
             <span>No</span>
-            <span className="font-mono-num">{noMult}</span>
+            <span className="font-mono-num text-[13px]">{noMult}</span>
           </button>
         </div>
+
+        {market.isOnchain && market.onchainMarketPda && (
+          <div className="pt-2.5 border-t border-[var(--border-hairline)] flex items-center justify-between gap-2 text-[13px] font-mono-num text-[var(--ink-muted)]">
+            <span className="whitespace-nowrap">Solana pm-AMM</span>
+            <a
+              href={solscanAccountUrl(
+                market.onchainMarketPda,
+                market.onchainNetwork ?? network
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`View ${market.onchainMarketPda} on Solscan`}
+              className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--accent-primary)] transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+            >
+              <span>Solscan</span>
+              <ExternalLink
+                className="w-3.5 h-3.5"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+            </a>
+          </div>
+        )}
       </div>
     </article>
   );

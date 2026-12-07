@@ -347,8 +347,8 @@ function PrivyEnabledWalletProvider({
     const mainnetRpc = getSolanaRpcUrl("mainnet");
     return {
       appearance: {
-        theme: "light" as const,
-        accentColor: "#ff4f17" as const,
+        theme: "dark" as const,
+        accentColor: "#22c55e" as const,
         walletChainType: "solana-only" as const,
         landingHeader: "Connect to Kindred",
         loginMessage: "Trade live binary pm-AMM pools on Solana.",

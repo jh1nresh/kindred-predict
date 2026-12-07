@@ -204,7 +204,7 @@ export function TopNav({
         message:
           err instanceof Error && err.message
             ? err.message
-            : "Devnet airdrop failed — try the faucet link below.",
+            : "Devnet airdrop failed. Try the faucet link below.",
       });
     } finally {
       setAirdropping(false);
@@ -223,32 +223,36 @@ export function TopNav({
   };
 
   return (
-    <header className="sticky top-0 z-40 safe-top border-b border-[var(--border-hairline)] bg-[var(--bg-void)]/92 backdrop-blur-md">
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-4">
-        {/* Left: Emblem + Wordmark + Segmented Hardware Pill Navigation */}
-        <div className="flex items-center gap-4 sm:gap-6 min-w-0">
+    <header className="sticky top-0 z-40 safe-top bg-[#090b0f]/92 backdrop-blur-md border-b border-[var(--border-hairline)]">
+      <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2.5 sm:gap-4">
+        {/* Left: Emblem + Wordmark + Connected Segmented Navigation */}
+        <div className="flex items-center gap-2.5 sm:gap-5 min-w-0">
           <button
             type="button"
             onClick={onGoMarkets}
             aria-label="Kindred home"
-            className="flex items-center gap-2.5 shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
+            className="flex items-center gap-2.5 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-void)]"
           >
             <KindredEmblem className="w-7 h-7" />
-            <span className="hidden sm:inline font-display text-lg font-semibold text-[var(--ink-primary)] leading-none">
+            <span
+              translate="no"
+              className="hidden sm:inline font-display text-lg font-semibold tracking-tight text-[var(--ink-primary)] leading-none"
+            >
               Kindred
             </span>
           </button>
 
           <nav
-            className="flex items-center gap-0.5 sm:gap-1 p-1 rounded-full bg-[var(--bg-elevated)] shrink-0"
+            className="flex items-center gap-0.5 p-1 rounded-full bg-[var(--bg-elevated)] shrink-0"
             aria-label="Primary"
           >
             <button
               type="button"
               onClick={onGoMarkets}
-              className={`rounded-full px-2.5 sm:px-3.5 py-1 text-xs font-medium transition-colors duration-150 ${
+              aria-current={activeView === "lobby" ? "page" : undefined}
+              className={`rounded-full px-3 sm:px-3.5 py-1 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
                 activeView === "lobby"
-                  ? "bg-[var(--cta-bg)] text-[var(--cta-ink)]"
+                  ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs"
                   : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               }`}
             >
@@ -257,18 +261,19 @@ export function TopNav({
             <button
               type="button"
               onClick={onGoPortfolio}
-              className={`rounded-full px-2.5 sm:px-3.5 py-1 text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ${
+              aria-current={activeView === "portfolio" ? "page" : undefined}
+              className={`rounded-full px-3 sm:px-3.5 py-1 text-sm font-medium inline-flex items-center gap-1.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
                 activeView === "portfolio"
-                  ? "bg-[var(--cta-bg)] text-[var(--cta-ink)]"
+                  ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs"
                   : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               }`}
             >
               <span>Portfolio</span>
               {positionCount > 0 && (
                 <span
-                  className={`h-4 min-w-4 px-1 rounded-full font-mono-num text-xs inline-flex items-center justify-center leading-none ${
+                  className={`h-5 min-w-5 px-1.5 rounded-full font-mono-num text-[13px] inline-flex items-center justify-center leading-none ${
                     activeView === "portfolio"
-                      ? "bg-[var(--hw-signal)] text-[#141414]"
+                      ? "bg-[var(--yes-muted)] text-[var(--yes-text)] border border-[var(--yes-border)]"
                       : "bg-[var(--bg-surface)] text-[var(--ink-primary)]"
                   }`}
                 >
@@ -282,54 +287,64 @@ export function TopNav({
             <button
               type="button"
               onClick={onOpenCreate}
-              className="hidden md:inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-[var(--hw-signal-ink)] bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] transition-colors duration-150"
+              className="hidden md:inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium text-[var(--yes-text)] bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
             >
               <span>Curator · New market</span>
             </button>
           )}
         </div>
 
-        {/* Center / Right: Compact Search + Utility Controls + Single Primary Wallet CTA */}
-        <div className="flex items-center gap-2.5 min-w-0">
+        {/* Center / Right: Pill Search + Network Toggle + Attribution + Wallet CTA */}
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           {/* Search Input with / Keycap */}
-          <div className="hidden sm:flex items-center h-9 w-48 lg:w-60 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus-within:border-[var(--border-strong)] px-3 gap-2 transition-colors duration-150">
+          <div className="hidden sm:flex items-center h-9 w-48 lg:w-64 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus-within:border-[var(--accent-primary)] focus-within:ring-2 focus-within:ring-[var(--accent-primary)]/30 px-3 gap-2 transition-[border-color,box-shadow] duration-150">
+            <label htmlFor="top-nav-market-search" className="sr-only">
+              Search markets
+            </label>
             <Search
               className="w-4 h-4 text-[var(--ink-muted)] shrink-0"
               strokeWidth={1.5}
               aria-hidden="true"
             />
             <input
+              id="top-nav-market-search"
+              name="market-search"
               ref={searchInputRef}
-              type="text"
+              type="search"
               enterKeyHint="search"
+              autoComplete="off"
               autoCapitalize="none"
               autoCorrect="off"
+              spellCheck={false}
               value={searchQuery}
               onChange={(e) => {
                 if (activeView !== "lobby") onGoMarkets();
                 onSearchChange(e.target.value);
               }}
-              placeholder="Search markets"
+              placeholder="Search markets…"
               aria-label="Search markets"
-              className="w-full min-w-0 bg-transparent text-base sm:text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+              className="w-full min-w-0 bg-transparent text-base sm:text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
             />
             {searchQuery ? (
               <button
                 type="button"
                 onClick={() => onSearchChange("")}
                 aria-label="Clear search"
-                className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition-colors duration-150"
+                className="rounded-full p-0.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
               >
-                <X className="w-3.5 h-3.5" strokeWidth={1.5} />
+                <X className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
               </button>
             ) : (
-              <kbd className="inline-flex items-center justify-center h-5 min-w-5 px-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-hairline)] font-mono-num text-xs text-[var(--ink-muted)] leading-none">
+              <kbd
+                aria-hidden="true"
+                className="inline-flex items-center justify-center h-5 min-w-5 px-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-hairline)] font-mono-num text-[13px] text-[var(--ink-muted)] leading-none"
+              >
                 /
               </kbd>
             )}
           </div>
 
-          {/* Quiet Devnet / Mainnet Toggle */}
+          {/* Connected Devnet / Mainnet Segmented Toggle */}
           <div
             role="group"
             aria-label="Solana network"
@@ -337,8 +352,9 @@ export function TopNav({
           >
             <button
               type="button"
+              aria-pressed={network === "devnet"}
               onClick={() => handleSwitchNetwork("devnet")}
-              className={`h-full px-3 rounded-full text-xs font-mono-num font-medium transition-colors duration-150 ${
+              className={`h-full px-3 rounded-full text-[13px] font-mono-num font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
                 network === "devnet"
                   ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs"
                   : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -348,8 +364,9 @@ export function TopNav({
             </button>
             <button
               type="button"
+              aria-pressed={network === "mainnet"}
               onClick={() => handleSwitchNetwork("mainnet")}
-              className={`h-full px-3 rounded-full text-xs font-mono-num font-medium transition-colors duration-150 ${
+              className={`h-full px-3 rounded-full text-[13px] font-mono-num font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
                 network === "mainnet"
                   ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs"
                   : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -359,7 +376,7 @@ export function TopNav({
             </button>
           </div>
 
-          <span className="hidden xl:inline text-xs text-[var(--ink-muted)] whitespace-nowrap">
+          <span className="hidden xl:inline text-[13px] text-[var(--ink-muted)] whitespace-nowrap">
             Data by CoinGecko API
           </span>
 
@@ -370,9 +387,9 @@ export function TopNav({
               onClick={onOpenCreate}
               aria-label="Curator: New market"
               title="Curator: Create pm-AMM market"
-              className="btn-crisp md:hidden h-10 w-10 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center justify-center text-[var(--kindred-lamb)] shrink-0"
+              className="btn-crisp md:hidden h-9 w-9 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center justify-center text-[var(--accent-primary)] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
             >
-              <Plus className="w-4 h-4" strokeWidth={1.5} />
+              <Plus className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
             </button>
           )}
 
@@ -391,7 +408,7 @@ export function TopNav({
                     ? "Sign in with Privy or Solana wallet"
                     : "Connect Solana wallet"
               }
-              className="btn-crisp h-10 sm:h-9 max-w-60 px-3 sm:px-4 rounded-full bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] text-xs font-medium whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
+              className="btn-crisp h-9 max-w-44 sm:max-w-60 px-3.5 sm:px-4 rounded-full bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] text-sm font-semibold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-void)]"
             >
               {authenticated ? (
                 <>
@@ -399,7 +416,10 @@ export function TopNav({
                     {compactUsdc} · {shortAddress ?? "Paper"}
                   </span>
                   {shortAddress && (
-                    <span className="hidden sm:inline text-xs opacity-80 border-l border-white/20 pl-1.5">
+                    <span
+                      translate="no"
+                      className="hidden sm:inline text-[13px] opacity-75 border-l border-[var(--cta-ink)]/20 pl-1.5"
+                    >
                       {modeLabel}
                     </span>
                   )}
@@ -408,6 +428,7 @@ export function TopNav({
                       menuOpen ? "rotate-180" : ""
                     }`}
                     strokeWidth={1.5}
+                    aria-hidden="true"
                   />
                 </>
               ) : (
@@ -419,23 +440,24 @@ export function TopNav({
               <div
                 role="dialog"
                 aria-label="Wallet menu"
-                className="modal-panel-enter absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-xl overflow-hidden z-50"
+                className="modal-panel-enter absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-xl z-50"
               >
                 {/* Header: Mode + Network */}
                 <div className="px-4 py-3 border-b border-[var(--border-hairline)] flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span
+                      aria-hidden="true"
                       className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                         walletMode === "demo"
                           ? "bg-[var(--ink-muted)]"
-                          : "bg-[var(--kindred-lamb)]"
+                          : "bg-[var(--yes)]"
                       }`}
                     />
-                    <span className="text-xs font-medium text-[var(--ink-primary)] truncate">
+                    <span className="text-[13px] font-medium text-[var(--ink-primary)] truncate">
                       {getWalletModeDetail(walletMode)}
                     </span>
                   </div>
-                  <span className="font-mono-num text-xs text-[var(--ink-muted)] shrink-0">
+                  <span className="font-mono-num text-[13px] text-[var(--ink-muted)] shrink-0">
                     {network === "devnet" ? "Devnet" : "Mainnet"}
                   </span>
                 </div>
@@ -446,7 +468,8 @@ export function TopNav({
                     <div className="flex items-center justify-between gap-2">
                       <span
                         title={address}
-                        className="font-mono-num text-xs text-[var(--ink-primary)] truncate min-w-0"
+                        translate="no"
+                        className="font-mono-num text-[13px] text-[var(--ink-primary)] truncate min-w-0"
                       >
                         {shortenAddress(address, 6)}
                       </span>
@@ -454,16 +477,24 @@ export function TopNav({
                         <button
                           type="button"
                           onClick={handleCopyAddress}
-                          className="btn-crisp h-8 sm:h-7 px-2 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center gap-1 text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                          className="btn-crisp h-8 sm:h-7 px-2 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center gap-1 text-[13px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
                         >
                           {copied ? (
                             <>
-                              <Check className="w-3.5 h-3.5 text-[var(--yes-text)]" strokeWidth={1.5} />
+                              <Check
+                                className="w-3.5 h-3.5 text-[var(--yes-text)]"
+                                strokeWidth={1.5}
+                                aria-hidden="true"
+                              />
                               <span>Copied</span>
                             </>
                           ) : (
                             <>
-                              <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />
+                              <Copy
+                                className="w-3.5 h-3.5"
+                                strokeWidth={1.5}
+                                aria-hidden="true"
+                              />
                               <span>Copy</span>
                             </>
                           )}
@@ -472,36 +503,41 @@ export function TopNav({
                           href={solscanAccountUrl(address, network)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="btn-crisp h-8 sm:h-7 px-2 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center gap-1 text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                          className="btn-crisp h-8 sm:h-7 px-2 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center gap-1 text-[13px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
                         >
-                          <span>Solscan</span>
-                          <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+                          <span translate="no">Solscan</span>
+                          <ExternalLink
+                            className="w-3 h-3"
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                          />
                         </a>
                       </div>
                     </div>
                   </div>
                 ) : (
-                  <div className="px-4 py-3 border-b border-[var(--border-hairline)] text-xs text-[var(--ink-muted)] leading-relaxed">
+                  <div className="px-4 py-3 border-b border-[var(--border-hairline)] text-[13px] text-[var(--ink-muted)] leading-relaxed">
                     Simulated paper account active. Connect Phantom or configure Privy to sign live Solana transactions.
                   </div>
                 )}
 
                 {/* Balances + Refresh */}
                 <div className="px-4 py-3 border-b border-[var(--border-hairline)] space-y-2">
-                  <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center justify-between text-[13px]">
                     <span className="text-[var(--ink-muted)]">Balances</span>
                     {address && (
                       <button
                         type="button"
                         onClick={handleRefreshBalances}
                         disabled={refreshingBalances}
-                        className="inline-flex items-center gap-1 text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded text-[13px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
                       >
                         <RefreshCw
                           className={`w-3.5 h-3.5 ${
-                            refreshingBalances ? "animate-spin" : ""
+                            refreshingBalances ? "motion-safe:animate-spin" : ""
                           }`}
                           strokeWidth={1.5}
+                          aria-hidden="true"
                         />
                         <span>Refresh</span>
                       </button>
@@ -510,7 +546,10 @@ export function TopNav({
 
                   <div className="grid grid-cols-2 gap-2">
                     <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] px-3 py-2 min-w-0">
-                      <div className="text-xs text-[var(--ink-muted)]">
+                      <div
+                        translate="no"
+                        className="text-[13px] text-[var(--ink-muted)]"
+                      >
                         {usdcSymbol}
                       </div>
                       <div
@@ -521,13 +560,18 @@ export function TopNav({
                       </div>
                     </div>
                     <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] px-3 py-2 min-w-0">
-                      <div className="text-xs text-[var(--ink-muted)]">SOL</div>
+                      <div
+                        translate="no"
+                        className="text-[13px] text-[var(--ink-muted)]"
+                      >
+                        SOL
+                      </div>
                       <div className="font-mono-num text-sm font-medium text-[var(--ink-primary)] mt-0.5 truncate">
                         {address
                           ? solBalance !== null
                             ? `${safeNumber(solBalance, 0).toFixed(3)} SOL`
-                            : "Loading..."
-                          : "—"}
+                            : "Loading…"
+                          : "N/A"}
                       </div>
                     </div>
                   </div>
@@ -535,7 +579,9 @@ export function TopNav({
 
                 {/* Mobile Network Switcher inside Popover */}
                 <div className="md:hidden px-4 py-3 border-b border-[var(--border-hairline)] flex items-center justify-between gap-2">
-                  <span className="text-xs text-[var(--ink-muted)]">Network</span>
+                  <span className="text-[13px] text-[var(--ink-muted)]">
+                    Network
+                  </span>
                   <div
                     role="group"
                     aria-label="Solana network"
@@ -543,10 +589,11 @@ export function TopNav({
                   >
                     <button
                       type="button"
+                      aria-pressed={network === "devnet"}
                       onClick={() => handleSwitchNetwork("devnet")}
-                      className={`h-full px-2.5 rounded-md text-xs font-mono-num font-medium transition-colors duration-150 ${
+                      className={`h-full px-2.5 rounded-md text-[13px] font-mono-num font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
                         network === "devnet"
-                          ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
+                          ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs"
                           : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
                       }`}
                     >
@@ -554,10 +601,11 @@ export function TopNav({
                     </button>
                     <button
                       type="button"
+                      aria-pressed={network === "mainnet"}
                       onClick={() => handleSwitchNetwork("mainnet")}
-                      className={`h-full px-2.5 rounded-md text-xs font-mono-num font-medium transition-colors duration-150 ${
+                      className={`h-full px-2.5 rounded-md text-[13px] font-mono-num font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
                         network === "mainnet"
-                          ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
+                          ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs"
                           : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
                       }`}
                     >
@@ -569,7 +617,7 @@ export function TopNav({
                 {/* Devnet Faucet Actions */}
                 {network === "devnet" && (
                   <div className="px-4 py-3 border-b border-[var(--border-hairline)] space-y-2">
-                    <div className="text-xs text-[var(--ink-muted)]">
+                    <div className="text-[13px] text-[var(--ink-muted)]">
                       Devnet funding
                     </div>
                     <div className="grid grid-cols-2 gap-2">
@@ -582,11 +630,15 @@ export function TopNav({
                             ? "Request Devnet mUSDC and 1 SOL drip"
                             : "Connect a Solana wallet to airdrop on Devnet"
                         }
-                        className="btn-crisp h-9 sm:h-8 px-2.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[var(--ink-primary)] disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="btn-crisp h-9 sm:h-8 px-2.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] inline-flex items-center justify-center gap-1.5 text-[13px] font-medium text-[var(--ink-primary)] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
                       >
-                        <Droplets className="w-3.5 h-3.5 text-[var(--kindred-lamb)] shrink-0" strokeWidth={1.5} />
+                        <Droplets
+                          className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0"
+                          strokeWidth={1.5}
+                          aria-hidden="true"
+                        />
                         <span className="truncate">
-                          {airdropping ? "Funding..." : "Airdrop 1 SOL"}
+                          {airdropping ? "Funding…" : "Airdrop 1 SOL"}
                         </span>
                       </button>
 
@@ -594,17 +646,22 @@ export function TopNav({
                         href={PM_AMM_DEVNET_APP_URL}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="btn-crisp h-9 sm:h-8 px-2.5 rounded-lg bg-[var(--bg-void)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center justify-center gap-1 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                        className="btn-crisp h-9 sm:h-8 px-2.5 rounded-lg bg-[var(--bg-void)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center justify-center gap-1 text-[13px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
                       >
                         <span className="truncate">mUSDC faucet</span>
-                        <ExternalLink className="w-3 h-3 shrink-0" strokeWidth={1.5} />
+                        <ExternalLink
+                          className="w-3 h-3 shrink-0"
+                          strokeWidth={1.5}
+                          aria-hidden="true"
+                        />
                       </a>
                     </div>
 
                     {airdropStatus && (
                       <div
                         role="status"
-                        className={`rounded-lg px-2.5 py-2 border text-xs leading-snug ${
+                        aria-live="polite"
+                        className={`rounded-lg px-2.5 py-2 border text-[13px] leading-snug ${
                           airdropStatus.ok
                             ? "bg-[var(--yes-muted)] border-[var(--yes-border)] text-[var(--yes-text)]"
                             : "bg-[var(--no-muted)] border-[var(--no-border)] text-[var(--no-text)]"
@@ -617,10 +674,14 @@ export function TopNav({
                               href={airdropStatus.txUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 underline"
+                              className="inline-flex items-center gap-1 underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
                             >
                               <span>View on Solscan</span>
-                              <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+                              <ExternalLink
+                                className="w-3 h-3"
+                                strokeWidth={1.5}
+                                aria-hidden="true"
+                              />
                             </a>
                           )}
                           {!airdropStatus.ok && (
@@ -628,10 +689,14 @@ export function TopNav({
                               href={SOLANA_FAUCET_URL}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 underline"
+                              className="inline-flex items-center gap-1 underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
                             >
                               <span>Solana faucet</span>
-                              <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+                              <ExternalLink
+                                className="w-3 h-3"
+                                strokeWidth={1.5}
+                                aria-hidden="true"
+                              />
                             </a>
                           )}
                         </div>
@@ -641,7 +706,11 @@ export function TopNav({
                 )}
 
                 {walletError && (
-                  <div className="px-4 py-2 border-b border-[var(--border-hairline)] text-xs text-[var(--no-text)] break-words">
+                  <div
+                    role="alert"
+                    aria-live="polite"
+                    className="px-4 py-2 border-b border-[var(--border-hairline)] text-[13px] text-[var(--no-text)] break-words"
+                  >
                     {walletError}
                   </div>
                 )}
@@ -651,9 +720,13 @@ export function TopNav({
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="btn-crisp w-full h-9 sm:h-8 px-3 rounded-lg hover:bg-[var(--bg-hover)] inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                    className="btn-crisp w-full h-9 sm:h-8 px-3 rounded-lg hover:bg-[var(--bg-hover)] inline-flex items-center justify-center gap-1.5 text-[13px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
                   >
-                    <LogOut className="w-3.5 h-3.5" strokeWidth={1.5} />
+                    <LogOut
+                      className="w-3.5 h-3.5"
+                      strokeWidth={1.5}
+                      aria-hidden="true"
+                    />
                     <span>{privyEnabled ? "Sign out" : "Disconnect"}</span>
                   </button>
                 </div>
