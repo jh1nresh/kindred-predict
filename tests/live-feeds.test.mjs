@@ -206,7 +206,8 @@ test("live-feeds invariant: in-flight deduplication, cache reuse, and malformed 
     assert.ok(tokenMarket, "Expected live coingecko market");
     assert.ok(!tokenMarket.slug.startsWith("-vs-"), `Slug must not be empty: ${tokenMarket.slug}`);
     assert.ok(!tokenMarket.slug.includes("-vs--"), `Slug must not have empty tokenB: ${tokenMarket.slug}`);
-    assert.equal(tokenMarket.slug, "jup-vs-ray-1h");
+    assert.equal(tokenMarket.slug, "jup-vs-ray-5m");
+    assert.equal(tokenMarket.totalDurationSec, 300);
     assert.ok(Number.isFinite(tokenMarket.yesProb));
     if (tokenMarket.liveFeed.kind === "tokens") {
       assert.equal(tokenMarket.liveFeed.assetA.symbol, "JUP");
@@ -228,7 +229,13 @@ test("live-feeds invariant: in-flight deduplication, cache reuse, and malformed 
         assert.equal(m.volumeUsdc, 0, `ESPN paper market ${m.id} must not fabricate Kindred volume`);
         assert.equal(m.tradersCount, 0, `ESPN paper market ${m.id} must not fabricate trader counts`);
       }
-      assert.notEqual(m.category, "poker", "Healthy live feeds must not inject hardcoded mock poker market");
+      if (m.category === "poker") {
+        assert.equal(m.volumeUsdc, 0, `WSOP broadcast preview ${m.id} must not fabricate volume`);
+        assert.equal(m.tradersCount, 0, `WSOP broadcast preview ${m.id} must not fabricate trader counts`);
+        assert.equal(m.viewersCount, 0, `WSOP broadcast preview ${m.id} must not fabricate viewer counts`);
+        assert.equal(m.streamUrl, "https://kick.com/wsop", "WSOP broadcast arena must point to official stream");
+      }
+      assert.notEqual(m.id, "esports-t1-geng", "Healthy live feeds must not inject hardcoded mock esports market");
       assert.notEqual(m.id, "cg-nvda-tsla-rwa", "Healthy live feeds must not inject hardcoded mock RWA market");
     }
   } finally {
@@ -499,7 +506,8 @@ test("fetchCoinGeckoTokenSprints: enforces hygiene, stablecoin/wrapped exclusion
     assert.equal(market.liveFeed.kind, "tokens");
     assert.equal(market.liveFeed.assetA.symbol, "ORCA");
     assert.equal(market.liveFeed.assetB.symbol, "GRASS");
-    assert.equal(market.slug, "orca-vs-grass-1h");
+    assert.equal(market.slug, "orca-vs-grass-5m");
+    assert.equal(market.totalDurationSec, 300);
   } finally {
     globalThis.fetch = origFetch;
     resetLiveFeedsCache();

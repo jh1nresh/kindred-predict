@@ -459,6 +459,24 @@ export function LiveStage({ market }: LiveStageProps) {
         </div>
       )}
 
+      {/* 2D Live Sports Telemetry Pitch / Court Visualizer (Same-Feed ESPN, Zero DRM) */}
+      {liveFeed.kind === "sports" && !isVideoVisible && (
+        <SportsTelemetryStage
+          homeCode={liveFeed.homeTeam.code}
+          homeName={liveFeed.homeTeam.name}
+          homeScore={liveFeed.homeTeam.score}
+          awayCode={liveFeed.awayTeam.code}
+          awayName={liveFeed.awayTeam.name}
+          awayScore={liveFeed.awayTeam.score}
+          clockLabel={liveFeed.clockLabel}
+          yesProb={prob}
+          remainingSec={market.remainingSec}
+          totalDurationSec={market.totalDurationSec}
+          latestPlay={liveFeed.playByPlay[0]?.text ?? liveFeed.momentumNote}
+          isLive={isLive}
+        />
+      )}
+
       {/* Default-Open Dual-Line Token Race Chart (Tokens / CoinGecko 1v1) */}
       {isRaceChartVisible && (
         <TokenRaceExpanded
@@ -473,6 +491,179 @@ export function LiveStage({ market }: LiveStageProps) {
         />
       )}
     </section>
+  );
+}
+
+function SportsTelemetryStage({
+  homeCode,
+  homeName,
+  homeScore,
+  awayCode,
+  awayName,
+  awayScore,
+  clockLabel,
+  yesProb,
+  remainingSec,
+  totalDurationSec,
+  latestPlay,
+  isLive,
+}: {
+  homeCode: string;
+  homeName: string;
+  homeScore: number;
+  awayCode: string;
+  awayName: string;
+  awayScore: number;
+  clockLabel: string;
+  yesProb: number;
+  remainingSec: number;
+  totalDurationSec: number;
+  latestPlay: string;
+  isLive: boolean;
+}) {
+  const safeHome = safeNumber(homeScore, 0);
+  const safeAway = safeNumber(awayScore, 0);
+  const clampedProb = Math.min(0.95, Math.max(0.05, yesProb));
+  const markerX = 28 + clampedProb * 544;
+  const elapsedFrac = Math.min(
+    1,
+    Math.max(0.04, 1 - safeNumber(remainingSec, 0) / Math.max(1, safeNumber(totalDurationSec, 3600)))
+  );
+  const homePct = Math.round(clampedProb * 100);
+  const awayPct = 100 - homePct;
+
+  return (
+    <div className="border-t border-[var(--border-hairline)] bg-[var(--hw-shell)] text-[#ffffff] px-4 py-4 space-y-3">
+      {/* Top Scoreboard Telemetry Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-[var(--hw-signal)] shrink-0" />
+            <span className="text-sm font-medium text-[#ffffff] truncate max-w-36">
+              {homeName}
+            </span>
+            <span className="font-mono-num text-xl font-semibold text-[#ffffff]">
+              {safeHome}
+            </span>
+          </div>
+          <span className="text-xs font-mono-num text-[var(--hw-muted)]">vs</span>
+          <div className="flex items-center gap-2">
+            <span className="font-mono-num text-xl font-semibold text-[#d4d4ce]">
+              {safeAway}
+            </span>
+            <span className="text-sm font-medium text-[#d4d4ce] truncate max-w-36">
+              {awayName}
+            </span>
+            <span className="w-2.5 h-2.5 rounded-full bg-[#ffffff]/50 shrink-0" />
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 text-xs font-mono-num text-[var(--hw-muted)]">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--hw-shell-elevated)] text-[#ffffff]">
+            {isLive && (
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--hw-signal)] animate-live-dot" />
+            )}
+            <span>{clockLabel || (isLive ? "Live" : "Scheduled")}</span>
+          </span>
+          <span>Same-feed ESPN telemetry</span>
+        </div>
+      </div>
+
+      {/* 2D Hardware Telemetry Track (Live Win-Prob Momentum Position) */}
+      <div className="rounded-2xl bg-[var(--hw-shell-elevated)] border border-white/5 px-3 py-3 space-y-2">
+        <svg
+          viewBox="0 0 600 68"
+          className="w-full h-16 overflow-visible"
+          role="img"
+          aria-label={`Live 2D match telemetry: ${homeCode} ${homePct}% vs ${awayCode} ${awayPct}%`}
+        >
+          {/* Outer Court / Pitch Field */}
+          <rect
+            x="16"
+            y="8"
+            width="568"
+            height="52"
+            rx="12"
+            fill="#141414"
+            stroke="rgba(255,255,255,0.12)"
+            strokeWidth="1.2"
+          />
+          {/* Halfway line & center circle */}
+          <line
+            x1="300"
+            y1="8"
+            x2="300"
+            y2="60"
+            stroke="rgba(255,255,255,0.16)"
+            strokeDasharray="3 3"
+          />
+          <circle
+            cx="300"
+            cy="34"
+            r="14"
+            fill="none"
+            stroke="rgba(255,255,255,0.12)"
+            strokeWidth="1"
+          />
+          {/* Zone yard / court ticks */}
+          {[158, 442].map((x) => (
+            <line
+              key={x}
+              x1={x}
+              y1="14"
+              x2={x}
+              y2="54"
+              stroke="rgba(255,255,255,0.08)"
+              strokeDasharray="2 4"
+            />
+          ))}
+          {/* Live momentum trail from center to current probability coordinate */}
+          <line
+            x1="300"
+            y1="34"
+            x2={markerX}
+            y2="34"
+            stroke="#ff4f17"
+            strokeWidth="3"
+            strokeLinecap="round"
+            opacity="0.85"
+          />
+          {/* Live animated pulse marker */}
+          <circle cx={markerX} cy="34" r="11" fill="rgba(255,79,23,0.22)" />
+          <circle cx={markerX} cy="34" r="5.5" fill="#ff4f17" stroke="#ffffff" strokeWidth="1.5" />
+          {/* Side labels */}
+          <text
+            x="28"
+            y="24"
+            fill="#9b9992"
+            fontSize="10"
+            fontFamily="ui-monospace, monospace"
+          >
+            {awayCode} {awayPct}%
+          </text>
+          <text
+            x="572"
+            y="24"
+            textAnchor="end"
+            fill="#ff4f17"
+            fontSize="10"
+            fontFamily="ui-monospace, monospace"
+          >
+            {homeCode} {homePct}%
+          </text>
+        </svg>
+
+        {/* Window / Game Clock Progress + Latest Telemetry Play */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-[#d4d4ce] truncate max-w-lg">
+            {latestPlay || "Live ESPN scoreboard and win-probability telemetry active."}
+          </span>
+          <span className="font-mono-num text-[var(--hw-muted)] shrink-0">
+            Window {Math.round(elapsedFrac * 100)}% elapsed · {formatCountdown(remainingSec)} left
+          </span>
+        </div>
+      </div>
+    </div>
   );
 }
 
