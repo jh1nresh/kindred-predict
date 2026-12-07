@@ -90,7 +90,7 @@ function formatFriendlySolanaError(err: unknown): string {
     lower.includes("min_output") ||
     lower.includes("exceeded")
   ) {
-    return "Slippage exceeded — retry with fresh quote";
+    return "Slippage exceeded. Retry with a fresh quote.";
   }
 
   if (
@@ -103,7 +103,7 @@ function formatFriendlySolanaError(err: unknown): string {
   }
 
   if (lower.includes("expired") || lower.includes("resolved")) {
-    return "Market closed — swaps unavailable";
+    return "Market closed. Swaps unavailable.";
   }
 
   return raw;
@@ -218,7 +218,7 @@ export function TradeTicket({
     if (isLiveOnchain && market.onchainMarketPda && address) {
       setIsSubmitting(true);
       showStatus(
-        { message: "Confirming on Solana...", tone: "pending" },
+        { message: "Confirming on Solana…", tone: "pending" },
         null
       );
 
@@ -290,7 +290,7 @@ export function TradeTicket({
       if (isSubmitting) return;
       setIsSubmitting(true);
       showStatus(
-        { message: "Confirming on Solana...", tone: "pending" },
+        { message: "Confirming on Solana…", tone: "pending" },
         null
       );
       try {
@@ -340,7 +340,7 @@ export function TradeTicket({
       if (isSubmitting || lpUsdcIn <= 0 || lpUsdcIn > safeBalance) return;
       setIsSubmitting(true);
       showStatus(
-        { message: "Confirming on Solana...", tone: "pending" },
+        { message: "Confirming on Solana…", tone: "pending" },
         null
       );
       try {
@@ -395,12 +395,12 @@ export function TradeTicket({
         : 0;
 
   const renderStatusSlot = (fallbackLeft: React.ReactNode, fallbackRight: React.ReactNode) => (
-    <div className="h-9 flex items-center">
+    <div className="h-9 flex items-center" aria-live="polite" aria-atomic="true">
       {status ? (
         <div
           role="status"
           title={status.message}
-          className={`toast-enter w-full h-9 flex items-center justify-between gap-2 px-3 rounded-lg border text-xs font-mono-num ${
+          className={`toast-enter w-full h-9 flex items-center justify-between gap-2 px-3 rounded-lg border text-[13px] font-mono-num ${
             status.tone === "yes"
               ? "bg-[var(--yes-muted)] border-[var(--yes-border)] text-[var(--yes-text)]"
               : status.tone === "no" || status.tone === "error"
@@ -410,11 +410,11 @@ export function TradeTicket({
         >
           <span className="inline-flex items-center gap-2 min-w-0 truncate">
             {status.tone === "pending" ? (
-              <Loader2 className="w-4 h-4 animate-spin shrink-0 text-[var(--kindred-lamb)]" strokeWidth={1.5} />
+              <Loader2 className="w-4 h-4 motion-safe:animate-spin shrink-0 text-[var(--accent-primary)]" strokeWidth={1.5} aria-hidden="true" />
             ) : status.tone === "error" ? (
-              <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.5} />
+              <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             ) : (
-              <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.5} />
+              <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             )}
             <span className="truncate">{status.message}</span>
           </span>
@@ -424,15 +424,15 @@ export function TradeTicket({
               href={status.txUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 shrink-0 font-sans font-medium underline underline-offset-2 hover:opacity-80"
+              className="inline-flex items-center gap-1 shrink-0 font-sans font-medium underline underline-offset-2 hover:opacity-80 rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
             >
               <span>Solscan</span>
-              <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+              <ExternalLink className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
             </a>
           )}
         </div>
       ) : (
-        <div className="w-full flex items-center justify-between gap-2 text-xs font-mono-num text-[var(--ink-muted)]">
+        <div className="w-full flex items-center justify-between gap-2 text-[13px] font-mono-num text-[var(--ink-muted)]">
           {fallbackLeft}
           {fallbackRight}
         </div>
@@ -465,7 +465,7 @@ export function TradeTicket({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setTicketTab(tab.id)}
-                  className={`py-3 text-sm font-medium border-b-2 transition-colors duration-150 ${
+                  className={`py-3 text-sm font-medium border-b-2 transition-colors duration-150 rounded-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                     active
                       ? "border-[var(--ink-primary)] text-[var(--ink-primary)]"
                       : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
@@ -478,8 +478,8 @@ export function TradeTicket({
           </div>
 
           {isLiveOnchain ? (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--kindred-lamb)] whitespace-nowrap shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-[var(--kindred-lamb)]" />
+            <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--yes-text)] whitespace-nowrap shrink-0">
+              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--yes)]" />
               <span>On-chain</span>
             </span>
           ) : (
@@ -489,7 +489,7 @@ export function TradeTicket({
                   ? "Connect a Privy or Phantom Solana wallet to trade this pool live on-chain"
                   : "Simulated paper execution on live market odds"
               }
-              className="px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--ink-muted)] whitespace-nowrap shrink-0"
+              className="text-[13px] font-medium text-[var(--ink-muted)] whitespace-nowrap shrink-0"
             >
               Paper mode
             </span>
@@ -501,9 +501,9 @@ export function TradeTicket({
           <div className="p-4 space-y-4 min-h-104 flex flex-col justify-between">
             {/* Crisp Binary Outcome Selector */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
+              <div className="flex items-center justify-between text-[13px] text-[var(--ink-muted)]">
                 <span>Outcome</span>
-                <span className="font-mono tabular-nums">1 share pays $1.00</span>
+                <span className="font-mono-num">1 share pays $1.00</span>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -511,14 +511,14 @@ export function TradeTicket({
                   type="button"
                   onClick={() => onSelectSide("YES")}
                   aria-pressed={selectedSide === "YES"}
-                  className={`btn-crisp min-w-0 overflow-hidden rounded-lg p-3 text-left border focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] ${
+                  className={`btn-crisp min-w-0 overflow-hidden rounded-lg p-3 text-left border focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                     selectedSide === "YES"
                       ? "bg-[var(--yes-muted)] border-[var(--yes-border)]"
                       : "bg-[var(--bg-elevated)] border-[var(--border-hairline)] hover:bg-[var(--bg-hover)]"
                   }`}
                 >
                   <div
-                    className={`text-xs font-medium ${
+                    className={`text-[13px] font-medium ${
                       selectedSide === "YES"
                         ? "text-[var(--yes-text)]"
                         : "text-[var(--ink-secondary)]"
@@ -527,7 +527,7 @@ export function TradeTicket({
                     Yes
                   </div>
                   <div
-                    className={`font-mono-num text-xl font-medium mt-1 ${
+                    className={`font-mono-num text-xl font-semibold mt-1 ${
                       selectedSide === "YES"
                         ? "text-[var(--yes-text)]"
                         : "text-[var(--ink-primary)]"
@@ -537,7 +537,7 @@ export function TradeTicket({
                   </div>
                   <div
                     title={market.lambLabel}
-                    className="text-xs text-[var(--ink-muted)] truncate mt-1"
+                    className="text-[13px] text-[var(--ink-muted)] truncate mt-1"
                   >
                     {market.lambLabel}
                   </div>
@@ -547,14 +547,14 @@ export function TradeTicket({
                   type="button"
                   onClick={() => onSelectSide("NO")}
                   aria-pressed={selectedSide === "NO"}
-                  className={`btn-crisp min-w-0 overflow-hidden rounded-lg p-3 text-left border focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] ${
+                  className={`btn-crisp min-w-0 overflow-hidden rounded-lg p-3 text-left border focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                     selectedSide === "NO"
                       ? "bg-[var(--no-muted)] border-[var(--no-border)]"
                       : "bg-[var(--bg-elevated)] border-[var(--border-hairline)] hover:bg-[var(--bg-hover)]"
                   }`}
                 >
                   <div
-                    className={`text-xs font-medium ${
+                    className={`text-[13px] font-medium ${
                       selectedSide === "NO"
                         ? "text-[var(--no-text)]"
                         : "text-[var(--ink-secondary)]"
@@ -563,7 +563,7 @@ export function TradeTicket({
                     No
                   </div>
                   <div
-                    className={`font-mono-num text-xl font-medium mt-1 ${
+                    className={`font-mono-num text-xl font-semibold mt-1 ${
                       selectedSide === "NO"
                         ? "text-[var(--no-text)]"
                         : "text-[var(--ink-primary)]"
@@ -573,7 +573,7 @@ export function TradeTicket({
                   </div>
                   <div
                     title={market.wolfLabel}
-                    className="text-xs text-[var(--ink-muted)] truncate mt-1"
+                    className="text-[13px] text-[var(--ink-muted)] truncate mt-1"
                   >
                     {market.wolfLabel}
                   </div>
@@ -583,12 +583,12 @@ export function TradeTicket({
 
             {/* Amount (USDC) Input + Unified 4-Cell Preset Bar */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center justify-between text-[13px]">
                 <label
                   htmlFor="trade-amount-usdc"
                   className="text-[var(--ink-secondary)]"
                 >
-                  Amount ({usdcSymbol})
+                  Amount (<span translate="no">{usdcSymbol}</span>)
                 </label>
                 <span
                   title={`$${safeBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${usdcSymbol}`}
@@ -599,22 +599,25 @@ export function TradeTicket({
               </div>
 
               <div className="relative">
-                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-sm text-[var(--ink-muted)]">
+                <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono-num text-sm text-[var(--ink-muted)]">
                   $
                 </span>
                 <input
                   id="trade-amount-usdc"
+                  name="tradeAmountUsdc"
                   type="number"
                   inputMode="decimal"
                   enterKeyHint="done"
+                  autoComplete="off"
+                  spellCheck={false}
                   min={0}
                   step={1}
                   value={amountStr}
                   onChange={(e) => setAmountStr(e.target.value)}
-                  placeholder="0.00"
-                  className="w-full h-11 sm:h-10 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none pl-7 pr-16 font-mono-num text-base sm:text-sm font-medium text-[var(--ink-primary)] transition-colors duration-150"
+                  placeholder="0.00…"
+                  className="w-full h-11 sm:h-10 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 pl-7 pr-16 font-mono-num text-base sm:text-sm font-medium text-[var(--ink-primary)] transition-colors duration-150"
                 />
-                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-xs text-[var(--ink-muted)]">
+                <span translate="no" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono-num text-[13px] text-[var(--ink-muted)]">
                   {usdcSymbol}
                 </span>
               </div>
@@ -626,8 +629,9 @@ export function TradeTicket({
                     <button
                       key={preset.label}
                       type="button"
+                      aria-pressed={isActive}
                       onClick={() => setAmountStr(String(preset.value))}
-                      className={`h-10 sm:h-8 font-mono-num text-xs font-medium transition-colors duration-150 ${
+                      className={`h-10 sm:h-8 font-mono-num text-[13px] font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-primary)] ${
                         isActive
                           ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
                           : "bg-transparent text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
@@ -641,7 +645,7 @@ export function TradeTicket({
             </div>
 
             {/* Quiet Tabular Quote Breakdown */}
-            <div className="border-t border-b border-[var(--border-hairline)] py-3 space-y-2 text-xs">
+            <div className="border-t border-b border-[var(--border-hairline)] py-3 space-y-2 text-[13px]">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--ink-muted)] shrink-0">Shares</span>
                 <span className="font-mono-num text-[var(--ink-primary)] font-medium truncate">
@@ -700,12 +704,13 @@ export function TradeTicket({
                           href={market.externalRef.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)] shrink-0 transition-colors duration-150"
+                          className="inline-flex items-center gap-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)] shrink-0 rounded-sm transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                         >
                           <span>Polymarket ref</span>
                           <ExternalLink
                             className="w-3 h-3 shrink-0"
                             strokeWidth={1.5}
+                            aria-hidden="true"
                           />
                         </a>
                       ) : (
@@ -746,12 +751,12 @@ export function TradeTicket({
                 isSubmitting ||
                 (authenticated && (usdcIn <= 0 || usdcIn > safeBalance))
               }
-              className={`btn-crisp h-11 w-full px-4 truncate rounded-lg text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] ${
+              className={`btn-crisp h-11 w-full px-4 truncate rounded-lg text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-1 ${
                 !authenticated
                   ? "bg-[var(--cta-bg)] text-[var(--cta-ink)] hover:bg-[var(--cta-hover)]"
                   : selectedSide === "YES"
-                    ? "bg-[var(--hw-signal)] text-[#141414] hover:bg-[var(--hw-signal-hover)]"
-                    : "bg-[#141414] text-[#ffffff] hover:bg-[#262626]"
+                    ? "bg-[var(--yes)] text-[#090b0f] hover:bg-[var(--yes-hover)] font-semibold"
+                    : "bg-[var(--no)] text-[#ffffff] hover:bg-[var(--no-hover)] font-semibold"
               }`}
             >
               {!authenticated
@@ -759,12 +764,12 @@ export function TradeTicket({
                   ? "Sign in to trade"
                   : "Connect wallet"
                 : isSubmitting
-                  ? "Confirming on Solana..."
+                  ? "Confirming on Solana…"
                   : usdcIn > safeBalance
                     ? `Insufficient ${usdcSymbol}`
                     : selectedSide === "YES"
-                      ? `Buy Yes — ${formatCtaAmount(usdcIn)}`
-                      : `Buy No — ${formatCtaAmount(usdcIn)}`}
+                      ? `Buy Yes · ${formatCtaAmount(usdcIn)}`
+                      : `Buy No · ${formatCtaAmount(usdcIn)}`}
             </button>
 
             {/* Fixed-height status / program footer slot (zero layout shift on toast) */}
@@ -773,17 +778,18 @@ export function TradeTicket({
                 <ShieldCheck
                   className={`w-4 h-4 shrink-0 ${
                     isLiveOnchain
-                      ? "text-[var(--kindred-lamb)]"
+                      ? "text-[var(--yes-text)]"
                       : "text-[var(--ink-muted)]"
                   }`}
                   strokeWidth={1.5}
+                  aria-hidden="true"
                 />
                 <span className="truncate">
-                  PREDICT pm-AMM · {marketNetwork === "devnet" ? "Devnet" : "Mainnet"}
+                  <span translate="no">PREDICT</span> pm-AMM · {marketNetwork === "devnet" ? "Devnet" : "Mainnet"}
                 </span>
               </span>,
-              <span className="shrink-0" title={PREDICT_PROGRAM_ID}>
-                {PREDICT_PROGRAM_ID.slice(0, 4)}..{PREDICT_PROGRAM_ID.slice(-4)}
+              <span className="shrink-0" translate="no" title={PREDICT_PROGRAM_ID}>
+                {PREDICT_PROGRAM_ID.slice(0, 4)}…{PREDICT_PROGRAM_ID.slice(-4)}
               </span>
             )}
           </div>
@@ -791,19 +797,19 @@ export function TradeTicket({
 
         {/* SELL TAB */}
         {ticketTab === "sell" && (
-          <div className="p-4 space-y-4 text-xs min-h-104 flex flex-col justify-between">
+          <div className="p-4 space-y-4 text-[13px] min-h-104 flex flex-col justify-between">
             {marketPositions.length === 0 ? (
               <div className="py-4 space-y-3">
                 <div className="text-sm font-medium text-[var(--ink-primary)]">
                   No open position in this market
                 </div>
-                <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                <p className="text-[13px] text-[var(--ink-muted)] leading-relaxed">
                   Shares purchased in this arena appear here for secondary exit against the live pm-AMM pool before settlement.
                 </p>
                 <button
                   type="button"
                   onClick={() => setTicketTab("buy")}
-                  className="btn-crisp h-10 w-full rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-xs font-medium text-[var(--ink-primary)]"
+                  className="btn-crisp h-10 w-full rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-sm font-medium text-[var(--ink-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                 >
                   Switch to Buy
                 </button>
@@ -848,7 +854,7 @@ export function TradeTicket({
                           type="button"
                           disabled={isSubmitting}
                           onClick={() => void handleSellPosition(pos)}
-                          className="btn-crisp h-10 sm:h-8 px-3 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-xs font-medium text-[var(--ink-primary)] shrink-0 disabled:opacity-40"
+                          className="btn-crisp h-10 sm:h-8 px-3 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-[13px] font-medium text-[var(--ink-primary)] shrink-0 disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                         >
                           {isLiveOnchain ? "Sell on-chain" : "Preview exit"}
                         </button>
@@ -868,11 +874,11 @@ export function TradeTicket({
 
         {/* LIQUIDITY TAB */}
         {ticketTab === "liquidity" && (
-          <div className="p-4 space-y-4 text-xs min-h-104 flex flex-col justify-between">
+          <div className="p-4 space-y-4 text-[13px] min-h-104 flex flex-col justify-between">
             <div className="space-y-4">
               <p className="text-[var(--ink-secondary)] leading-relaxed">
                 Dynamic pm-AMM decays active depth with{" "}
-                <span className="font-mono text-[var(--ink-primary)]">
+                <span className="font-mono-num text-[var(--ink-primary)]">
                   L₀√((T − t)/(T − t₀))
                 </span>{" "}
                 so passive LPs earn uniform swap fees into expiry without terminal LVR drain.
@@ -884,28 +890,32 @@ export function TradeTicket({
                     htmlFor="lp-deposit-usdc"
                     className="text-[var(--ink-secondary)]"
                   >
-                    Deposit ({usdcSymbol})
+                    Deposit (<span translate="no">{usdcSymbol}</span>)
                   </label>
                   <span className="font-mono-num text-[var(--ink-muted)]">
                     Pool share {poolSharePct.toFixed(2)}%
                   </span>
                 </div>
                 <div className="relative">
-                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-sm text-[var(--ink-muted)]">
+                  <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono-num text-sm text-[var(--ink-muted)]">
                     $
                   </span>
                   <input
                     id="lp-deposit-usdc"
+                    name="lpDepositUsdc"
                     type="number"
                     inputMode="decimal"
                     enterKeyHint="done"
+                    autoComplete="off"
+                    spellCheck={false}
                     min={0}
                     step={50}
                     value={lpAmountStr}
                     onChange={(e) => setLpAmountStr(e.target.value)}
-                    className="w-full h-11 sm:h-10 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none pl-7 pr-16 font-mono-num text-base sm:text-sm font-medium text-[var(--ink-primary)] transition-colors duration-150"
+                    placeholder="100.00…"
+                    className="w-full h-11 sm:h-10 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 pl-7 pr-16 font-mono-num text-base sm:text-sm font-medium text-[var(--ink-primary)] transition-colors duration-150"
                   />
-                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-xs text-[var(--ink-muted)]">
+                  <span translate="no" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono-num text-[13px] text-[var(--ink-muted)]">
                     {usdcSymbol}
                   </span>
                 </div>
@@ -920,7 +930,7 @@ export function TradeTicket({
                 </div>
                 <div className="flex justify-between">
                   <span className="font-sans text-[var(--ink-muted)]">Active depth L(t)</span>
-                  <span className="text-[var(--kindred-lamb)] font-medium">
+                  <span className="text-[var(--accent-primary)] font-medium">
                     {formatCompactUsd(activeL)}
                   </span>
                 </div>
@@ -939,10 +949,10 @@ export function TradeTicket({
                   (isLiveOnchain && (lpUsdcIn <= 0 || lpUsdcIn > safeBalance))
                 }
                 onClick={() => void handleLiquidityAction()}
-                className="btn-crisp h-11 w-full rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-sm font-medium text-[var(--ink-primary)] disabled:opacity-40 disabled:cursor-not-allowed"
+                className="btn-crisp h-11 w-full rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-sm font-medium text-[var(--ink-primary)] disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
               >
                 {isSubmitting
-                  ? "Confirming on Solana..."
+                  ? "Confirming on Solana…"
                   : isLiveOnchain
                     ? `Deposit ${formatCtaAmount(lpUsdcIn)} on Solana`
                     : "Preview LP deposit"}
@@ -963,12 +973,12 @@ export function TradeTicket({
           aria-label="Your positions"
           className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden"
         >
-          <div className="px-4 py-3 border-b border-[var(--border-hairline)] flex items-center justify-between text-xs">
+          <div className="px-4 py-3 border-b border-[var(--border-hairline)] flex items-center justify-between text-[13px]">
             <span className="font-medium text-[var(--ink-primary)]">
               Your positions
             </span>
             <span
-              className={`font-mono tabular-nums font-medium ${
+              className={`font-mono-num font-medium ${
                 totalUnrealizedPnl >= 0
                   ? "text-[var(--yes-text)]"
                   : "text-[var(--no-text)]"
@@ -979,7 +989,7 @@ export function TradeTicket({
           </div>
 
           <div className="px-4 py-1 overflow-x-auto">
-            <table className="w-full table-fixed text-xs border-collapse">
+            <table className="w-full table-fixed text-[13px] border-collapse">
               <thead>
                 <tr className="border-b border-[var(--border-hairline)] text-[var(--ink-muted)]">
                   <th className="py-2 text-left font-normal w-14">Side</th>
@@ -988,7 +998,7 @@ export function TradeTicket({
                   <th className="py-2 text-right font-normal w-20">PnL</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-hairline)] font-mono tabular-nums">
+              <tbody className="divide-y divide-[var(--border-hairline)] font-mono-num">
                 {marketPositions.map((pos, idx) => {
                   const mark = pos.side === "YES" ? safeYes : 1 - safeYes;
                   const pnl = pos.shares * mark - pos.costUsdc;

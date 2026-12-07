@@ -69,14 +69,24 @@ export function CreateMarketModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<DeployedReceipt | null>(null);
   const seqRef = useRef(1);
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    const prevFocused =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    panelRef.current?.focus();
+
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !deploying) onClose();
     };
     window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
+    return () => {
+      window.removeEventListener("keydown", handleKey);
+      prevFocused?.focus();
+    };
   }, [open, deploying, onClose]);
 
   if (!open) return null;
@@ -335,7 +345,7 @@ export function CreateMarketModal({
           : template === "poker"
             ? "Resolves via official WSOP Paradise tournament standings."
             : "Resolves upon official final whistle.",
-      programPda: "NewP...da01",
+      programPda: "NewP…da01",
     };
 
     onCreate(newMarket);
@@ -348,23 +358,25 @@ export function CreateMarketModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-market-title"
-      className="modal-backdrop-enter fixed inset-0 z-50 flex items-center justify-center p-4 safe-bottom bg-[var(--overlay-backdrop)] backdrop-blur-xs"
+      className="modal-backdrop-enter fixed inset-0 z-50 flex items-center justify-center p-4 safe-bottom bg-[var(--overlay-backdrop)] backdrop-blur-xs overscroll-contain"
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="modal-panel-enter w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto modal-scroll rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)]"
+        className="modal-panel-enter w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain modal-scroll rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] focus:outline-none"
       >
         <div className="px-5 py-4 border-b border-[var(--border-hairline)] flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h2
               id="create-market-title"
-              className="text-base font-medium text-[var(--ink-primary)]"
+              className="font-display text-base font-semibold text-[var(--ink-primary)] text-balance"
             >
               {canDeployOnchain
                 ? "Deploy on Solana (pm-AMM)"
                 : "New pm-AMM market"}
             </h2>
-            <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+            <p className="text-[13px] text-[var(--ink-muted)] mt-0.5">
               Gaussian invariant with √(T − t) dynamic liquidity decay
             </p>
           </div>
@@ -373,20 +385,20 @@ export function CreateMarketModal({
             onClick={handleClose}
             disabled={deploying}
             aria-label="Close modal"
-            className="btn-crisp h-10 w-10 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] shrink-0 disabled:opacity-40"
+            className="btn-crisp h-10 w-10 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] shrink-0 disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           >
-            <X className="w-4 h-4" strokeWidth={1.5} />
+            <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
           </button>
         </div>
 
         {receipt ? (
-          <div className="p-5 space-y-4 text-xs">
+          <div className="p-5 space-y-4 text-[13px]">
             <div className="rounded-xl bg-[var(--yes-muted)] border border-[var(--yes-border)] p-4 space-y-2">
               <div className="flex items-center gap-2 text-sm font-medium text-[var(--yes-text)]">
-                <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.5} />
+                <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
                 <span>Market deployed on Solana</span>
               </div>
-              <p className="text-xs text-[var(--ink-primary)] leading-relaxed break-words">
+              <p className="text-[13px] text-[var(--ink-primary)] leading-relaxed break-words">
                 {receipt.question}
               </p>
             </div>
@@ -409,10 +421,10 @@ export function CreateMarketModal({
                   target="_blank"
                   rel="noopener noreferrer"
                   title={receipt.marketPda}
-                  className="inline-flex items-center gap-1 text-[var(--kindred-lamb)] hover:underline"
+                  className="inline-flex items-center gap-1 text-[var(--accent-primary)] hover:underline rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                 >
-                  <span>{shortenAddress(receipt.marketPda, 6)}</span>
-                  <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+                  <span translate="no">{shortenAddress(receipt.marketPda, 6)}</span>
+                  <ExternalLink className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
                 </a>
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -423,10 +435,10 @@ export function CreateMarketModal({
                   href={solscanTxUrl(receipt.signature, receipt.network)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[var(--ink-primary)] hover:underline"
+                  className="inline-flex items-center gap-1 text-[var(--ink-primary)] hover:underline rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                 >
-                  <span>{shortenAddress(receipt.signature, 6)}</span>
-                  <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+                  <span translate="no">{shortenAddress(receipt.signature, 6)}</span>
+                  <ExternalLink className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
                 </a>
               </div>
             </div>
@@ -434,24 +446,25 @@ export function CreateMarketModal({
             <button
               type="button"
               onClick={handleClose}
-              className="btn-crisp w-full h-11 sm:h-10 rounded-lg bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] font-medium text-sm"
+              className="btn-crisp w-full h-11 sm:h-10 rounded-lg bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] font-medium text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-1"
             >
               Open arena
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
+          <form onSubmit={handleSubmit} className="p-5 space-y-4 text-[13px]">
             {/* Execution Mode Banner */}
             <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] px-3 py-2.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span
+                  aria-hidden="true"
                   className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                     canDeployOnchain
-                      ? "bg-[var(--kindred-lamb)]"
+                      ? "bg-[var(--yes)]"
                       : "bg-[var(--ink-muted)]"
                   }`}
                 />
-                <span className="text-xs text-[var(--ink-secondary)] truncate">
+                <span className="text-[13px] text-[var(--ink-secondary)] truncate">
                   {canDeployOnchain
                     ? `Live on-chain deploy · ${network === "devnet" ? "Devnet" : "Mainnet"}`
                     : "Paper mode · Local preview arena"}
@@ -461,7 +474,7 @@ export function CreateMarketModal({
                 <button
                   type="button"
                   onClick={login}
-                  className="text-xs font-medium text-[var(--kindred-lamb)] hover:underline shrink-0"
+                  className="text-[13px] font-medium text-[var(--accent-primary)] hover:underline shrink-0 rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                 >
                   {privyEnabled ? "Sign in" : "Connect wallet"}
                 </button>
@@ -471,6 +484,7 @@ export function CreateMarketModal({
             <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
+                aria-pressed={template === "tokens"}
                 onClick={() => {
                   setTemplate("tokens");
                   setDurationMins(60);
@@ -479,7 +493,7 @@ export function CreateMarketModal({
                     `Will ${assetA} outperform ${assetB} over the next 60 minutes?`
                   );
                 }}
-                className={`btn-crisp p-3 rounded-lg border text-left ${
+                className={`btn-crisp p-3 rounded-lg border text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                   template === "tokens"
                     ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
                     : "bg-[var(--bg-void)] border-[var(--border-hairline)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)]"
@@ -488,20 +502,21 @@ export function CreateMarketModal({
                 <div className="font-medium text-[var(--ink-primary)]">
                   Token sprint
                 </div>
-                <div className="text-xs text-[var(--ink-muted)] mt-0.5">
+                <div className="text-[13px] text-[var(--ink-muted)] mt-0.5">
                   CoinGecko DEX
                 </div>
               </button>
 
               <button
                 type="button"
+                aria-pressed={template === "poker"}
                 onClick={() => {
                   setTemplate("poker");
                   setDurationMins(240);
                   setVolPct(65);
                   setQuestion("WSOP Paradise: Negreanu reaches Final Table?");
                 }}
-                className={`btn-crisp p-3 rounded-lg border text-left ${
+                className={`btn-crisp p-3 rounded-lg border text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                   template === "poker"
                     ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
                     : "bg-[var(--bg-void)] border-[var(--border-hairline)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)]"
@@ -510,20 +525,21 @@ export function CreateMarketModal({
                 <div className="font-medium text-[var(--ink-primary)]">
                   WSOP Poker
                 </div>
-                <div className="text-xs text-[var(--ink-muted)] mt-0.5">
+                <div className="text-[13px] text-[var(--ink-muted)] mt-0.5">
                   Official stream
                 </div>
               </button>
 
               <button
                 type="button"
+                aria-pressed={template === "sports"}
                 onClick={() => {
                   setTemplate("sports");
                   setDurationMins(120);
                   setVolPct(48);
                   setQuestion("Will Dortmund beat Schalke 04 in regulation?");
                 }}
-                className={`btn-crisp p-3 rounded-lg border text-left ${
+                className={`btn-crisp p-3 rounded-lg border text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                   template === "sports"
                     ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
                     : "bg-[var(--bg-void)] border-[var(--border-hairline)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)]"
@@ -532,7 +548,7 @@ export function CreateMarketModal({
                 <div className="font-medium text-[var(--ink-primary)]">
                   Live match
                 </div>
-                <div className="text-xs text-[var(--ink-muted)] mt-0.5">
+                <div className="text-[13px] text-[var(--ink-muted)] mt-0.5">
                   Continuous clock
                 </div>
               </button>
@@ -543,15 +559,19 @@ export function CreateMarketModal({
                 <div className="min-w-0">
                   <label
                     htmlFor="create-asset-a"
-                    className="block text-xs text-[var(--ink-muted)] mb-1.5"
+                    className="block text-[13px] text-[var(--ink-muted)] mb-1.5"
                   >
                     Asset A (Yes)
                   </label>
                   <input
                     id="create-asset-a"
+                    name="assetA"
                     maxLength={16}
+                    autoComplete="off"
+                    spellCheck={false}
                     autoCapitalize="characters"
                     autoCorrect="off"
+                    placeholder="JUP…"
                     value={assetA}
                     onChange={(e) => {
                       setAssetA(e.target.value);
@@ -559,21 +579,25 @@ export function CreateMarketModal({
                         `Will ${e.target.value.toUpperCase()} outperform ${assetB.toUpperCase()} over the next ${durationMins} minutes?`
                       );
                     }}
-                    className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
+                    className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 px-3 font-mono-num text-base sm:text-sm text-[var(--ink-primary)] transition-colors duration-150"
                   />
                 </div>
                 <div className="min-w-0">
                   <label
                     htmlFor="create-asset-b"
-                    className="block text-xs text-[var(--ink-muted)] mb-1.5"
+                    className="block text-[13px] text-[var(--ink-muted)] mb-1.5"
                   >
                     Asset B (No)
                   </label>
                   <input
                     id="create-asset-b"
+                    name="assetB"
                     maxLength={16}
+                    autoComplete="off"
+                    spellCheck={false}
                     autoCapitalize="characters"
                     autoCorrect="off"
+                    placeholder="RAY…"
                     value={assetB}
                     onChange={(e) => {
                       setAssetB(e.target.value);
@@ -581,7 +605,7 @@ export function CreateMarketModal({
                         `Will ${assetA.toUpperCase()} outperform ${e.target.value.toUpperCase()} over the next ${durationMins} minutes?`
                       );
                     }}
-                    className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
+                    className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 px-3 font-mono-num text-base sm:text-sm text-[var(--ink-primary)] transition-colors duration-150"
                   />
                 </div>
               </div>
@@ -589,7 +613,7 @@ export function CreateMarketModal({
 
             {/* One-click 5m–15m pm-AMM Micro-Market Presets */}
             <div className="space-y-1.5">
-              <div className="text-xs text-[var(--ink-muted)]">
+              <div className="text-[13px] text-[var(--ink-muted)]">
                 Quick micro-market presets (≥ 5m on-chain)
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -639,7 +663,7 @@ export function CreateMarketModal({
                       setVolPct(preset.vol);
                       setQuestion(preset.q);
                     }}
-                    className="btn-crisp h-7 px-2.5 rounded-full bg-[var(--bg-void)] hover:bg-[var(--bg-elevated)] border border-[var(--border-hairline)] text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150"
+                    className="btn-crisp h-7 px-2.5 rounded-full bg-[var(--bg-void)] hover:bg-[var(--bg-elevated)] border border-[var(--border-hairline)] text-[13px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   >
                     {preset.label}
                   </button>
@@ -651,22 +675,25 @@ export function CreateMarketModal({
               <div className="flex items-center justify-between mb-1.5">
                 <label
                   htmlFor="create-market-question"
-                  className="text-xs text-[var(--ink-muted)]"
+                  className="text-[13px] text-[var(--ink-muted)]"
                 >
                   Market question
                 </label>
                 {canDeployOnchain && (
-                  <span className="font-mono-num text-xs text-[var(--ink-muted)]">
+                  <span className="font-mono-num text-[13px] text-[var(--ink-muted)]">
                     {Math.min(question.length, PM_AMM_MAX_NAME_BYTES)}/{PM_AMM_MAX_NAME_BYTES}B
                   </span>
                 )}
               </div>
               <input
                 id="create-market-question"
+                name="marketQuestion"
+                autoComplete="off"
+                placeholder="Will SOL outperform ETH over 60 minutes?…"
                 maxLength={canDeployOnchain ? PM_AMM_MAX_NAME_BYTES : 160}
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
-                className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 text-base sm:text-sm text-[var(--ink-primary)] transition-colors duration-150"
+                className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 px-3 text-base sm:text-sm text-[var(--ink-primary)] transition-colors duration-150"
               />
             </div>
 
@@ -674,15 +701,16 @@ export function CreateMarketModal({
               <div className="min-w-0">
                 <label
                   htmlFor="create-duration"
-                  className="block text-xs text-[var(--ink-muted)] mb-1.5"
+                  className="block text-[13px] text-[var(--ink-muted)] mb-1.5"
                 >
                   Duration
                 </label>
                 <select
                   id="create-duration"
+                  name="durationMinutes"
                   value={durationMins}
                   onChange={(e) => setDurationMins(Number(e.target.value))}
-                  className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
+                  className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 px-3 font-mono-num text-base sm:text-sm text-[var(--ink-primary)] transition-colors duration-150"
                 >
                   <option value={5}>5 minutes (pm-AMM min)</option>
                   <option value={12}>12 minutes (NBA quarter)</option>
@@ -696,33 +724,39 @@ export function CreateMarketModal({
                 <div className="min-w-0">
                   <label
                     htmlFor="create-initial-liq"
-                    className="block text-xs text-[var(--ink-muted)] mb-1.5"
+                    className="block text-[13px] text-[var(--ink-muted)] mb-1.5"
                   >
-                    Seed liquidity ({usdcSymbol})
+                    Seed liquidity (<span translate="no">{usdcSymbol}</span>)
                   </label>
                   <input
                     id="create-initial-liq"
+                    name="initialLiquidityUsdc"
                     type="number"
                     inputMode="decimal"
+                    autoComplete="off"
+                    placeholder="10…"
                     min={0}
                     step={5}
                     value={initialLiqStr}
                     onChange={(e) => setInitialLiqStr(e.target.value)}
-                    className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
+                    className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 px-3 font-mono-num text-base sm:text-sm text-[var(--ink-primary)] transition-colors duration-150"
                   />
                 </div>
               ) : (
                 <div className="min-w-0">
                   <label
                     htmlFor="create-vol-pct"
-                    className="block text-xs text-[var(--ink-muted)] mb-1.5"
+                    className="block text-[13px] text-[var(--ink-muted)] mb-1.5"
                   >
                     Realized volatility (σ %)
                   </label>
                   <input
                     id="create-vol-pct"
+                    name="realizedVolatilityPct"
                     type="number"
                     inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="58…"
                     min={10}
                     max={300}
                     value={Number.isFinite(volPct) ? volPct : ""}
@@ -730,7 +764,7 @@ export function CreateMarketModal({
                       const parsed = Number.parseFloat(e.target.value);
                       setVolPct(Number.isFinite(parsed) ? parsed : 10);
                     }}
-                    className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--border-strong)] focus:outline-none px-3 font-mono-num text-base sm:text-xs text-[var(--ink-primary)] transition-colors duration-150"
+                    className="w-full h-10 sm:h-9 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 px-3 font-mono-num text-base sm:text-sm text-[var(--ink-primary)] transition-colors duration-150"
                   />
                 </div>
               )}
@@ -745,6 +779,7 @@ export function CreateMarketModal({
                     </span>
                     <span
                       title={PM_AMM_PROGRAM_ID}
+                      translate="no"
                       className="font-medium text-[var(--ink-primary)]"
                     >
                       {shortenAddress(PM_AMM_PROGRAM_ID)}
@@ -755,14 +790,15 @@ export function CreateMarketModal({
                       Seed deposit
                     </span>
                     <span className="font-medium text-[var(--ink-primary)]">
-                      {formatUsdPrecise(initialLiqUsdc)} {usdcSymbol}
+                      {formatUsdPrecise(initialLiqUsdc)}{" "}
+                      <span translate="no">{usdcSymbol}</span>
                     </span>
                   </div>
                   <div className="flex justify-between text-[var(--ink-secondary)]">
                     <span className="font-sans text-[var(--ink-muted)]">
                       Protocol swap fee
                     </span>
-                    <span className="font-medium text-[var(--kindred-lamb)]">
+                    <span className="font-medium text-[var(--yes-text)]">
                       {(PM_AMM_SWAP_FEE_BPS / 100).toFixed(2)}%
                     </span>
                   </div>
@@ -789,7 +825,7 @@ export function CreateMarketModal({
                     <span className="font-sans text-[var(--ink-muted)]">
                       LP protection fee
                     </span>
-                    <span className="font-medium text-[var(--kindred-lamb)]">
+                    <span className="font-medium text-[var(--yes-text)]">
                       {(calibration.recommendedFeeBps / 100).toFixed(2)}%
                     </span>
                   </div>
@@ -800,9 +836,9 @@ export function CreateMarketModal({
             {errorMsg && (
               <div
                 role="alert"
-                className="rounded-lg bg-[var(--no-muted)] border border-[var(--no-border)] px-3 py-2 flex items-start gap-2 text-xs text-[var(--no-text)]"
+                className="rounded-lg bg-[var(--no-muted)] border border-[var(--no-border)] px-3 py-2 flex items-start gap-2 text-[13px] text-[var(--no-text)]"
               >
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} aria-hidden="true" />
                 <span className="break-words">{errorMsg}</span>
               </div>
             )}
@@ -810,12 +846,12 @@ export function CreateMarketModal({
             <button
               type="submit"
               disabled={deploying}
-              className="btn-crisp w-full h-11 sm:h-10 px-4 rounded-lg bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] font-medium text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
+              className="btn-crisp w-full h-11 sm:h-10 px-4 rounded-lg bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] font-medium text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-1"
             >
               {deploying ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin shrink-0" strokeWidth={1.5} />
-                  <span>Deploying on Solana...</span>
+                  <Loader2 className="w-4 h-4 motion-safe:animate-spin shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                  <span>Deploying on Solana…</span>
                 </>
               ) : canDeployOnchain ? (
                 <span>Deploy on Solana (pm-AMM)</span>

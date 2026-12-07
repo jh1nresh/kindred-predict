@@ -176,6 +176,28 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
     setHoverIdx(nearest);
   };
 
+  const handleChartKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (coords.length <= 1) return;
+    const lastIdx = coords.length - 1;
+    const current = hoverIdx ?? lastIdx;
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      setHoverIdx(Math.max(0, current - 1));
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      setHoverIdx(Math.min(lastIdx, current + 1));
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      setHoverIdx(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      setHoverIdx(lastIdx);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setHoverIdx(null);
+    }
+  };
+
   // Live pm-AMM Gaussian Execution Ladder via quoteBuyOutcome (skipped on non-depth tabs)
   const executionLadder = useMemo(() => {
     if (analyticsTab !== "depth") return [];
@@ -270,14 +292,14 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
         <div className="px-5 pt-4 pb-3 border-b border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <div className="flex items-baseline gap-2 min-w-28">
-              <span className="font-mono-num text-[28px] leading-none font-medium text-[var(--yes-text)]">
+              <span className="font-display font-mono-num text-2xl leading-none font-semibold text-[var(--yes-text)]">
                 {(activeProb * 100).toFixed(1)}¢
               </span>
-              <span className="text-xs text-[var(--ink-muted)]">Yes</span>
+              <span className="text-[13px] text-[var(--ink-muted)]">Yes</span>
             </div>
 
             <span
-              className={`font-mono-num text-xs font-medium min-w-32 ${
+              className={`font-mono-num text-[13px] font-medium min-w-32 ${
                 deltaCents >= 0
                   ? "text-[var(--yes-text)]"
                   : "text-[var(--no-text)]"
@@ -287,7 +309,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
               {deltaCents.toFixed(1)}¢ since open
             </span>
 
-            <span className="font-mono-num text-xs text-[var(--ink-secondary)] min-w-16">
+            <span className="font-mono-num text-[13px] text-[var(--ink-secondary)] min-w-16">
               No {((1 - activeProb) * 100).toFixed(1)}¢
             </span>
           </div>
@@ -314,9 +336,9 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                   setTimeframe(tf.id);
                   setHoverIdx(null);
                 }}
-                className={`h-9 sm:h-7 px-2.5 rounded-md text-xs font-mono-num font-medium transition-colors duration-150 ${
+                className={`h-9 sm:h-7 px-2.5 rounded-md text-[13px] font-mono-num font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                   timeframe === tf.id
-                    ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
+                    ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-2xs"
                     : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
                 }`}
               >
@@ -337,7 +359,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                 <div className="text-sm font-medium text-[var(--ink-primary)]">
                   Price history unavailable
                 </div>
-                <div className="text-xs text-[var(--ink-muted)] mt-1">
+                <div className="text-[13px] text-[var(--ink-muted)] mt-1">
                   Live spot odds are active at {(safeYes * 100).toFixed(1)}¢ Yes while historical ticks sync.
                 </div>
               </div>
@@ -346,7 +368,20 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
             <div className="flex-1 flex items-stretch gap-3 min-h-0">
               {/* Interactive Plot Surface */}
               <div
-                className="relative flex-1 min-w-0 cursor-crosshair touch-pan-y"
+                tabIndex={0}
+                role="slider"
+                aria-label="Inspect probability history"
+                aria-valuemin={0}
+                aria-valuemax={Math.max(0, coords.length - 1)}
+                aria-valuenow={hoverIdx ?? Math.max(0, coords.length - 1)}
+                aria-valuetext={
+                  activeCoord
+                    ? `${activeCoord.point.t}: Yes ${(activeCoord.point.yesProb * 100).toFixed(1)} cents`
+                    : undefined
+                }
+                onKeyDown={handleChartKeyDown}
+                onBlur={() => setHoverIdx(null)}
+                className="relative flex-1 min-w-0 cursor-crosshair touch-pan-y rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                 onPointerDown={handleChartPointer}
                 onPointerMove={handleChartPointer}
               >
@@ -359,8 +394,8 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                 >
                   <defs>
                     <linearGradient id="kindredProbArea" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#ff4f17" stopOpacity="0.16" />
-                      <stop offset="100%" stopColor="#ff4f17" stopOpacity="0" />
+                      <stop offset="0%" stopColor="#22c55e" stopOpacity="0.22" />
+                      <stop offset="100%" stopColor="#22c55e" stopOpacity="0" />
                     </linearGradient>
                   </defs>
 
@@ -375,24 +410,20 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                         y1={y}
                         x2={chartW}
                         y2={y}
-                        stroke={
-                          isMid
-                            ? "var(--chart-grid-strong)"
-                            : "var(--chart-grid)"
-                        }
+                        stroke={isMid ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.07)"}
                         strokeDasharray={isMid ? "4 4" : undefined}
                         vectorEffect="non-scaling-stroke"
                       />
                     );
                   })}
 
-                  {/* Gradient Area Fade + Smooth Emerald Line */}
+                  {/* Gradient Area Fade + Crisp Cobalt Line */}
                   {areaPath && <path d={areaPath} fill="url(#kindredProbArea)" />}
                   {linePath && (
                     <path
                       d={linePath}
                       fill="none"
-                      stroke="#ff4f17"
+                      stroke="#22c55e"
                       strokeWidth="2"
                       strokeLinecap="round"
                       strokeLinejoin="round"
@@ -408,7 +439,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                         y1={padTop}
                         x2={activeCoord.x}
                         y2={padTop + plotH}
-                        stroke="var(--chart-grid-strong)"
+                        stroke="rgba(255,255,255,0.22)"
                         strokeDasharray="3 3"
                         vectorEffect="non-scaling-stroke"
                       />
@@ -417,7 +448,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                         y1={activeCoord.y}
                         x2={chartW}
                         y2={activeCoord.y}
-                        stroke="var(--chart-grid)"
+                        stroke="rgba(255,255,255,0.12)"
                         strokeDasharray="3 3"
                         vectorEffect="non-scaling-stroke"
                       />
@@ -435,12 +466,13 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                   return (
                     <span
                       key={`${c.point.t}-${idx}`}
+                      aria-hidden="true"
                       className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full ${
                         isHovered
-                          ? "w-2.5 h-2.5 bg-[var(--yes-text)] ring-2 ring-[var(--bg-surface)]"
+                          ? "w-2.5 h-2.5 bg-[#22c55e] ring-2 ring-[var(--bg-surface)]"
                           : isLast
-                            ? "w-2 h-2 bg-[var(--yes-text)] ring-2 ring-[var(--bg-surface)]"
-                            : "w-2 h-2 bg-[var(--bg-surface)] border border-[var(--yes)]"
+                            ? "w-2.5 h-2.5 bg-[#22c55e] ring-2 ring-[var(--bg-surface)]"
+                            : "w-2 h-2 bg-[var(--bg-surface)] border border-[#22c55e]"
                       }`}
                       style={{
                         left: `${c.xPct}%`,
@@ -552,7 +584,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => setAnalyticsTab(item.id)}
-                className={`py-3 text-sm font-medium border-b-2 whitespace-nowrap inline-flex items-center gap-2 transition-colors duration-150 ${
+                className={`py-3 text-sm font-medium border-b-2 whitespace-nowrap inline-flex items-center gap-2 transition-colors duration-150 rounded-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                   isActive
                     ? "border-[var(--ink-primary)] text-[var(--ink-primary)]"
                     : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
@@ -560,7 +592,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
               >
                 <span>{item.label}</span>
                 {"count" in item && (
-                  <span className="font-mono tabular-nums text-xs text-[var(--ink-muted)]">
+                  <span className="font-mono-num text-[13px] text-[var(--ink-muted)]">
                     {item.count}
                   </span>
                 )}
@@ -580,13 +612,13 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                 <h2 className="text-sm font-medium text-[var(--ink-primary)]">
                   Execution ladder
                 </h2>
-                <span className="font-mono tabular-nums text-xs text-[var(--ink-muted)]">
+                <span className="font-mono-num text-[13px] text-[var(--ink-muted)]">
                   Gaussian pm-AMM · {(market.feeBps / 100).toFixed(2)}% fee
                 </span>
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full text-xs font-mono tabular-nums border-collapse">
+                <table className="w-full text-[13px] font-mono-num border-collapse">
                   <thead>
                     <tr className="border-b border-[var(--border-hairline)] text-[var(--ink-muted)] font-sans">
                       <th className="py-2 text-left font-normal">Order size</th>
@@ -637,7 +669,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                   <h2 className="text-sm font-medium text-[var(--ink-primary)]">
                     Dynamic depth L(t)
                   </h2>
-                  <span className="font-mono-num text-xs text-[var(--kindred-lamb)] font-medium whitespace-nowrap">
+                  <span className="font-mono-num text-[13px] text-[var(--accent-primary)] font-medium whitespace-nowrap">
                     {formatCompactUsd(activeL)} / {formatCompactUsd(safeInitialL)}
                   </span>
                 </div>
@@ -654,19 +686,19 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                     y1={decayVisual.h - decayVisual.pB}
                     x2={decayVisual.w - decayVisual.pR}
                     y2={decayVisual.h - decayVisual.pB}
-                    stroke="var(--chart-grid)"
+                    stroke="rgba(255,255,255,0.1)"
                   />
                   <path
                     d={decayVisual.elapsedPath}
                     fill="none"
-                    stroke="#52524e"
+                    stroke="#8a9ba6"
                     strokeWidth="2"
                     strokeLinecap="round"
                   />
                   <path
                     d={decayVisual.remainingPath}
                     fill="none"
-                    stroke="#ff4f17"
+                    stroke="#38bdf8"
                     strokeWidth="2"
                     strokeLinecap="round"
                   />
@@ -675,23 +707,23 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                     y1={decayVisual.pT}
                     x2={decayVisual.curX}
                     y2={decayVisual.h - decayVisual.pB}
-                    stroke="rgba(255, 79, 23, 0.40)"
+                    stroke="rgba(56, 189, 248, 0.35)"
                     strokeDasharray="3 3"
                   />
                   <circle
                     cx={decayVisual.curX}
                     cy={decayVisual.curY}
                     r="4"
-                    fill="#ff4f17"
-                    stroke="#ffffff"
+                    fill="#38bdf8"
+                    stroke="#090b0f"
                     strokeWidth="1.5"
                   />
                   <text
                     x={decayVisual.pL}
                     y={decayVisual.h - 2}
-                    fill="var(--chart-label)"
-                    fontSize="10"
-                    className="font-mono"
+                    fill="#8a9ba6"
+                    fontSize="12"
+                    className="font-mono-num"
                   >
                     Open L₀
                   </text>
@@ -699,9 +731,9 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                     x={decayVisual.w - decayVisual.pR}
                     y={decayVisual.h - 2}
                     textAnchor="end"
-                    fill="var(--chart-label)"
-                    fontSize="10"
-                    className="font-mono"
+                    fill="#8a9ba6"
+                    fontSize="12"
+                    className="font-mono-num"
                   >
                     Expiry T
                   </text>
@@ -709,11 +741,11 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
 
                 {/* Compact Gaussian Depth Distribution Strip */}
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
+                  <div className="flex items-center justify-between text-[13px] text-[var(--ink-muted)]">
                     <span>Gaussian concentration φ(z)</span>
-                    <span className="font-mono tabular-nums">Peak at 50¢</span>
+                    <span className="font-mono-num">Peak at 50¢</span>
                   </div>
-                  <div className="h-10 flex items-end gap-1">
+                  <div className="h-10 flex items-end gap-1" aria-hidden="true">
                     {decayVisual.gaussianBars.map((bar, idx) => (
                       <div
                         key={idx}
@@ -721,11 +753,11 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                         style={{
                           height: `${Math.max(14, bar.density * 100)}%`,
                           backgroundColor: bar.isActive
-                            ? "#141414"
+                            ? "#ffffff"
                             : idx < 10
-                              ? "#ff4f17"
-                              : "#737370",
-                          opacity: bar.isActive ? 0.95 : 0.25 + bar.density * 0.55,
+                              ? "#22c55e"
+                              : "#38bdf8",
+                          opacity: bar.isActive ? 0.95 : 0.28 + bar.density * 0.52,
                         }}
                       />
                     ))}
@@ -733,12 +765,12 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                 </div>
               </div>
 
-              <div className="border-t border-[var(--border-hairline)] pt-3 grid grid-cols-2 gap-3 text-xs">
+              <div className="border-t border-[var(--border-hairline)] pt-3 grid grid-cols-2 gap-3 text-[13px]">
                 <div className="min-w-0">
                   <div className="text-[var(--ink-muted)]">Remaining depth</div>
-                  <div className="font-mono-num text-sm font-medium text-[var(--kindred-lamb)] mt-0.5 truncate">
+                  <div className="font-mono-num text-sm font-medium text-[var(--accent-primary)] mt-0.5 truncate">
                     {formatCompactUsd(activeL)}{" "}
-                    <span className="text-xs text-[var(--ink-muted)] font-normal">
+                    <span className="text-[13px] text-[var(--ink-muted)] font-normal">
                       ({safeInitialL > 0 ? Math.min(100, Math.round((activeL / safeInitialL) * 100)) : 0}%)
                     </span>
                   </div>
@@ -747,7 +779,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                   <div className="text-[var(--ink-muted)]">LP fee rate</div>
                   <div className="font-mono-num text-sm font-medium text-[var(--ink-primary)] mt-0.5 truncate">
                     {(safeFeeBps / 100).toFixed(2)}%{" "}
-                    <span className="text-xs text-[var(--ink-muted)] font-normal">
+                    <span className="text-[13px] text-[var(--ink-muted)] font-normal">
                       uniform LVR
                     </span>
                   </div>
@@ -945,25 +977,25 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
               </p>
             </div>
 
-            <div className="border-t border-[var(--border-hairline)] pt-4 space-y-2.5 text-xs">
+            <div className="border-t border-[var(--border-hairline)] pt-4 space-y-2.5 text-[13px]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[var(--ink-muted)]">
-                  PREDICT pm-AMM program ID
+                  <span translate="no">PREDICT</span> pm-AMM program ID
                 </span>
                 <div className="inline-flex items-center gap-2">
-                  <span className="font-mono text-[var(--ink-primary)] break-all">
+                  <span translate="no" className="font-mono-num text-[var(--ink-primary)] break-all">
                     {PREDICT_PROGRAM_ID}
                   </span>
                   <button
                     type="button"
                     onClick={handleCopyProgram}
                     aria-label="Copy program ID"
-                    className="btn-crisp h-9 w-9 sm:h-7 sm:w-7 inline-flex items-center justify-center rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)] shrink-0"
+                    className="btn-crisp h-9 w-9 sm:h-7 sm:w-7 inline-flex items-center justify-center rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)] shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   >
                     {copiedProgram ? (
-                      <Check className="w-4 h-4 text-[var(--yes-text)]" strokeWidth={1.5} />
+                      <Check className="w-4 h-4 text-[var(--yes-text)]" strokeWidth={1.5} aria-hidden="true" />
                     ) : (
-                      <Copy className="w-4 h-4" strokeWidth={1.5} />
+                      <Copy className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
                     )}
                   </button>
                 </div>
@@ -971,7 +1003,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
 
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--ink-muted)]">Market account PDA</span>
-                <span className="font-mono text-[var(--ink-secondary)]">
+                <span translate="no" className="font-mono-num text-[var(--ink-secondary)]">
                   {market.isOnchain && market.onchainMarketPda
                     ? market.onchainMarketPda
                     : "Paper · Ref (not deployed on-chain)"}
@@ -980,7 +1012,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
 
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--ink-muted)]">AMM invariant</span>
-                <span className="font-mono text-[var(--ink-secondary)]">
+                <span className="font-mono-num text-[var(--ink-secondary)]">
                   L(t) = L₀√((T − t)/(T − t₀))
                 </span>
               </div>
