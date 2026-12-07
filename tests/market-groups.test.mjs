@@ -63,7 +63,7 @@ test("market-groups: groups multi-date SOL and multi-strike BTC pools into Polym
 
   const solGroup = grouped.find((g) => g.kind === "group" && g.asset === "SOL");
   assert.ok(solGroup && solGroup.kind === "group");
-  assert.equal(solGroup.title, "SOL > $67 by...");
+  assert.equal(solGroup.title, "SOL > $67 by…");
   assert.equal(solGroup.rows.length, 2);
   assert.equal(solGroup.rows[0].shortLabel, "Dec 9", "Rows should be sorted chronologically");
   assert.equal(solGroup.rows[1].shortLabel, "Dec 14");

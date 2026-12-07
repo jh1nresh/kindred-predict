@@ -325,7 +325,7 @@ export const INITIAL_MARKETS: KindredMarket[] = [
     resolutionRule: "Resolves YES if Seat 4 holds the #1 official chip stack when Level 24 ends.",
     programPda: "6tWx...2mQr",
     league: "WSOP",
-    streamUrl: "https://kick.com/wsop",
+    streamUrl: "https://www.youtube.com/watch?v=2XZsDc7i1Yw",
     dataSource: "curated",
     trending: true,
   },

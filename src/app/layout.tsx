@@ -40,6 +40,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${inter.variable} ${spaceGrotesk.variable} h-full antialiased`}
     >
+      <head>
+        <link rel="preconnect" href="https://i.ytimg.com" />
+        <link rel="preconnect" href="https://coin-images.coingecko.com" />
+        <link rel="preconnect" href="https://a.espncdn.com" />
+      </head>
       <body className="min-h-full flex flex-col bg-[var(--bg-void)] text-[var(--ink-primary)] selection:bg-[var(--yes-muted)] selection:text-[var(--yes-text)]">
         <a
           href="#main-content"

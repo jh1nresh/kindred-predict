@@ -1,105 +1,95 @@
 # Kindred (`kindred-predict`)
 
-**Continuous-time binary prediction markets on Solana, built natively on Paradigm's Dynamic `pm-AMM`.**
+Binary (`Yes / No`) prediction markets on Solana, built directly on Paradigm's Dynamic `pm-AMM`.
 
-- **Live App:** https://kindred.jeezlabs.io
-- **Solana Program (`$PREDICT` `pm-AMM`):** `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` (`@pm-amm/sdk@0.2.0`)
-- **Design System:** [DESIGN.md](./DESIGN.md) (*Hardware Instruments*, validated with `@google/design.md lint` — 0 errors, 0 warnings)
-- **Distribution Wedge:** [Chrome Side-Panel Extension](./extension/README.md) (Manifest V3 — trade live pools alongside any stream with zero DRM friction)
+- **Live app:** https://kindred.jeezlabs.io
+- **Solana program (`$PREDICT` `pm-AMM`):** `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` (`@pm-amm/sdk@0.2.0`)
+- **Design system:** [DESIGN.md](./DESIGN.md) (*Kindred Obsidian Venue*, validated with `@google/design.md lint`)
+- **Chrome side-panel extension:** [extension/README.md](./extension/README.md) (Manifest V3 side panel for trading alongside any live stream)
 
----
+## What Kindred focuses on
 
-## The Wedge: Continuous Diffusion & Long-Tail Binary Markets
+Order-book prediction exchanges (CLOBs) work well on long-dated macro and political headlines where market makers quote tight spreads. On short-expiry, continuously moving markets, order books thin out or go stale.
 
-Order-book prediction venues (CLOBs) dominate long-dated macro and political headlines where professional market makers quote tight spreads. They break down on **short-expiry, long-tail, continuously evolving markets**—crypto/commodity strike ladders, 1-hour Solana DEX token sprints, live in-game sports scorelines, and poker/esports broadcasts—where order books sit empty or stale.
+Kindred sticks to markets that fit the assumptions of Dynamic `pm-AMM` (minimum on-chain duration `300s / 5m`, `200 bps` swap fee):
 
-Kindred focuses strictly on markets that fit the mathematical assumptions of **Dynamic `pm-AMM`** (including the on-chain `$PREDICT` minimum duration of `300s / 5m` and 200 bps LP protection fee):
-1. **5m–15m Same-Feed Micro-Markets (`$1 / $5` Micro-Stakes):** Rolling 5m/15m CoinGecko Solana DEX micro-sprints, 12m/15m live sports quarter/checkpoint windows, and 1-click on-chain `5m / 12m / 15m` micro-pool creation (`?curator=1`). Unlike ultra-short 15-second broadcast markets that suffer from 4–40s stream latency arbitrage, Kindred enforces **Observation Feed === Settlement Feed** (CoinGecko Onchain / official ESPN linescores) over `≥ 300s` continuous windows so LPs stay protected.
-2. **On-Chain Crypto & Commodity Target Ladders (`$PREDICT` Devnet/Mainnet):** Multi-expiry / multi-strike binary pools (`SOL`, `BTC`, `ETH`, `Gold`, `SOL/ETH ratio`, DeFi TVL) grouped into Polymarket-style multi-option event cards where every row executes directly against its own real Solana `pm-AMM` PDA pool.
-3. **Live In-Game Sports, 2D Telemetry & Official Broadcast Arenas:** Real-time ESPN scoreboards, 2D hardware pitch/court momentum telemetry (zero DRM), play-by-play, and Polymarket cross-venue reference pricing across **Premier League, Bundesliga, Serie A, La Liga, Ligue 1, NBA, NHL, and NFL**. Pre-game slates stay tucked in `Upcoming` and automatically promote to the main Lobby only once live play begins, alongside 1-click on-chain **WSOP Poker** pool creation with official free-to-embed YouTube/Kick streams.
+1. **Live broadcast theater:** The homepage opens to a Twitch-style broadcast frame with live `Yes / No` pricing directly below the player and a two-tab sidebar (`Channels` and `Quick bet`). When a sports game is in progress, the hero opens on a 2D ESPN match stage with official team crests and live play-by-play. Between game slates, it defaults to the official `@WSOP` YouTube broadcast.
+2. **5m and 15m major-coin micro-sprints (`$1 / $5 / $25 / $100` stakes):** Rolling `SOL vs ETH 5m` and `BTC vs SOL 15m` sprints priced from canonical Solana DEX pools (`SOL/USDC`, `WETH/SOL`, `cbBTC/USDC`) via the CoinGecko Onchain API. Concentrating crypto sprints on `SOL`, `BTC`, and `ETH` avoids splitting LP capital across illiquid meme coins. Using the same feed for observation and settlement over `>= 300s` windows avoids stream-latency arbitrage.
+3. **On-chain target ladders (`$PREDICT` Devnet and Mainnet):** Multi-expiry and multi-strike binary pools (`SOL`, `BTC`, `ETH`, `Gold`) grouped into multi-option event cards. Each row routes directly to its own Solana `pm-AMM` PDA pool.
+4. **Live sports scoreboards and 2D telemetry:** Real-time ESPN scoreboards, official team crests, 2D court/pitch momentum tracking, and Polymarket reference odds across EPL, Bundesliga, Serie A, La Liga, Ligue 1, NBA, NHL, and NFL. Pre-game matchups stay in `Upcoming` until kickoff or tip-off.
 
----
+## Why `pm-AMM` fits these markets
 
-## Why `pm-AMM` (vs. CLOB, LMSR, CPMM, Parimutuel)
-
-| Mechanism | Failure Mode on Short-Expiry Long-Tail Markets | How Kindred + Dynamic `pm-AMM` Solves It |
+| Mechanism | Weakness on short-expiry live markets | How Dynamic `pm-AMM` handles it |
 | --- | --- | --- |
-| **Order Book (CLOB)** | Requires active market makers per pool; long-tail token sprints & live niche matches have wide spreads or zero depth. | Single passive liquidity pool provides continuous 2-sided quotes from second 0 without human MMs. |
-| **Constant-Product (`xy = k`)** | Treats outcome tokens like unbounded spot assets; massive LP loss near `p → 0` or `p → 1` and near expiry `T`. | Gaussian score invariant `(y - x)Φ((y - x)/L) + Lφ((y - x)/L) - y = 0` matches bounded binary option dynamics. |
-| **Static LMSR** | Liquidity never adapts to time-to-expiry; LPs suffer severe terminal LVR right before settlement. | Dynamic liquidity decay `L(t) = L_0 * sqrt((T - t) / (T - t_0))` achieves uniform LVR across probability and time. |
-| **Parimutuel** | No continuous exit before settlement; poor price discovery during live games or 1h sprints. | Instant continuous buy/sell execution at fair implied odds throughout the entire live window. |
-
----
+| **Order book (CLOB)** | Needs active market makers on every pool; niche matches and short sprints sit empty or wide. | One passive pool quotes both sides continuously from second zero. |
+| **Constant product (`xy = k`)** | Treats bounded binary outcomes like unbounded spot tokens, causing heavy LP loss near `0%`, `100%`, or expiry. | Gaussian invariant `(y - x)Φ((y - x)/L) + Lφ((y - x)/L) - y = 0` matches binary option payoffs. |
+| **Static LMSR** | Liquidity never decays with time, exposing LPs to terminal LVR right before settlement. | Dynamic decay `L(t) = L_0 * sqrt((T - t) / (T - t_0))` keeps LVR uniform over probability and time. |
+| **Parimutuel** | Locks funds until settlement with no mid-game exit. | Traders buy and sell continuously at implied odds throughout the window. |
 
 ## Why Solana
 
-- **Sub-second Live Repricing:** Live sports goals, poker all-ins, and 1-hour DEX sprints reprice in seconds; high-latency chains make continuous `pm-AMM` exits unusable during live action.
-- **Permissionless Micro-Pool Economics:** Low rent and sub-cent transaction fees make deploying isolated binary `$PREDICT` pools for individual strikes, expiry dates, and 60-minute long-tail token sprints economically viable.
-- **Native Wallet & Token Ecosystem:** Privy v3 embedded + external Solana wallet onboarding (`Phantom`, `Solflare`, social/email login) plus direct SPL USDC / outcome-token settlement on `@pm-amm/sdk`.
+- **Fast repricing:** Goals, poker hands, and 5-minute coin sprints move odds within seconds. Slow confirmation times break continuous AMM exits during live action.
+- **Low pool overhead:** Cheap rent and sub-cent fees make isolated binary `$PREDICT` pools viable for individual strikes, expiry dates, and 5m/15m windows.
+- **Wallet onboarding:** Privy v3 embedded and external Solana wallets (`Phantom`, `Solflare`, email/social login) settle SPL USDC and outcome tokens directly through `@pm-amm/sdk`.
 
----
+## Codebase & real integrations
 
-## Architecture & Real Integrations
+- **On-chain execution ([src/lib/pm-amm-onchain.ts](./src/lib/pm-amm-onchain.ts)):** Reads `$PREDICT` program accounts via `@pm-amm/sdk`, builds `buy` and `sell` swaps, supports curator pool creation (`/?curator=1`), and links every pool and transaction to Solscan.
+- **Math engine ([src/lib/pm-amm.ts](./src/lib/pm-amm.ts)):** Safeguarded Newton-Raphson solver for the Gaussian `pm-AMM` invariant, tested to `< 1e-9` equivalence against bisection across 1,000 random inputs and 1,200 seeded property cases.
+- **Grouping and curation ([src/lib/market-groups.ts](./src/lib/market-groups.ts)):** Groups binary `$PREDICT` pools into multi-option cards (`SOL`, `BTC`, `ETH`, `Gold`) and hides noisy Devnet test spam by default, with a toggle to inspect raw pools.
+- **Live data pipelines ([src/lib/live-feeds.ts](./src/lib/live-feeds.ts), [src/lib/polymarket.ts](./src/lib/polymarket.ts)):**
+  - **CoinGecko API (`Data by CoinGecko API`):** Server-side Solana DEX pool feeds and 5-minute OHLCV candles for `SOL`, `BTC`, and `ETH` with zero client-exposed API keys.
+  - **ESPN public APIs:** Live scoreboards, team crests, and play-by-play across five European soccer leagues plus NBA, NHL, and NFL.
+  - **Polymarket Gamma API:** Automated cross-venue reference probability matching on sports markets.
+- **Chrome side-panel extension ([extension/](./extension/)):** Manifest V3 extension that reads the active YouTube, Kick, Twitch, ESPN, or DexScreener tab, matches relevant Kindred pools, and deep-links into `/?market=<id>&side=YES|NO`.
 
-- **On-Chain Execution ([src/lib/pm-amm-onchain.ts](./src/lib/pm-amm-onchain.ts)):** Live `@pm-amm/sdk` integration for reading `$PREDICT` program accounts, building `buy` / `sell` swaps, creating new markets (`?curator=1`), and linking every pool and transaction directly to Solscan.
-- **Mathematical Engine ([src/lib/pm-amm.ts](./src/lib/pm-amm.ts)):** Safeguarded Newton-Raphson solver for Paradigm's Gaussian `pm-AMM` invariant, verified to `< 1e-9` equivalence against reference bisection across 1,000+ randomized inputs and 1,200 seeded property tests.
-- **Curation & Multi-Option Grouping ([src/lib/market-groups.ts](./src/lib/market-groups.ts)):** Deterministic 1-to-1 grouping of binary `$PREDICT` pools into multi-option event cards (`SOL`, `BTC`, `ETH`, `Gold`), with default Devnet curation that hides non-diffusion macro jumps and third-party test spam (with an optional raw Devnet toggle).
-- **Live Data Pipelines ([src/lib/live-feeds.ts](./src/lib/live-feeds.ts), [src/lib/polymarket.ts](./src/lib/polymarket.ts)):**
-  - **CoinGecko API (`Data by CoinGecko API`):** Server-side Solana DEX pool discovery, realized volatility calibration, and strict ticker/liquidity hygiene (zero API keys exposed to client bundles).
-  - **ESPN Public Scoreboards & Play-by-Play:** Live European Soccer (EPL, Bundesliga, Serie A, La Liga, Ligue 1) + NBA, NHL, NFL with win-probability telemetry.
-  - **Polymarket Gamma API:** Automated cross-venue reference probability matching for sports markets.
-- **Chrome Side-Panel Extension ([extension/](./extension/)):** Manifest V3 Side Panel that detects the active streaming tab (YouTube, Kick, Twitch, ESPN, NBA League Pass, DexScreener), surfaces matching Kindred pools with a 20-segment LED gauge, and deep-links straight into `/?market=<id>&side=YES|NO`.
+## Revenue model (protocol-native fees)
 
----
+The `$PREDICT` `pm-AMM` contract on Solana Mainnet and Devnet charges a `200 bps` (`2.0%`) swap fee and splits it on-chain on every trade:
 
-## Business Model & Unit Economics (Native On-Chain Revenue)
+- `1.0%` goes to the `$PREDICT` Protocol DAO.
+- `1.0%` goes directly in USDC to the market creator's wallet (`market.authority`) on every buy and sell.
 
-The `$PREDICT` `pm-AMM` program on Solana Mainnet & Devnet charges a **200 bps (2.0%) swap fee** that splits automatically on-chain on every trade:
-- **1.0% (50% of fee)** → `$PREDICT` Protocol DAO
-- **1.0% (50% of fee)** → **Directly into the Market Creator's USDC wallet (`market.authority`) on every single buy/sell swap**
+That gives Kindred direct unit economics without custom fee hacks:
 
-This gives Kindred immediate, protocol-native monetization from day one:
-1. **First-Party High-Velocity Micro-Markets (`1.0%` USDC per swap):** Every 5m/15m token sprint, sports quarter window, and WSOP pool launched by Kindred automatically streams `1.0%` of trading volume in real USDC to Kindred's treasury (`$100K` daily volume = `$1,000/day` / `$30K/month`; `$1M` daily volume = `$10,000/day`).
-2. **Streamer & Curator Revenue Sharing:** Split Kindred's `1.0%` creator fee (e.g., 50/50) with poker, esports, and sports streamers who host live pools for their audiences—turning streamers into zero-CAC distribution partners.
-3. **Router Platform Fee on Third-Party Pools:** Optional lightweight frontend fee on trades routed into external `$PREDICT` pools.
+1. **First-party micro-markets:** Every 5m/15m major-coin sprint, sports quarter window, and WSOP pool created by Kindred pays `1.0%` of swap volume in USDC (`$100K` daily volume = `$1,000/day`; `$1M` daily volume = `$10,000/day`).
+2. **Streamer fee splits:** Kindred can split its `1.0%` creator fee (for example 50/50) with poker, esports, and sports streamers who host live pools for their viewers.
+3. **Optional router fee:** A small frontend fee can be added later when routing into third-party `$PREDICT` pools.
 
----
+## Roadmap beyond the Chrome wedge
 
-## Defensibility: From Distribution Wedge to 4-Layer Moat
+The Chrome side panel gets Kindred beside existing streams without buying TV rights. Four product layers come next:
 
-The Chrome Side-Panel is an **acquisition wedge** (bypassing multi-million-dollar TV broadcast rights so users can trade alongside any legal stream). Long-term defensibility compounds across four layers:
+1. **Creator and streamer fee-split routing:** On-chain referral and creator splits for hosts who bring live order flow.
+2. **Automated sub-minute settlement:** Oracle-driven resolution for 5m/15m sprints and completed games so trader capital turns over multiple times per day.
+3. **LP volatility calibration:** Recording realized volatility against actual LP LVR per category to tune `L_0` and swap fees from real outcomes.
+4. **On-chain leaderboards and copy trading:** Verified wallet PnL history and one-click trade copying built from Solana transaction logs.
 
-1. **Creator & Streamer Fee-Split Flywheel:** Permissionless pool creation paired with on-chain creator/referral fee sharing (turning poker, esports, and sports streamers into liquidity and flow distribution partners).
-2. **High-Velocity Automated Settlement:** Oracle-driven sub-minute resolution for 15m/1h long-tail token sprints and live matches so trader capital turns over 10× per day.
-3. **Empirical Volatility & LP Calibration Data:** Historical realized-volatility vs. LVR telemetry across long-tail categories to auto-tune `L_0` and dynamic swap fees so LPs stay profitable.
-4. **On-Chain Trader Reputation & Copy-Trading Graph:** Public realized PnL leaderboards, live trade receipts, and 1-click social copy flows built on Solana wallet history.
-
----
-
-## On-Chain Proof (`$PREDICT` `pm-AMM`)
+## On-chain status & honest boundaries
 
 - **Program ID:** [`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`](https://solscan.io/account/GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y?cluster=devnet)
-- **Live Devnet Pools Surfaced & Curated:** Reads all active `$PREDICT` Devnet pools live via `/api/onchain/markets?network=devnet`, grouping multi-strike/multi-expiry ladders while allowing direct 1-click swaps and new pool creation (`/?curator=1`).
-- **Verified Session Swaps / Created Pools:** *(Update with Solscan transaction links after running live curator pool creation & swap pass.)*
+- **Live Devnet and Mainnet pools:** `/api/onchain/markets` reads real `$PREDICT` pools on Solana Devnet and Mainnet. On-chain swaps and pool creation execute live when a Solana wallet is connected.
+- **Paper / reference feeds:** ESPN sports, WSOP broadcast, and CoinGecko 5m/15m sprints run in paper mode with zero fabricated volume or trader counts until deployed on-chain.
+- **Verified session swaps / created pools:** *(Add Solscan transaction links here after running a live curator swap and pool-creation pass.)*
 
----
-
-## Local Development & Verification
+## Local development & verification
 
 ```bash
 pnpm install
 pnpm dev      # http://localhost:3000
-pnpm test     # 41/41 unit, property, invariant, and repo-guard tests
+pnpm test     # 42/42 unit, property, invariant, and repo-guard tests
 npx tsc --noEmit
 pnpm lint
 npx -y @google/design.md lint DESIGN.md
 pnpm build
 ```
 
-### Loading the Chrome Side-Panel Extension
+### Loading the Chrome side-panel extension
+
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. Click **Load unpacked** and select `./extension`.
-3. Click the **Kindred** icon on any YouTube, Kick, Twitch, ESPN, or DexScreener tab (toggle `Live` / `Local` in the top bar).
+3. Open YouTube, Kick, Twitch, ESPN, or DexScreener and click the **Kindred** icon (switch between `Live` and `Local` in the panel header).
 
 ---
 

@@ -592,22 +592,16 @@ export function matchPolymarketRef(
 }
 
 async function fetchGammaEventsUrl(url: string): Promise<PolymarketRawEvent[]> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), POLYMARKET_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { Accept: "application/json" },
-      next: { revalidate: 30 },
-    } as RequestInit & { next?: { revalidate?: number } });
-    if (!res.ok) {
-      throw new Error(`Gamma HTTP ${res.status}`);
-    }
-    const data: unknown = await res.json();
-    return Array.isArray(data) ? (data as PolymarketRawEvent[]) : [];
-  } finally {
-    clearTimeout(timer);
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(POLYMARKET_TIMEOUT_MS),
+    headers: { Accept: "application/json" },
+    next: { revalidate: 30 },
+  } as RequestInit & { next?: { revalidate?: number } });
+  if (!res.ok) {
+    throw new Error(`Gamma HTTP ${res.status}`);
   }
+  const data: unknown = await res.json();
+  return Array.isArray(data) ? (data as PolymarketRawEvent[]) : [];
 }
 
 export async function fetchPolymarketMarkets(): Promise<PolymarketFetchResult> {

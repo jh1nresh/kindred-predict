@@ -214,7 +214,7 @@ test("live-feeds invariant: in-flight deduplication, cache reuse, and malformed 
         assert.equal(m.volumeUsdc, 0, `WSOP broadcast preview ${m.id} must not fabricate volume`);
         assert.equal(m.tradersCount, 0, `WSOP broadcast preview ${m.id} must not fabricate trader counts`);
         assert.equal(m.viewersCount, 0, `WSOP broadcast preview ${m.id} must not fabricate viewer counts`);
-        assert.equal(m.streamUrl, "https://kick.com/wsop", "WSOP broadcast arena must point to official stream");
+        assert.equal(m.streamUrl, "https://www.youtube.com/watch?v=2XZsDc7i1Yw", "WSOP broadcast arena must point to official stream");
       }
       assert.notEqual(m.id, "esports-t1-geng", "Healthy live feeds must not inject hardcoded mock esports market");
       assert.notEqual(m.id, "cg-nvda-tsla-rwa", "Healthy live feeds must not inject hardcoded mock RWA market");

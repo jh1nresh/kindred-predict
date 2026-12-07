@@ -218,7 +218,7 @@ export function CreateMarketModal({
           resolutionRule: `Settled on-chain via pm-AMM program (${shortenAddress(PM_AMM_PROGRAM_ID)}) by market authority ${shortenAddress(address)}.`,
           programPda: built.marketPda,
           league: template === "poker" ? "WSOP" : "Solana DEX",
-          ...(template === "poker" ? { streamUrl: "https://kick.com/wsop" } : {}),
+          ...(template === "poker" ? { streamUrl: "https://www.youtube.com/watch?v=2XZsDc7i1Yw" } : {}),
           onchainMarketPda: built.marketPda,
           onchainNetwork: network,
           isOnchain: true,
@@ -337,7 +337,7 @@ export function CreateMarketModal({
               streamLabel: "Custom Stream",
             },
       ...(template === "poker"
-        ? { league: "WSOP" as const, streamUrl: "https://kick.com/wsop" }
+        ? { league: "WSOP" as const, streamUrl: "https://www.youtube.com/watch?v=2XZsDc7i1Yw" }
         : {}),
       resolutionRule:
         template === "tokens"
