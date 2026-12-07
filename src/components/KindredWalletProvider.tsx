@@ -45,6 +45,7 @@ export interface KindredWalletContextValue {
   network: SolanaNetwork;
   setNetwork: (n: SolanaNetwork) => void;
   solBalance: number | null;
+  onchainUsdcBalance: number | null;
   usdcBalance: number;
   demoUsdcBalance: number;
   setDemoUsdcBalance: React.Dispatch<React.SetStateAction<number>>;
@@ -291,10 +292,9 @@ function PrivyWalletBridge({ children }: { children: React.ReactNode }) {
       network,
       setNetwork,
       solBalance,
+      onchainUsdcBalance,
       usdcBalance:
-        address && onchainUsdcBalance !== null
-          ? onchainUsdcBalance
-          : demoUsdcBalance,
+        address && onchainUsdcBalance !== null ? onchainUsdcBalance : 0,
       demoUsdcBalance,
       setDemoUsdcBalance,
       login,
@@ -587,10 +587,9 @@ function BrowserAndDemoWalletProvider({
       network,
       setNetwork,
       solBalance,
+      onchainUsdcBalance,
       usdcBalance:
-        address && onchainUsdcBalance !== null
-          ? onchainUsdcBalance
-          : demoUsdcBalance,
+        address && onchainUsdcBalance !== null ? onchainUsdcBalance : 0,
       demoUsdcBalance,
       setDemoUsdcBalance,
       login,

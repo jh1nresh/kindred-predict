@@ -2,8 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   evaluateOnchainCuration,
+  getItemTrendingScore,
   groupMarketsForLobby,
   parsePriceTargetQuestion,
+  rankTrendingLobbyItems,
   selectTrendingItem,
 } from "../src/lib/market-groups.ts";
 
@@ -286,4 +288,86 @@ test("evaluateOnchainCuration: always keeps user-created custom-* and non-onchai
   const decision = evaluateOnchainCuration(malformed, Number.NaN);
   assert.equal(decision.keep, false);
   assert.equal(typeof decision.reason, "string");
+});
+
+test("rankTrendingLobbyItems: deterministic, immutable, 1-to-1 preserving, and prioritizes live/high-TVL items", () => {
+  const markets = [
+    makeMockMarket({
+      id: "paper-low",
+      question: "Paper low-activity market",
+      yesProb: 0.96,
+      volumeUsdc: 0,
+      isOnchain: false,
+    }),
+    makeMockMarket({
+      id: "onchain-high-1",
+      question: "SOL > $67 on Dec 14 20:00 UTC",
+      yesProb: 0.48,
+      volumeUsdc: 18500,
+      isOnchain: true,
+      onchainEndTs: 1797278400,
+    }),
+    makeMockMarket({
+      id: "onchain-high-2",
+      question: "SOL > $67 on Dec 17 20:00 UTC",
+      yesProb: 0.52,
+      volumeUsdc: 14200,
+      isOnchain: true,
+      onchainEndTs: 1797537600,
+    }),
+    {
+      ...makeMockMarket({
+        id: "cg-sprint",
+        question: "Will SOL outperform ETH in the 5m micro-sprint?",
+        yesProb: 0.51,
+        volumeUsdc: 85_000_000,
+        isOnchain: false,
+      }),
+      dataSource: "coingecko",
+    },
+    {
+      ...makeMockMarket({
+        id: "espn-live",
+        question: "Will the Celtics beat the Knicks?",
+        yesProb: 0.53,
+        volumeUsdc: 0,
+        isOnchain: false,
+      }),
+      category: "sports",
+      status: "live",
+      externalRef: { venue: "Polymarket", yesProb: 0.52, volumeUsd: 2_400_000 },
+    },
+  ];
+
+  const grouped = groupMarketsForLobby(markets);
+  const snapshotIds = grouped.map((g) => g.id);
+  const ranked = rankTrendingLobbyItems(grouped);
+
+  // Immutability & 1-to-1 preservation
+  assert.deepEqual(grouped.map((g) => g.id), snapshotIds, "Input array must not be mutated");
+  assert.equal(ranked.length, grouped.length);
+  assert.deepEqual(new Set(ranked.map((r) => r.id)), new Set(snapshotIds));
+
+  // Scores are finite and monotonically non-increasing
+  for (let i = 0; i < ranked.length; i += 1) {
+    const s = getItemTrendingScore(ranked[i]);
+    assert.ok(Number.isFinite(s), "Trending score must always be finite");
+    if (i > 0) {
+      assert.ok(
+        getItemTrendingScore(ranked[i - 1]) >= s - 1e-9,
+        "Ranked items must be ordered descending by score"
+      );
+    }
+  }
+
+  // Zero-volume 96%-settled paper market must rank last
+  assert.equal(ranked[ranked.length - 1].id, "paper-low");
+
+  // Determinism across arbitrary input permutations
+  const reversedRanked = rankTrendingLobbyItems([...grouped].reverse());
+  assert.deepEqual(
+    reversedRanked.map((r) => r.id),
+    ranked.map((r) => r.id),
+    "Trending rank must be invariant to input order"
+  );
 });

@@ -9,7 +9,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
-import { ArrowLeft, ArrowUpRight, ChevronDown, ExternalLink, Play, Radio, RefreshCw, Search, TrendingUp } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChevronDown, ExternalLink, Flame, Play, Radio, RefreshCw, Search, TrendingUp } from "lucide-react";
 import {
   KindredMarket,
 } from "@/data/markets";
@@ -28,11 +28,16 @@ import {
 import {
   evaluateOnchainCuration,
   groupMarketsForLobby,
+  rankTrendingLobbyItems,
   selectTrendingItem,
   type LobbyMarketItem,
   type MultiOptionEventItem,
 } from "@/lib/market-groups";
 import { dynamicLiquidity, quoteBuyOutcome } from "@/lib/pm-amm";
+import {
+  fetchUserOnchainHoldings,
+  type OnchainOutcomeHolding,
+} from "@/lib/pm-amm-onchain";
 import {
   shortenAddress,
   solscanAccountUrl,
@@ -51,6 +56,7 @@ import { useKindredWallet } from "./KindredWalletProvider";
 
 type FilterKey =
   | "all"
+  | "trending"
   | "onchain"
   | "micro"
   | "live_sports"
@@ -167,6 +173,8 @@ function mergeIncomingMarkets(
 function formatHonestVolume(market: KindredMarket): {
   label: string;
   value: string;
+  compact: string;
+  tooltip: string;
   isMuted: boolean;
 } {
   if (market.isOnchain) {
@@ -174,9 +182,13 @@ function formatHonestVolume(market: KindredMarket): {
       0,
       safeNumber(market.onchainCollateralVaultUsdc ?? market.volumeUsdc, 0)
     );
+    const amount =
+      vault > 0 && vault < 1000 ? formatUsdPrecise(vault) : formatCompactUsd(vault);
     return {
       label: "Vault TVL",
-      value: vault > 0 && vault < 1000 ? formatUsdPrecise(vault) : formatCompactUsd(vault),
+      value: `Vault ${amount}`,
+      compact: `Vault ${amount}`,
+      tooltip: "On-chain Solana pm-AMM USDC collateral vault",
       isMuted: false,
     };
   }
@@ -184,22 +196,43 @@ function formatHonestVolume(market: KindredMarket): {
     market.externalRef?.volumeUsd !== undefined &&
     market.externalRef.volumeUsd > 0
   ) {
+    const amount = formatCompactUsd(market.externalRef.volumeUsd);
     return {
       label: "Polymarket vol",
-      value: `Poly ${formatCompactUsd(market.externalRef.volumeUsd)}`,
-      isMuted: true,
+      value: `Poly Vol ${amount}`,
+      compact: `Poly ${amount}`,
+      tooltip: "Verified Polymarket reference market volume",
+      isMuted: false,
     };
   }
   if (market.dataSource === "coingecko" && market.volumeUsdc > 0) {
+    const amount = formatCompactUsd(market.volumeUsdc);
     return {
       label: "DEX 24h vol",
-      value: `DEX ${formatCompactUsd(market.volumeUsdc)}`,
+      value: `24h DEX Vol ${amount}`,
+      compact: `DEX ${amount}`,
+      tooltip: "Live CoinGecko Solana DEX 24h pool volume",
+      isMuted: false,
+    };
+  }
+  if (market.volumeUsdc > 0) {
+    const amount =
+      market.volumeUsdc < 1000
+        ? formatUsdPrecise(market.volumeUsdc)
+        : formatCompactUsd(market.volumeUsdc);
+    return {
+      label: "Paper vol",
+      value: `Paper Vol ${amount}`,
+      compact: `Vol ${amount}`,
+      tooltip: "Local paper-trade session volume",
       isMuted: true,
     };
   }
   return {
-    label: "Execution",
-    value: "",
+    label: "Pool volume",
+    value: "$0 Vol · Paper",
+    compact: "$0 Vol",
+    tooltip: "No on-chain pool deployed yet ($0 volume)",
     isMuted: true,
   };
 }
@@ -370,6 +403,27 @@ function appendStoredPosition(position: UserPosition) {
   positionListeners.forEach((listener) => listener());
 }
 
+function clearStoredPaperPositions() {
+  const prev = getClientPositions();
+  const next = prev.filter((p) => Boolean(p.isOnchain));
+  cachedPositionsParsed = next;
+  if (typeof window !== "undefined") {
+    try {
+      if (next.length === 0) {
+        cachedPositionsRaw = null;
+        window.localStorage.removeItem(POSITIONS_STORAGE_KEY);
+      } else {
+        const serialized = JSON.stringify(next);
+        cachedPositionsRaw = serialized;
+        window.localStorage.setItem(POSITIONS_STORAGE_KEY, serialized);
+      }
+    } catch {
+      // Keep in-memory update even if storage is unavailable
+    }
+  }
+  positionListeners.forEach((listener) => listener());
+}
+
 function getClientDeepLinkMarketId(): string | null {
   if (typeof window === "undefined") return null;
   const val = new URLSearchParams(window.location.search).get("market")?.trim();
@@ -388,13 +442,17 @@ function getServerNull(): null {
 }
 
 export function KindredApp() {
-  const { network, shortAddress, setDemoUsdcBalance } = useKindredWallet();
+  const { address, network, shortAddress, setDemoUsdcBalance } = useKindredWallet();
 
   const [offchainMarkets, setOffchainMarkets] = useState<KindredMarket[]>([]);
   const [onchainState, setOnchainState] = useState<{
     network: SolanaNetwork;
     items: KindredMarket[];
   }>({ network: "devnet", items: [] });
+  const [onchainHoldingsState, setOnchainHoldingsState] = useState<{
+    key: string;
+    items: OnchainOutcomeHolding[];
+  } | null>(null);
   const [customMarkets, setCustomMarkets] = useState<KindredMarket[]>([]);
   const [activeTab, setActiveTab] = useState<"markets" | "portfolio">("markets");
   const [activeMarketId, setActiveMarketId] = useState<string | null>(null);
@@ -421,7 +479,7 @@ export function KindredApp() {
   const selectedSide: "YES" | "NO" =
     selectedSideOverride ?? deepLinkSide ?? "YES";
   const setSelectedSide = (side: "YES" | "NO") => setSelectedSideOverride(side);
-  const positions = useSyncExternalStore(
+  const storedPositions = useSyncExternalStore(
     subscribePositions,
     getClientPositions,
     getServerPositions
@@ -451,6 +509,81 @@ export function KindredApp() {
     () => (onchainState.network === network ? onchainState.items : []),
     [onchainState, network]
   );
+
+  const holdingsKey =
+    address && activeOnchainMarkets.length > 0
+      ? `${address}:${network}`
+      : null;
+
+  // Sync real on-chain SPL outcome token balances when a Solana wallet is connected
+  useEffect(() => {
+    if (!address || !holdingsKey || activeOnchainMarkets.length === 0) {
+      return;
+    }
+
+    let cancelled = false;
+
+    fetchUserOnchainHoldings(address, network, activeOnchainMarkets)
+      .then((holdings) => {
+        if (cancelled) return;
+        setOnchainHoldingsState({ key: holdingsKey, items: holdings });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setOnchainHoldingsState({ key: holdingsKey, items: [] });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [address, network, holdingsKey, activeOnchainMarkets]);
+
+  const loadingOnchainHoldings = Boolean(
+    holdingsKey && onchainHoldingsState?.key !== holdingsKey
+  );
+
+  const positions = useMemo<UserPosition[]>(() => {
+    const key = address ? `${address}:${network}` : null;
+    const liveHoldings =
+      key && onchainHoldingsState?.key === key ? onchainHoldingsState.items : [];
+    if (liveHoldings.length === 0) return storedPositions;
+
+    const holdingMap = new Map<string, OnchainOutcomeHolding>();
+    for (const h of liveHoldings) {
+      holdingMap.set(`${h.marketId}:${h.side}`, h);
+    }
+
+    const matchedKeys = new Set<string>();
+    const merged: UserPosition[] = storedPositions.map((pos) => {
+      const k = `${pos.marketId}:${pos.side}`;
+      const live = pos.isOnchain ? holdingMap.get(k) : undefined;
+      if (!live) return pos;
+      matchedKeys.add(k);
+      return {
+        ...pos,
+        shares: live.shares,
+      };
+    });
+
+    for (const h of liveHoldings) {
+      const k = `${h.marketId}:${h.side}`;
+      if (matchedKeys.has(k)) continue;
+      merged.unshift({
+        id: `spl-${h.mint}`,
+        marketId: h.marketId,
+        question: h.question,
+        side: h.side,
+        shares: h.shares,
+        costUsdc: 0,
+        avgPrice: 0,
+        isOnchain: true,
+        network: h.network,
+        costBasisUnknown: true,
+      });
+    }
+
+    return merged;
+  }, [address, network, onchainHoldingsState, storedPositions]);
 
   const { curatedOnchainMarkets, hiddenDevnetCount } = useMemo(() => {
     const curated: KindredMarket[] = [];
@@ -732,6 +865,8 @@ export function KindredApp() {
       return {
         onchainTvlUsdc: 0,
         onchainCount: 0,
+        dex24hVolUsdc: 0,
+        polyRefVolUsdc: 0,
       };
     }
     const onchainList = displayMarkets.filter((m) => m.isOnchain);
@@ -745,13 +880,47 @@ export function KindredApp() {
       0
     );
 
+    // Sum unique Major-3 CoinGecko Solana DEX 24h pool volumes without double-counting shared assets (e.g. SOL)
+    const uniqueAssetDexVol = new Map<string, number>();
+    let fallbackDexMax = 0;
+    let polyRefVolUsdc = 0;
+
+    for (const m of displayMarkets) {
+      if (m.dataSource === "coingecko" && m.liveFeed.kind === "tokens") {
+        const volA = safeNumber(m.liveFeed.assetA.volume24hUsd, 0);
+        const volB = safeNumber(m.liveFeed.assetB.volume24hUsd, 0);
+        if (volA > 0) {
+          const symA = m.liveFeed.assetA.symbol.toUpperCase();
+          uniqueAssetDexVol.set(symA, Math.max(uniqueAssetDexVol.get(symA) ?? 0, volA));
+        }
+        if (volB > 0) {
+          const symB = m.liveFeed.assetB.symbol.toUpperCase();
+          uniqueAssetDexVol.set(symB, Math.max(uniqueAssetDexVol.get(symB) ?? 0, volB));
+        }
+        if (m.volumeUsdc > fallbackDexMax) {
+          fallbackDexMax = m.volumeUsdc;
+        }
+      }
+      if (!m.isOnchain && m.externalRef?.volumeUsd && m.externalRef.volumeUsd > 0) {
+        polyRefVolUsdc += m.externalRef.volumeUsd;
+      }
+    }
+
+    const dex24hVolUsdc =
+      uniqueAssetDexVol.size > 0
+        ? Array.from(uniqueAssetDexVol.values()).reduce((sum, v) => sum + v, 0)
+        : fallbackDexMax;
+
     return {
       onchainTvlUsdc,
       onchainCount: onchainList.length,
+      dex24hVolUsdc,
+      polyRefVolUsdc,
     };
   }, [effectiveActiveMarketId, displayMarkets]);
 
   const availableCategoryCounts = useMemo(() => {
+    let trending = 0;
     let micro = 0;
     let liveSports = 0;
     let liveNba = 0;
@@ -761,6 +930,14 @@ export function KindredApp() {
     let esports = 0;
     let vault = 0;
     for (const m of displayMarkets) {
+      const isCuratedActive =
+        Boolean(m.isOnchain) ||
+        m.id.startsWith("custom-") ||
+        m.category === "tokens" ||
+        (m.category === "sports" && m.status === "live") ||
+        ((m.category === "poker" || m.category === "esports") &&
+          m.status === "live");
+      if (isCuratedActive) trending += 1;
       if (isMicroMarket(m)) micro += 1;
       if (m.category === "sports" && m.status === "live") {
         liveSports += 1;
@@ -772,10 +949,21 @@ export function KindredApp() {
       if (m.category === "esports") esports += 1;
       if (m.status === "vault") vault += 1;
     }
-    return { micro, liveSports, liveNba, liveNhl, liveNfl, poker, esports, vault };
+    return {
+      trending,
+      micro,
+      liveSports,
+      liveNba,
+      liveNhl,
+      liveNfl,
+      poker,
+      esports,
+      vault,
+    };
   }, [displayMarkets]);
 
   const effectiveFilter: FilterKey = useMemo(() => {
+    if (filter === "trending" && availableCategoryCounts.trending === 0) return "all";
     if (filter === "micro" && availableCategoryCounts.micro === 0) return "all";
     if (filter === "live_sports" && availableCategoryCounts.liveSports === 0) return "all";
     if (filter === "NBA" && availableCategoryCounts.liveNba === 0) return "all";
@@ -791,7 +979,7 @@ export function KindredApp() {
     if (effectiveActiveMarketId) return [];
     const q = searchQuery.trim().toLowerCase();
     return displayMarkets.filter((m) => {
-      if (effectiveFilter === "all") {
+      if (effectiveFilter === "all" || effectiveFilter === "trending") {
         const isCuratedOnchainOrCustom =
           Boolean(m.isOnchain) || m.id.startsWith("custom-");
         const isLiveTokenSprint = m.category === "tokens";
@@ -864,10 +1052,13 @@ export function KindredApp() {
     });
   }, [effectiveActiveMarketId, displayMarkets, effectiveFilter, searchQuery]);
 
-  const lobbyItems = useMemo(
-    () => groupMarketsForLobby(filteredMarkets),
-    [filteredMarkets]
-  );
+  const lobbyItems = useMemo(() => {
+    const grouped = groupMarketsForLobby(filteredMarkets);
+    if (effectiveFilter === "trending") {
+      return rankTrendingLobbyItems(grouped);
+    }
+    return grouped;
+  }, [filteredMarkets, effectiveFilter]);
 
   const showSpotlight = effectiveFilter === "all" && !searchQuery.trim();
 
@@ -971,6 +1162,7 @@ export function KindredApp() {
 
   const gridItems = useMemo(() => {
     if (effectiveFilter === "micro") return [];
+    if (effectiveFilter === "trending") return lobbyItems;
     const microIds =
       effectiveFilter === "all" && microMarkets.length > 0
         ? new Set(microMarkets.map((m) => m.id))
@@ -1124,6 +1316,8 @@ export function KindredApp() {
             markets={displayMarkets}
             onOpenArena={handleOpenArena}
             onBrowseMarkets={handleGoMarkets}
+            onClearPaperPositions={clearStoredPaperPositions}
+            loadingOnchainHoldings={loadingOnchainHoldings}
           />
         ) : !activeMarket ? (
           /* ===================== COOL ARCHITECTURAL EXCHANGE LOBBY ===================== */
@@ -1145,14 +1339,25 @@ export function KindredApp() {
                 className="inline-flex items-center gap-0.5 p-1 rounded-full bg-[var(--bg-elevated)] overflow-x-auto max-w-full scroll-strip"
               >
                 {[
-                  { id: "all", label: "All", count: 0 },
-                  { id: "onchain", label: "On-chain", count: onchainCount },
+                  { id: "all", label: "All", count: 0, isTrending: false },
+                  ...(availableCategoryCounts.trending > 0
+                    ? [
+                        {
+                          id: "trending",
+                          label: "Trending",
+                          count: availableCategoryCounts.trending,
+                          isTrending: true,
+                        },
+                      ]
+                    : []),
+                  { id: "onchain", label: "On-chain", count: onchainCount, isTrending: false },
                   ...(availableCategoryCounts.micro > 0
                     ? [
                         {
                           id: "micro",
                           label: "5m–15m Micro",
                           count: availableCategoryCounts.micro,
+                          isTrending: false,
                         },
                       ]
                     : []),
@@ -1162,6 +1367,7 @@ export function KindredApp() {
                           id: "live_sports",
                           label: "Live sports",
                           count: availableCategoryCounts.liveSports,
+                          isTrending: false,
                         },
                       ]
                     : []),
@@ -1171,6 +1377,7 @@ export function KindredApp() {
                           id: "poker",
                           label: "WSOP Poker",
                           count: availableCategoryCounts.poker,
+                          isTrending: false,
                         },
                       ]
                     : []),
@@ -1180,6 +1387,7 @@ export function KindredApp() {
                           id: "esports",
                           label: "Esports",
                           count: availableCategoryCounts.esports,
+                          isTrending: false,
                         },
                       ]
                     : []),
@@ -1189,6 +1397,7 @@ export function KindredApp() {
                           id: "vault",
                           label: "Upcoming",
                           count: availableCategoryCounts.vault,
+                          isTrending: false,
                         },
                       ]
                     : []),
@@ -1207,6 +1416,17 @@ export function KindredApp() {
                           : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                       }`}
                     >
+                      {item.isTrending && (
+                        <Flame
+                          className={`w-3.5 h-3.5 ${
+                            isActive
+                              ? "text-[var(--yes-text)]"
+                              : "text-[var(--ink-muted)]"
+                          }`}
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      )}
                       <span>{item.label}</span>
                       {item.count > 0 && (
                         <span
@@ -1257,12 +1477,23 @@ export function KindredApp() {
                     {venueStats.onchainCount} on-chain
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span>
+                  <span title="Total USDC collateral locked across curated on-chain Solana pm-AMM pools">
                     {venueStats.onchainTvlUsdc > 0 && venueStats.onchainTvlUsdc < 1000
                       ? formatUsdPrecise(venueStats.onchainTvlUsdc)
                       : formatCompactUsd(venueStats.onchainTvlUsdc)}{" "}
                     TVL
                   </span>
+                  {venueStats.dex24hVolUsdc > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span
+                        title="Combined 24h CoinGecko Solana DEX volume across unique SOL, ETH, and BTC pools"
+                        className="text-[var(--ink-secondary)]"
+                      >
+                        {formatCompactUsd(venueStats.dex24hVolUsdc)} 24h DEX Vol
+                      </span>
+                    </>
+                  )}
                 </div>
 
                 <button
@@ -1281,6 +1512,20 @@ export function KindredApp() {
                 </button>
               </div>
             </div>
+
+            {effectiveFilter === "trending" && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--ink-secondary)] bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-2xl px-4 py-3">
+                <div className="inline-flex items-center gap-2">
+                  <Flame className="w-4 h-4 text-[var(--yes-text)] shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span>
+                    Ranked by live activity, on-chain Vault TVL, and verified DEX / Polymarket volume.
+                  </span>
+                </div>
+                <span className="font-mono-num text-[var(--ink-muted)]">
+                  {filteredMarkets.length} active pools
+                </span>
+              </div>
+            )}
 
             {effectiveFilter === "vault" && (
               <p className="text-sm text-[var(--ink-secondary)] bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-2xl px-4 py-3 leading-relaxed">
@@ -1349,12 +1594,13 @@ export function KindredApp() {
                 aria-label="Markets"
                 className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
               >
-                {gridItems.map((item) =>
+                {gridItems.map((item, idx) =>
                   item.kind === "group" ? (
                     <MultiOptionEventCard
                       key={item.id}
                       event={item}
                       network={network}
+                      rank={effectiveFilter === "trending" ? idx + 1 : undefined}
                       onOpenArena={handleOpenArena}
                     />
                   ) : (
@@ -1362,6 +1608,7 @@ export function KindredApp() {
                       key={item.id}
                       market={item.market}
                       network={network}
+                      rank={effectiveFilter === "trending" ? idx + 1 : undefined}
                       onOpenArena={handleOpenArena}
                     />
                   )
@@ -1579,8 +1826,13 @@ export function KindredApp() {
                       <div className="font-sans text-[13px] text-[var(--ink-muted)]">
                         {arenaVol.label}
                       </div>
-                      <div className="text-base font-semibold text-[var(--ink-primary)] mt-0.5">
-                        {arenaVol.value || "Paper · Ref"}
+                      <div
+                        title={arenaVol.tooltip}
+                        className="text-base font-semibold text-[var(--ink-primary)] mt-0.5"
+                      >
+                        {arenaVol.value
+                          .replace(/^(?:Vault|Poly Vol|24h DEX Vol|Paper Vol)\s+/i, "")
+                          || "$0"}
                       </div>
                     </div>
                     <div className="h-8 w-px bg-[var(--border-hairline)]" />
@@ -2009,13 +2261,14 @@ function getPlaylistItemSummary(item: LobbyMarketItem): {
     };
   }
   const m = item.market;
+  const volMeta = formatHonestVolume(m);
   if (m.category === "poker" || m.league === "WSOP") {
     const provider = getStreamProviderName(m.streamUrl);
     return {
       title: "WSOP Paradise 2026",
       subtitle: m.streamUrl
-        ? `${provider} Live · Baha Mar`
-        : "WSOP Paradise · Feature Table",
+        ? `${provider} Live · ${volMeta.compact}`
+        : `WSOP Feature Table · ${volMeta.compact}`,
       probPct: Math.round(safeProb(m.yesProb, 0.5) * 100),
       hasTokenTicker: false,
       isLiveChannel: Boolean(m.streamUrl),
@@ -2027,8 +2280,8 @@ function getPlaylistItemSummary(item: LobbyMarketItem): {
     return {
       title: `${s.homeTeam.name} vs ${s.awayTeam.name}`,
       subtitle: isLive
-        ? `${m.league ?? "Live"} · ${s.homeTeam.code} ${s.homeTeam.score}–${s.awayTeam.score} ${s.awayTeam.code} · ${s.clockLabel}`
-        : `${m.league ?? "Match"} · ${s.clockLabel}`,
+        ? `${m.league ?? "Live"} · ${s.homeTeam.code} ${s.homeTeam.score}–${s.awayTeam.score} ${s.awayTeam.code} · ${volMeta.compact}`
+        : `${m.league ?? "Match"} · ${s.clockLabel} · ${volMeta.compact}`,
       probPct: Math.round(safeProb(m.yesProb, 0.5) * 100),
       hasTokenTicker: false,
       isLiveChannel: isLive,
@@ -2039,18 +2292,17 @@ function getPlaylistItemSummary(item: LobbyMarketItem): {
     const durTag = mins >= 60 ? `${Math.round(mins / 60)}h` : `${mins}m`;
     return {
       title: `${m.liveFeed.assetA.symbol} vs ${m.liveFeed.assetB.symbol} ${durTag}`,
-      subtitle: `Solana DEX sprint · ${formatCountdown(m.remainingSec)}`,
+      subtitle: `${volMeta.compact} · ${formatCountdown(m.remainingSec)}`,
       probPct: Math.round(safeProb(m.yesProb, 0.5) * 100),
       hasTokenTicker: true,
       isLiveChannel: false,
     };
   }
-  const vol = m.onchainCollateralVaultUsdc ?? m.volumeUsdc;
   return {
     title: getShortMarketTitle(m),
     subtitle: m.isOnchain
-      ? `On-chain · Vault ${vol > 0 && vol < 1000 ? formatUsdPrecise(vol) : formatCompactUsd(vol)}`
-      : m.categoryLabel,
+      ? `On-chain · ${volMeta.compact}`
+      : `${m.categoryLabel} · ${volMeta.compact}`,
     probPct: Math.round(safeProb(m.yesProb, 0.5) * 100),
     hasTokenTicker: false,
     isLiveChannel: Boolean(m.streamUrl),
@@ -2285,6 +2537,15 @@ function TrendingSpotlight({
 
   const sportsFeed =
     activeMarket.liveFeed.kind === "sports" ? activeMarket.liveFeed : null;
+  const activeVolMeta = formatHonestVolume(activeMarket);
+  const heroVolText = isGroup
+    ? item.isOnchain
+      ? `Vault ${volDisplay}`
+      : `Vol ${volDisplay}`
+    : activeVolMeta.value;
+  const heroVolTooltip = isGroup
+    ? "Combined USDC collateral vault across all expiry pools in this event"
+    : activeVolMeta.tooltip;
   const streamEmbedUrl = activeMarket.streamUrl
     ? parseStreamEmbedUrl(activeMarket.streamUrl, embedParentHost)
     : null;
@@ -2574,15 +2835,15 @@ function TrendingSpotlight({
                           </span>
                         </>
                       )}
+                      <span aria-hidden="true">·</span>
+                      <span title={heroVolTooltip} className="text-[var(--ink-primary)] font-medium">
+                        {heroVolText}
+                      </span>
                     </>
                   ) : (
                     <>
-                      <span>
-                        {activeMarket.isOnchain
-                          ? `Vault ${volDisplay}`
-                          : activeMarket.externalRef?.volumeUsd
-                            ? `Poly ${formatCompactUsd(activeMarket.externalRef.volumeUsd)}`
-                            : getLiveContextLine(activeMarket)}
+                      <span title={heroVolTooltip} className="text-[var(--ink-primary)] font-medium">
+                        {heroVolText}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>
@@ -2926,6 +3187,7 @@ function MicroMarketsStrip({
           const windowTag = m.isOnchain
             ? "On-chain micro"
             : m.categoryLabel || "5m micro";
+          const microVol = formatHonestVolume(m);
 
           return (
             <article
@@ -2959,6 +3221,16 @@ function MicroMarketsStrip({
 
                 <div className="flex items-center justify-between gap-2 text-[13px] font-mono-num text-[var(--ink-muted)]">
                   <span className="truncate">{windowTag}</span>
+                  <span
+                    title={microVol.tooltip}
+                    className={`shrink-0 whitespace-nowrap ${
+                      microVol.isMuted
+                        ? "text-[var(--ink-muted)]"
+                        : "text-[var(--ink-secondary)] font-medium"
+                    }`}
+                  >
+                    {microVol.value}
+                  </span>
                 </div>
 
                 <p className="text-[13px] text-[var(--ink-secondary)] truncate font-mono-num">
@@ -3015,10 +3287,12 @@ function MicroMarketsStrip({
 function MultiOptionEventCard({
   event,
   network,
+  rank,
   onOpenArena,
 }: {
   event: MultiOptionEventItem;
   network: SolanaNetwork;
+  rank?: number;
   onOpenArena: (id: string, side?: "YES" | "NO") => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -3035,19 +3309,29 @@ function MultiOptionEventCard({
       <div className="flex items-start gap-3 min-w-0">
         <AssetBadge asset={event.asset} size="md" />
         <div className="space-y-1 min-w-0 flex-1">
-          <h2
-            title={event.title}
-            className="font-display text-base font-semibold text-[var(--ink-primary)] leading-snug line-clamp-2 break-words text-balance"
-          >
-            {event.title}
-          </h2>
+          <div className="flex items-start justify-between gap-2">
+            <h2
+              title={event.title}
+              className="font-display text-base font-semibold text-[var(--ink-primary)] leading-snug line-clamp-2 break-words text-balance"
+            >
+              {event.title}
+            </h2>
+            {rank !== undefined && (
+              <span className="font-mono-num text-[13px] font-semibold text-[var(--yes-text)] bg-[var(--yes-muted)] border border-[var(--yes-border)] rounded-full px-2 py-0.5 shrink-0 leading-none">
+                #{rank}
+              </span>
+            )}
+          </div>
           <div className="flex items-center justify-between gap-2 text-[13px] text-[var(--ink-muted)] font-mono-num min-w-0">
             <span className="truncate">
               {event.isOnchain ? "On-chain" : "Multi-option"} · {event.rows.length}{" "}
               pools
             </span>
-            <span className="shrink-0 whitespace-nowrap">
-              {event.isOnchain ? `Vault ${volDisplay}` : volDisplay}
+            <span
+              title="Combined USDC collateral vault across all expiry pools in this event"
+              className="shrink-0 whitespace-nowrap text-[var(--ink-secondary)] font-medium"
+            >
+              {event.isOnchain ? `Vault ${volDisplay}` : `Vol ${volDisplay}`}
             </span>
           </div>
         </div>
@@ -3153,10 +3437,12 @@ function MultiOptionEventCard({
 function MarketCard({
   market,
   network,
+  rank,
   onOpenArena,
 }: {
   market: KindredMarket;
   network: SolanaNetwork;
+  rank?: number;
   onOpenArena: (id: string, side?: "YES" | "NO") => void;
 }) {
   const prob = safeProb(market.yesProb, 0.5);
@@ -3180,18 +3466,25 @@ function MarketCard({
         <div className="flex items-start gap-3 min-w-0">
           <MarketAvatar market={market} size="md" />
           <div className="space-y-1.5 min-w-0 flex-1">
-            <h2
-              title={market.question}
-              className="font-display text-base font-semibold text-[var(--ink-primary)] leading-snug break-words text-balance"
-            >
-              <button
-                type="button"
-                onClick={() => onOpenArena(market.id)}
-                className="text-left w-full line-clamp-2 hover:text-[var(--yes-text)] transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+            <div className="flex items-start justify-between gap-2">
+              <h2
+                title={market.question}
+                className="font-display text-base font-semibold text-[var(--ink-primary)] leading-snug break-words text-balance"
               >
-                {market.question}
-              </button>
-            </h2>
+                <button
+                  type="button"
+                  onClick={() => onOpenArena(market.id)}
+                  className="text-left w-full line-clamp-2 hover:text-[var(--yes-text)] transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+                >
+                  {market.question}
+                </button>
+              </h2>
+              {rank !== undefined && (
+                <span className="font-mono-num text-[13px] font-semibold text-[var(--yes-text)] bg-[var(--yes-muted)] border border-[var(--yes-border)] rounded-full px-2 py-0.5 shrink-0 leading-none">
+                  #{rank}
+                </span>
+              )}
+            </div>
 
             <div className="flex items-center justify-between gap-2 text-[13px] text-[var(--ink-muted)] font-mono-num min-w-0">
               <span className="truncate">
@@ -3225,10 +3518,15 @@ function MarketCard({
             </span>
           </div>
 
-          <span className="font-mono-num text-[13px] text-[var(--ink-muted)] truncate">
-            {market.isOnchain
-              ? `Vault ${volMeta.value}`
-              : volMeta.value || "Ref odds"}
+          <span
+            title={volMeta.tooltip}
+            className={`font-mono-num text-[13px] truncate ${
+              volMeta.isMuted
+                ? "text-[var(--ink-muted)]"
+                : "text-[var(--ink-secondary)] font-medium"
+            }`}
+          >
+            {volMeta.value}
           </span>
         </div>
       </div>

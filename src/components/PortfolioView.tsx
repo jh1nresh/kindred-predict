@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useMemo } from "react";
-import { ArrowUpRight, ExternalLink } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { ArrowUpRight, ExternalLink, RefreshCw, Trash2 } from "lucide-react";
 import { KindredMarket } from "@/data/markets";
 import {
   formatProbCents,
@@ -22,6 +22,8 @@ interface PortfolioViewProps {
   markets: KindredMarket[];
   onOpenArena: (marketId: string, side?: "YES" | "NO") => void;
   onBrowseMarkets: () => void;
+  onClearPaperPositions?: () => void;
+  loadingOnchainHoldings?: boolean;
 }
 
 export function PortfolioView({
@@ -29,6 +31,8 @@ export function PortfolioView({
   markets,
   onOpenArena,
   onBrowseMarkets,
+  onClearPaperPositions,
+  loadingOnchainHoldings = false,
 }: PortfolioViewProps) {
   const {
     authenticated,
@@ -36,9 +40,23 @@ export function PortfolioView({
     address,
     network,
     solBalance,
-    usdcBalance,
+    onchainUsdcBalance,
     login,
+    refreshBalances,
   } = useKindredWallet();
+
+  const [scopeFilter, setScopeFilter] = useState<"all" | "onchain" | "paper">("all");
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefreshWallet = async () => {
+    if (!address || refreshing) return;
+    setRefreshing(true);
+    try {
+      await refreshBalances();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const marketsById = useMemo(
     () => new Map(markets.map((m) => [m.id, m])),
@@ -55,10 +73,14 @@ export function PortfolioView({
           : safeProb(1 - pos.avgPrice, 0.5);
       const markPrice = pos.side === "YES" ? liveYes : 1 - liveYes;
       const shares = Math.max(0, safeNumber(pos.shares, 0));
-      const costUsdc = Math.max(0, safeNumber(pos.costUsdc, 0));
+      const hasKnownCost = !pos.costBasisUnknown && safeNumber(pos.costUsdc, 0) > 0;
+      const costUsdc = hasKnownCost ? Math.max(0, safeNumber(pos.costUsdc, 0)) : 0;
       const marketValue = shares * markPrice;
-      const unrealizedPnl = marketValue - costUsdc;
-      const pnlPct = costUsdc > 0 ? (unrealizedPnl / costUsdc) * 100 : 0;
+      const unrealizedPnl = hasKnownCost ? marketValue - costUsdc : null;
+      const pnlPct =
+        hasKnownCost && costUsdc > 0 && unrealizedPnl !== null
+          ? (unrealizedPnl / costUsdc) * 100
+          : null;
 
       return {
         key: pos.id ?? `${pos.marketId}-${pos.side}-${idx}`,
@@ -66,6 +88,7 @@ export function PortfolioView({
         market,
         markPrice,
         shares,
+        hasKnownCost,
         costUsdc,
         marketValue,
         unrealizedPnl,
@@ -77,12 +100,16 @@ export function PortfolioView({
   const summary = useMemo(() => {
     let totalCost = 0;
     let totalValue = 0;
+    let trackedValue = 0;
     let onchainCount = 0;
     let paperCount = 0;
 
     for (const row of enriched) {
-      totalCost += row.costUsdc;
       totalValue += row.marketValue;
+      if (row.hasKnownCost) {
+        totalCost += row.costUsdc;
+        trackedValue += row.marketValue;
+      }
       if (row.pos.isOnchain) {
         onchainCount += 1;
       } else {
@@ -90,7 +117,7 @@ export function PortfolioView({
       }
     }
 
-    const totalPnl = totalValue - totalCost;
+    const totalPnl = trackedValue - totalCost;
     const totalPnlPct = totalCost > 0 ? (totalPnl / totalCost) * 100 : 0;
 
     return {
@@ -103,7 +130,24 @@ export function PortfolioView({
     };
   }, [enriched]);
 
-  const safeCash = Math.max(0, safeNumber(usdcBalance, 0));
+  const effectiveScope =
+    scopeFilter === "onchain" && summary.onchainCount === 0
+      ? "all"
+      : scopeFilter === "paper" && summary.paperCount === 0
+        ? "all"
+        : scopeFilter;
+
+  const visibleRows = useMemo(() => {
+    if (effectiveScope === "onchain") {
+      return enriched.filter((r) => Boolean(r.pos.isOnchain));
+    }
+    if (effectiveScope === "paper") {
+      return enriched.filter((r) => !r.pos.isOnchain);
+    }
+    return enriched;
+  }, [enriched, effectiveScope]);
+
+  const hasConnectedWallet = Boolean(address);
   const usdcSymbol = network === "devnet" && address ? "mUSDC" : "USDC";
   const walletLabel =
     walletMode === "privy-embedded"
@@ -112,7 +156,7 @@ export function PortfolioView({
         ? "Privy wallet"
         : walletMode === "browser"
           ? "Phantom wallet"
-          : "Paper account";
+          : "Wallet not connected";
 
   return (
     <div className="space-y-6">
@@ -154,20 +198,43 @@ export function PortfolioView({
         className="rounded-xl border border-[var(--border-hairline)] bg-[var(--border-hairline)] grid grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden"
       >
         <div className="bg-[var(--bg-surface)] px-5 py-4 min-w-0">
-          <div className="text-[13px] text-[var(--ink-muted)] truncate">
-            Available <span translate="no">{usdcSymbol}</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[13px] text-[var(--ink-muted)] truncate">
+              Available <span translate="no">{usdcSymbol}</span>
+            </div>
+            {hasConnectedWallet && (
+              <button
+                type="button"
+                onClick={() => void handleRefreshWallet()}
+                disabled={refreshing}
+                aria-label="Refresh on-chain balance"
+                title="Refresh Solana wallet balance"
+                className="inline-flex items-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)] disabled:opacity-50 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${refreshing ? "motion-safe:animate-spin" : ""}`}
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              </button>
+            )}
           </div>
           <div className="font-mono-num text-2xl font-medium text-[var(--ink-primary)] mt-1 leading-none truncate">
-            {formatUsdPrecise(safeCash)}
+            {!hasConnectedWallet
+              ? "—"
+              : onchainUsdcBalance === null
+                ? "Syncing…"
+                : formatUsdPrecise(Math.max(0, safeNumber(onchainUsdcBalance, 0)))}
           </div>
           <div className="font-mono-num text-[13px] text-[var(--ink-muted)] mt-1.5 truncate">
-            {address ? (
+            {hasConnectedWallet ? (
               <>
-                {walletLabel} · {safeNumber(solBalance, 0).toFixed(3)}{" "}
+                {walletLabel} ·{" "}
+                {solBalance === null ? "…" : safeNumber(solBalance, 0).toFixed(3)}{" "}
                 <span translate="no">SOL</span>
               </>
             ) : (
-              walletLabel
+              "Connect wallet to sync live balance"
             )}
           </div>
         </div>
@@ -190,19 +257,19 @@ export function PortfolioView({
           </div>
           <div
             className={`font-mono-num text-2xl font-medium mt-1 leading-none truncate ${
-              Math.abs(summary.totalPnl) < 0.005
+              summary.totalCost <= 0 || Math.abs(summary.totalPnl) < 0.005
                 ? "text-[var(--ink-primary)]"
                 : summary.totalPnl > 0
                   ? "text-[var(--yes-text)]"
                   : "text-[var(--no-text)]"
             }`}
           >
-            {formatSignedUsd(summary.totalPnl)}
+            {summary.totalCost > 0 ? formatSignedUsd(summary.totalPnl) : "—"}
           </div>
           <div className="font-mono-num text-[13px] text-[var(--ink-muted)] mt-1.5 truncate">
             {summary.totalCost > 0
               ? `${formatSignedPct(summary.totalPnlPct, 1)} return`
-              : "No open cost basis"}
+              : "No tracked cost basis"}
           </div>
         </div>
 
@@ -211,10 +278,12 @@ export function PortfolioView({
             Open positions
           </div>
           <div className="font-mono-num text-2xl font-medium text-[var(--accent-primary)] mt-1 leading-none truncate">
-            {enriched.length}
+            {loadingOnchainHoldings && enriched.length === 0 ? "…" : enriched.length}
           </div>
           <div className="font-mono-num text-[13px] text-[var(--ink-muted)] mt-1.5 truncate">
-            {summary.onchainCount} on-chain · {summary.paperCount} paper
+            {loadingOnchainHoldings
+              ? "Scanning on-chain SPL balances…"
+              : `${summary.onchainCount} on-chain · ${summary.paperCount} paper`}
           </div>
         </div>
       </section>
@@ -222,29 +291,102 @@ export function PortfolioView({
       {/* Positions Table */}
       <section className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden">
         <div className="px-5 py-3.5 border-b border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-[var(--ink-primary)]">
-            Active positions
-          </h2>
-          <span className="font-mono-num text-[13px] text-[var(--ink-muted)]">
-            Marked to live Yes/No probability
-          </span>
+          <div className="flex items-center gap-3 flex-wrap">
+            <h2 className="text-sm font-semibold text-[var(--ink-primary)]">
+              Active positions
+            </h2>
+            {summary.onchainCount > 0 && summary.paperCount > 0 && (
+              <div
+                role="tablist"
+                aria-label="Filter positions"
+                className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-hairline)] text-[13px]"
+              >
+                {(
+                  [
+                    { id: "all", label: `All (${enriched.length})` },
+                    { id: "onchain", label: `On-chain (${summary.onchainCount})` },
+                    { id: "paper", label: `Paper (${summary.paperCount})` },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveScope === tab.id}
+                    onClick={() => setScopeFilter(tab.id)}
+                    className={`px-2.5 py-0.5 rounded-full font-mono-num transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                      effectiveScope === tab.id
+                        ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] font-medium"
+                        : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            {summary.paperCount > 0 && onClearPaperPositions && (
+              <button
+                type="button"
+                onClick={onClearPaperPositions}
+                className="inline-flex items-center gap-1 text-[13px] text-[var(--ink-secondary)] hover:text-[var(--no-text)] transition-colors duration-150 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+              >
+                <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                <span>Clear paper trades</span>
+              </button>
+            )}
+            <span className="font-mono-num text-[13px] text-[var(--ink-muted)]">
+              Marked to live Yes/No probability
+            </span>
+          </div>
         </div>
 
-        {enriched.length === 0 ? (
+        {visibleRows.length === 0 ? (
           <div className="px-5 py-14 text-center flex flex-col items-center justify-center gap-2">
             <div className="text-sm font-medium text-[var(--ink-primary)]">
-              No open positions yet
+              {hasConnectedWallet
+                ? "No open positions found for this wallet"
+                : "Connect a Solana wallet to view live balances"}
             </div>
             <p className="text-sm text-[var(--ink-secondary)] max-w-md leading-relaxed">
-              Your on-chain Solana <span translate="no">$PREDICT</span> swaps and paper trades will appear here with real-time mark-to-market value and Solscan receipts.
+              {hasConnectedWallet ? (
+                <>
+                  Connected to <span translate="no" className="font-mono-num">{shortenAddress(address ?? "", 6)}</span> on{" "}
+                  {network === "devnet" ? "Solana Devnet" : "Solana Mainnet"}. Your on-chain{" "}
+                  <span translate="no">$PREDICT</span> outcome tokens and session trades will appear here automatically.
+                </>
+              ) : (
+                <>
+                  Kindred never displays mock balances. Connect your Solana wallet to sync real{" "}
+                  <span translate="no">{usdcSymbol}</span>, <span translate="no">SOL</span>, and on-chain{" "}
+                  <span translate="no">$PREDICT</span> holdings.
+                </>
+              )}
             </p>
-            <button
-              type="button"
-              onClick={onBrowseMarkets}
-              className="btn-crisp mt-2 h-9 px-4 rounded-lg bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-1"
-            >
-              Explore markets
-            </button>
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+              {!authenticated && (
+                <button
+                  type="button"
+                  onClick={login}
+                  className="btn-crisp h-9 px-4 rounded-lg bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-1"
+                >
+                  Connect wallet
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onBrowseMarkets}
+                className={`btn-crisp h-9 px-4 rounded-lg text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-1 ${
+                  !authenticated
+                    ? "bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] text-[var(--ink-primary)]"
+                    : "bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)]"
+                }`}
+              >
+                Explore markets
+              </button>
+            </div>
           </div>
         ) : (
           <div className="overflow-x-auto scroll-strip">
@@ -262,9 +404,9 @@ export function PortfolioView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-hairline)]">
-                {enriched.map((row) => {
+                {visibleRows.map((row) => {
                   const pnlColor =
-                    Math.abs(row.unrealizedPnl) < 0.005
+                    row.unrealizedPnl === null || Math.abs(row.unrealizedPnl) < 0.005
                       ? "text-[var(--ink-secondary)]"
                       : row.unrealizedPnl > 0
                         ? "text-[var(--yes-text)]"
@@ -340,7 +482,7 @@ export function PortfolioView({
                       </td>
 
                       <td className="py-3.5 px-3 text-right font-mono-num text-sm text-[var(--ink-secondary)] whitespace-nowrap">
-                        {formatProbCents(row.pos.avgPrice)}
+                        {row.hasKnownCost ? formatProbCents(row.pos.avgPrice) : "—"}
                       </td>
 
                       <td className="py-3.5 px-3 text-right font-mono-num text-sm text-[var(--ink-primary)] whitespace-nowrap">
@@ -352,10 +494,18 @@ export function PortfolioView({
                       </td>
 
                       <td className={`py-3.5 px-3 text-right font-mono-num text-sm font-medium whitespace-nowrap ${pnlColor}`}>
-                        <div>{formatSignedUsd(row.unrealizedPnl)}</div>
-                        <div className="text-[13px] font-normal opacity-85">
-                          {formatSignedPct(row.pnlPct, 1)}
-                        </div>
+                        {row.unrealizedPnl !== null && row.pnlPct !== null ? (
+                          <>
+                            <div>{formatSignedUsd(row.unrealizedPnl)}</div>
+                            <div className="text-[13px] font-normal opacity-85">
+                              {formatSignedPct(row.pnlPct, 1)}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="text-[var(--ink-muted)] font-normal">
+                            On-chain
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3.5 pl-3 pr-5 text-right">

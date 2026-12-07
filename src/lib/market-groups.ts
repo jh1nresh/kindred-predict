@@ -456,3 +456,73 @@ export function selectTrendingItem(
   }
   return items[0];
 }
+
+/**
+ * Computes a pure, deterministic Trending score from real activity signals:
+ * - On-chain Solana pm-AMM collateral vault liquidity
+ * - Live in-progress games, official broadcasts, and active 5m–15m CoinGecko sprints
+ * - Verified external reference volume (Polymarket) and Solana DEX 24h volume (CoinGecko)
+ * - Market odds tension (closer to 50/50 implies active two-way trading interest)
+ */
+export function getItemTrendingScore(item: LobbyMarketItem): number {
+  const safeVol = Math.max(0, safeNumber(item.totalVolumeUsdc, 0));
+
+  if (item.kind === "group") {
+    const leadProb = Math.min(
+      0.99,
+      Math.max(0.01, safeNumber(item.rows[0]?.market.yesProb, 0.5))
+    );
+    const tension = (1 - Math.abs(leadProb - 0.5) * 2) * 10;
+    const depthBonus = Math.min(14, item.rows.length * 1.75);
+    const capitalScore = item.isOnchain
+      ? 48 + Math.log10(1 + safeVol) * 15
+      : Math.log10(1 + safeVol) * 8;
+    return capitalScore + depthBonus + tension;
+  }
+
+  const m = item.market;
+  const prob = Math.min(0.99, Math.max(0.01, safeNumber(m.yesProb, 0.5)));
+  const tension = (1 - Math.abs(prob - 0.5) * 2) * 10;
+  let score = tension;
+
+  if (m.isOnchain) {
+    score += 45 + Math.log10(1 + safeVol) * 15;
+  }
+
+  if (m.category === "sports" && m.status === "live") {
+    score += 56;
+  } else if (m.streamUrl && (m.category === "poker" || m.category === "esports")) {
+    score += 46;
+  } else if (m.dataSource === "coingecko" && m.status === "live") {
+    score += 44;
+  }
+
+  const polyVol = Math.max(0, safeNumber(m.externalRef?.volumeUsd, 0));
+  if (polyVol > 0) {
+    score += Math.log10(1 + polyVol) * 9;
+  } else if (m.dataSource === "coingecko" && safeVol > 0) {
+    score += Math.log10(1 + safeVol) * 4.5;
+  } else if (!m.isOnchain && safeVol > 0) {
+    score += Math.log10(1 + safeVol) * 3;
+  }
+
+  return score;
+}
+
+/**
+ * Returns a new array of Lobby items ranked highest-to-lowest by deterministic Trending score,
+ * breaking ties by effective volume and then stable ID.
+ */
+export function rankTrendingLobbyItems(
+  items: LobbyMarketItem[]
+): LobbyMarketItem[] {
+  return items.toSorted((a, b) => {
+    const scoreDiff = getItemTrendingScore(b) - getItemTrendingScore(a);
+    if (Math.abs(scoreDiff) > 1e-6) return scoreDiff;
+    const volDiff =
+      Math.max(0, safeNumber(b.totalVolumeUsdc, 0)) -
+      Math.max(0, safeNumber(a.totalVolumeUsdc, 0));
+    if (Math.abs(volDiff) > 1e-6) return volDiff;
+    return a.id.localeCompare(b.id);
+  });
+}

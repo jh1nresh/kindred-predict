@@ -73,6 +73,7 @@ export function TopNav({
     network,
     setNetwork,
     solBalance,
+    onchainUsdcBalance,
     usdcBalance,
     login,
     logout,
@@ -147,14 +148,17 @@ export function TopNav({
     return () => document.removeEventListener("mousedown", handlePointerDown);
   }, [menuOpen]);
 
+  const hasWallet = Boolean(address);
   const safeUsdc = Math.max(0, safeNumber(usdcBalance, 0));
   const usdcSymbol =
     network === "devnet" && address ? "mUSDC" : "USDC";
   const modeLabel = getWalletModeLabel(walletMode);
   const compactUsdc =
-    safeUsdc >= 100_000
-      ? formatCompactUsd(safeUsdc)
-      : `$${Math.round(safeUsdc).toLocaleString("en-US")}`;
+    hasWallet && onchainUsdcBalance === null
+      ? "Syncing…"
+      : safeUsdc >= 100_000
+        ? formatCompactUsd(safeUsdc)
+        : `$${Math.round(safeUsdc).toLocaleString("en-US")}`;
 
   const handleWalletButtonClick = () => {
     if (!authenticated) {
@@ -403,7 +407,9 @@ export function TopNav({
               aria-haspopup={authenticated ? "dialog" : undefined}
               title={
                 authenticated
-                  ? `${formatUsdPrecise(safeUsdc)} ${usdcSymbol} · ${address ?? "Paper mode"} (${modeLabel})`
+                  ? hasWallet
+                    ? `${onchainUsdcBalance === null ? "Syncing" : formatUsdPrecise(safeUsdc)} ${usdcSymbol} · ${address} (${modeLabel})`
+                    : "Paper simulator active (no Solana wallet connected)"
                   : privyEnabled
                     ? "Sign in with Privy or Solana wallet"
                     : "Connect Solana wallet"
@@ -413,7 +419,9 @@ export function TopNav({
               {authenticated ? (
                 <>
                   <span className="font-mono-num truncate">
-                    {compactUsdc} · {shortAddress ?? "Paper"}
+                    {hasWallet
+                      ? `${compactUsdc} · ${shortAddress}`
+                      : "Paper mode"}
                   </span>
                   {shortAddress && (
                     <span
@@ -553,10 +561,18 @@ export function TopNav({
                         {usdcSymbol}
                       </div>
                       <div
-                        title={`${formatUsdPrecise(safeUsdc)} ${usdcSymbol}`}
+                        title={
+                          hasWallet
+                            ? `${onchainUsdcBalance === null ? "Syncing" : formatUsdPrecise(safeUsdc)} ${usdcSymbol}`
+                            : "Connect a Solana wallet to view live USDC balance"
+                        }
                         className="font-mono-num text-sm font-medium text-[var(--ink-primary)] mt-0.5 truncate"
                       >
-                        {formatUsdPrecise(safeUsdc)}
+                        {!hasWallet
+                          ? "—"
+                          : onchainUsdcBalance === null
+                            ? "Syncing…"
+                            : formatUsdPrecise(safeUsdc)}
                       </div>
                     </div>
                     <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] px-3 py-2 min-w-0">

@@ -45,6 +45,7 @@ export interface UserPosition {
   isOnchain?: boolean;
   txSignature?: string;
   network?: SolanaNetwork;
+  costBasisUnknown?: boolean;
 }
 
 interface TradeTicketProps {
@@ -123,7 +124,9 @@ export function TradeTicket({
     walletMode,
     address,
     network,
+    onchainUsdcBalance,
     usdcBalance,
+    demoUsdcBalance,
     login,
     signAndSendTransaction,
     refreshBalances,
@@ -153,7 +156,11 @@ export function TradeTicket({
   const usdcSymbol =
     isLiveOnchain && marketNetwork === "devnet" ? "mUSDC" : "USDC";
 
-  const safeBalance = Math.max(0, safeNumber(usdcBalance, 0));
+  const safeBalance = isLiveOnchain
+    ? Math.max(0, safeNumber(onchainUsdcBalance ?? usdcBalance, 0))
+    : authenticated
+      ? Math.max(0, safeNumber(demoUsdcBalance, 0))
+      : 0;
   const safeYes = safeProb(market.yesProb, 0.5);
   const safeFeeBps = market.isOnchain
     ? PM_AMM_SWAP_FEE_BPS
@@ -624,10 +631,22 @@ export function TradeTicket({
                   Amount (<span translate="no">{usdcSymbol}</span>)
                 </label>
                 <span
-                  title={`$${safeBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${usdcSymbol}`}
+                  title={
+                    !authenticated
+                      ? "Connect wallet to view available balance"
+                      : isLiveOnchain
+                        ? `$${safeBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${usdcSymbol}`
+                        : `Paper simulator balance: $${safeBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                  }
                   className="font-mono-num text-[var(--ink-muted)] truncate"
                 >
-                  Avail {formatUsdPrecise(safeBalance)}
+                  {!authenticated
+                    ? "Connect wallet"
+                    : isLiveOnchain
+                      ? onchainUsdcBalance === null
+                        ? "Syncing…"
+                        : `Avail ${formatUsdPrecise(safeBalance)}`
+                      : `Paper sim ${formatUsdPrecise(safeBalance)}`}
                 </span>
               </div>
 

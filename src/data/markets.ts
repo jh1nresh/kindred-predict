@@ -79,8 +79,8 @@ export interface EsportsLiveFeed {
 export interface TokenBattleFeed {
   kind: "tokens";
   dexVenue: string;
-  assetA: { symbol: string; name: string; priceUsd: number; changePct: number; series: number[]; logoUrl?: string };
-  assetB: { symbol: string; name: string; priceUsd: number; changePct: number; series: number[]; logoUrl?: string };
+  assetA: { symbol: string; name: string; priceUsd: number; changePct: number; series: number[]; logoUrl?: string; volume24hUsd?: number };
+  assetB: { symbol: string; name: string; priceUsd: number; changePct: number; series: number[]; logoUrl?: string; volume24hUsd?: number };
   realizedVolPct: number;
   fairYesProb: number;
   calibratedFeeBps: number;
@@ -136,6 +136,8 @@ export interface KindredMarket {
   onchainCreator?: string;
   onchainEndTs?: number;
   onchainVaultPda?: string;
+  onchainYesMint?: string;
+  onchainNoMint?: string;
   onchainEffectiveL?: number;
   onchainCollateralVaultUsdc?: number;
   externalRef?: ExternalVenueRef;
