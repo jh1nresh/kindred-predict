@@ -5,13 +5,25 @@ export type MarketLeague =
   | "NHL"
   | "NFL"
   | "EPL"
+  | "La Liga"
+  | "Serie A"
+  | "Bundesliga"
+  | "Ligue 1"
   | "WSOP"
   | "LoL"
   | "CS2"
   | "Solana DEX"
   | "RWA";
-export type EspnSport = "basketball" | "hockey" | "football";
-export type EspnLeague = "nba" | "nhl" | "nfl";
+export type EspnSport = "basketball" | "hockey" | "football" | "soccer";
+export type EspnLeague =
+  | "nba"
+  | "nhl"
+  | "nfl"
+  | "eng.1"
+  | "esp.1"
+  | "ita.1"
+  | "ger.1"
+  | "fra.1";
 export type MarketDataSource = "espn" | "coingecko" | "pandascore" | "curated";
 
 export interface OddsPoint {

@@ -8,7 +8,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
-import { ArrowLeft, ArrowUpRight, ExternalLink, Search } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChevronDown, ExternalLink, RefreshCw, Search } from "lucide-react";
 import {
   KindredMarket,
 } from "@/data/markets";
@@ -24,27 +24,32 @@ import {
   safeNumber,
   safeProb,
 } from "@/lib/format";
+import {
+  evaluateOnchainCuration,
+  groupMarketsForLobby,
+  selectTrendingItem,
+  type LobbyMarketItem,
+  type MultiOptionEventItem,
+} from "@/lib/market-groups";
 import { dynamicLiquidity } from "@/lib/pm-amm";
 import {
-  PM_AMM_PROGRAM_ID,
   shortenAddress,
   solscanAccountUrl,
   type SolanaNetwork,
 } from "@/lib/solana-config";
 import type { EspnSummaryResponse, LiveMarketsResponse } from "@/lib/live-feeds";
 import { TopNav } from "./TopNav";
-import { DualityBar } from "./DualityBar";
 import { LiveStage } from "./LiveStage";
-import { ArenaCharts, buildSmoothSvgPath } from "./ArenaCharts";
+import { ArenaCharts } from "./ArenaCharts";
 import { TradeTicket, UserPosition } from "./TradeTicket";
 import { CreateMarketModal } from "./CreateMarketModal";
-import { MarketSourcesMeta, TodaySlate } from "./TodaySlate";
 import { PortfolioView } from "./PortfolioView";
 import { useKindredWallet } from "./KindredWalletProvider";
 
 type FilterKey =
   | "all"
   | "onchain"
+  | "live_sports"
   | "NBA"
   | "NHL"
   | "NFL"
@@ -331,6 +336,23 @@ function appendStoredPosition(position: UserPosition) {
   positionListeners.forEach((listener) => listener());
 }
 
+function getClientDeepLinkMarketId(): string | null {
+  if (typeof window === "undefined") return null;
+  const val = new URLSearchParams(window.location.search).get("market")?.trim();
+  return val || null;
+}
+
+function getClientDeepLinkSide(): "YES" | "NO" | null {
+  if (typeof window === "undefined") return null;
+  const raw = new URLSearchParams(window.location.search).get("side")?.trim().toUpperCase();
+  if (raw === "YES" || raw === "NO") return raw;
+  return null;
+}
+
+function getServerNull(): null {
+  return null;
+}
+
 export function KindredApp() {
   const { network, shortAddress, setDemoUsdcBalance } = useKindredWallet();
 
@@ -342,14 +364,29 @@ export function KindredApp() {
   const [customMarkets, setCustomMarkets] = useState<KindredMarket[]>([]);
   const [activeTab, setActiveTab] = useState<"markets" | "portfolio">("markets");
   const [activeMarketId, setActiveMarketId] = useState<string | null>(null);
-  const [selectedSide, setSelectedSide] = useState<"YES" | "NO">("YES");
+  const [dismissedDeepLink, setDismissedDeepLink] = useState<boolean>(false);
+  const [selectedSideOverride, setSelectedSideOverride] = useState<"YES" | "NO" | null>(null);
   const [filter, setFilter] = useState<FilterKey>("all");
+  const [showUnlistedDevnet, setShowUnlistedDevnet] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [createOpen, setCreateOpen] = useState<boolean>(false);
-  const [sources, setSources] = useState<MarketSourcesMeta | null>(null);
-  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [hasLoadedFeeds, setHasLoadedFeeds] = useState<boolean>(false);
+  const deepLinkMarketId = useSyncExternalStore(
+    subscribeDevFixture,
+    getClientDeepLinkMarketId,
+    getServerNull
+  );
+  const deepLinkSide = useSyncExternalStore(
+    subscribeDevFixture,
+    getClientDeepLinkSide,
+    getServerNull
+  );
+  const effectiveActiveMarketId =
+    activeMarketId ?? (dismissedDeepLink ? null : deepLinkMarketId);
+  const selectedSide: "YES" | "NO" =
+    selectedSideOverride ?? deepLinkSide ?? "YES";
+  const setSelectedSide = (side: "YES" | "NO") => setSelectedSideOverride(side);
   const positions = useSyncExternalStore(
     subscribePositions,
     getClientPositions,
@@ -381,10 +418,27 @@ export function KindredApp() {
     [onchainState, network]
   );
 
+  const { curatedOnchainMarkets, hiddenDevnetCount } = useMemo(() => {
+    const curated: KindredMarket[] = [];
+    let hidden = 0;
+    for (const m of activeOnchainMarkets) {
+      if (evaluateOnchainCuration(m).keep) {
+        curated.push(m);
+      } else {
+        hidden += 1;
+      }
+    }
+    return { curatedOnchainMarkets: curated, hiddenDevnetCount: hidden };
+  }, [activeOnchainMarkets]);
+
+  const visibleOnchainMarkets = showUnlistedDevnet
+    ? activeOnchainMarkets
+    : curatedOnchainMarkets;
+
   const markets = useMemo(() => {
     const seen = new Set<string>();
     const combined: KindredMarket[] = [];
-    for (const group of [customMarkets, offchainMarkets, activeOnchainMarkets]) {
+    for (const group of [customMarkets, visibleOnchainMarkets, offchainMarkets]) {
       for (const m of group) {
         if (m.isOnchain && m.onchainNetwork && m.onchainNetwork !== network) {
           continue;
@@ -396,13 +450,16 @@ export function KindredApp() {
       }
     }
     return combined;
-  }, [customMarkets, offchainMarkets, activeOnchainMarkets, network]);
+  }, [customMarkets, offchainMarkets, visibleOnchainMarkets, network]);
 
   const displayMarkets = useMemo(() => {
     if (devFixture === "worst") return WORST_CASE_MARKETS;
     if (devFixture === "empty") return [];
     return markets;
   }, [devFixture, markets]);
+
+  const effectiveHiddenDevnetCount =
+    devFixture === "worst" || devFixture === "empty" ? 0 : hiddenDevnetCount;
 
   const onchainCount = useMemo(
     () => displayMarkets.filter((m) => m.isOnchain).length,
@@ -414,8 +471,8 @@ export function KindredApp() {
   const activeMarketIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    activeMarketIdRef.current = activeMarketId;
-  }, [activeMarketId]);
+    activeMarketIdRef.current = effectiveActiveMarketId;
+  }, [effectiveActiveMarketId]);
 
   const fetchOffchainMarkets = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -436,12 +493,6 @@ export function KindredApp() {
             activeMarketIdRef.current
           )
         );
-      }
-      if (data.sources) {
-        setSources(data.sources);
-      }
-      if (typeof data.updatedAt === "string") {
-        setUpdatedAt(data.updatedAt);
       }
     } catch {
       // Keep current markets gracefully if aborted or offline
@@ -554,8 +605,8 @@ export function KindredApp() {
     return () => clearInterval(timer);
   }, []);
 
-  const activeMarket = activeMarketId
-    ? displayMarkets.find((m) => m.id === activeMarketId) ?? null
+  const activeMarket = effectiveActiveMarketId
+    ? displayMarkets.find((m) => m.id === effectiveActiveMarketId) ?? null
     : null;
 
   // Fetch live ESPN play-by-play and win-probability history while viewing an ESPN arena
@@ -642,25 +693,14 @@ export function KindredApp() {
     };
   }, [activeEspnId, activeEspnSport, activeEspnLeague, activeEspnEventId]);
 
-  const featuredMarket =
-    displayMarkets.find((m) => m.featured && m.status === "live") ??
-    displayMarkets.find((m) => m.featured) ??
-    displayMarkets.find((m) => m.status === "live") ??
-    displayMarkets[0] ??
-    null;
-
   const venueStats = useMemo(() => {
-    if (activeMarketId) {
+    if (effectiveActiveMarketId) {
       return {
         onchainTvlUsdc: 0,
-        onchainDepthUsdc: 0,
         onchainCount: 0,
-        refCount: 0,
-        polymarketMatched: 0,
       };
     }
     const onchainList = displayMarkets.filter((m) => m.isOnchain);
-    const refList = displayMarkets.filter((m) => !m.isOnchain);
     const onchainTvlUsdc = onchainList.reduce(
       (sum, m) =>
         sum +
@@ -670,66 +710,102 @@ export function KindredApp() {
         ),
       0
     );
-    const onchainDepthUsdc = onchainList.reduce(
-      (sum, m) =>
-        sum +
-        Math.max(
-          0,
-          safeNumber(
-            m.onchainEffectiveL ??
-              dynamicLiquidity(m.initialL, m.remainingSec, m.totalDurationSec),
-            0
-          )
-        ),
-      0
-    );
-    const polymarketMatched = refList.filter((m) => Boolean(m.externalRef)).length;
 
     return {
       onchainTvlUsdc,
-      onchainDepthUsdc,
       onchainCount: onchainList.length,
-      refCount: refList.length,
-      polymarketMatched,
     };
-  }, [activeMarketId, displayMarkets]);
-
-  const topOnchainPools = useMemo(() => {
-    if (activeMarketId) return [];
-    return displayMarkets
-      .filter((m) => m.isOnchain)
-      .sort(
-        (a, b) =>
-          safeNumber(b.onchainCollateralVaultUsdc ?? b.volumeUsdc, 0) -
-          safeNumber(a.onchainCollateralVaultUsdc ?? a.volumeUsdc, 0)
-      )
-      .slice(0, 7);
-  }, [activeMarketId, displayMarkets]);
+  }, [effectiveActiveMarketId, displayMarkets]);
 
   const availableCategoryCounts = useMemo(() => {
+    let liveSports = 0;
+    let liveNba = 0;
+    let liveNhl = 0;
+    let liveNfl = 0;
     let poker = 0;
     let esports = 0;
     let vault = 0;
     for (const m of displayMarkets) {
+      if (m.category === "sports" && m.status === "live") {
+        liveSports += 1;
+        if (matchesLeagueFilter(m, "NBA")) liveNba += 1;
+        if (matchesLeagueFilter(m, "NHL")) liveNhl += 1;
+        if (matchesLeagueFilter(m, "NFL")) liveNfl += 1;
+      }
       if (m.category === "poker") poker += 1;
       if (m.category === "esports") esports += 1;
       if (m.status === "vault") vault += 1;
     }
-    return { poker, esports, vault };
+    return { liveSports, liveNba, liveNhl, liveNfl, poker, esports, vault };
   }, [displayMarkets]);
 
+  const effectiveFilter: FilterKey = useMemo(() => {
+    if (filter === "live_sports" && availableCategoryCounts.liveSports === 0) return "all";
+    if (filter === "NBA" && availableCategoryCounts.liveNba === 0) return "all";
+    if (filter === "NHL" && availableCategoryCounts.liveNhl === 0) return "all";
+    if (filter === "NFL" && availableCategoryCounts.liveNfl === 0) return "all";
+    if (filter === "poker" && availableCategoryCounts.poker === 0) return "all";
+    if (filter === "esports" && availableCategoryCounts.esports === 0) return "all";
+    if (filter === "vault" && availableCategoryCounts.vault === 0) return "all";
+    return filter;
+  }, [filter, availableCategoryCounts]);
+
   const filteredMarkets = useMemo(() => {
-    if (activeMarketId) return [];
+    if (effectiveActiveMarketId) return [];
     const q = searchQuery.trim().toLowerCase();
     return displayMarkets.filter((m) => {
-      if (filter === "onchain" && !m.isOnchain) return false;
-      if (filter === "vault" && m.status !== "vault") return false;
-      if (filter === "NBA" && !matchesLeagueFilter(m, "NBA")) return false;
-      if (filter === "NHL" && !matchesLeagueFilter(m, "NHL")) return false;
-      if (filter === "NFL" && !matchesLeagueFilter(m, "NFL")) return false;
+      if (effectiveFilter === "all") {
+        const isCuratedOnchainOrCustom =
+          Boolean(m.isOnchain) || m.id.startsWith("custom-");
+        const isLiveTokenSprint = m.category === "tokens";
+        const isLiveSports = m.category === "sports" && m.status === "live";
+        const isOtherLive =
+          (m.category === "poker" || m.category === "esports") &&
+          m.status === "live";
+        if (
+          !isCuratedOnchainOrCustom &&
+          !isLiveTokenSprint &&
+          !isLiveSports &&
+          !isOtherLive
+        ) {
+          return false;
+        }
+      }
+      if (effectiveFilter === "onchain" && !m.isOnchain) return false;
       if (
-        (filter === "tokens" || filter === "poker" || filter === "esports") &&
-        m.category !== filter
+        effectiveFilter === "live_sports" &&
+        !(m.category === "sports" && m.status === "live")
+      ) {
+        return false;
+      }
+      if (effectiveFilter === "vault" && m.status !== "vault") return false;
+      if (
+        effectiveFilter === "NBA" &&
+        !(m.status === "live" && matchesLeagueFilter(m, "NBA"))
+      ) {
+        return false;
+      }
+      if (
+        effectiveFilter === "NHL" &&
+        !(m.status === "live" && matchesLeagueFilter(m, "NHL"))
+      ) {
+        return false;
+      }
+      if (
+        effectiveFilter === "NFL" &&
+        !(m.status === "live" && matchesLeagueFilter(m, "NFL"))
+      ) {
+        return false;
+      }
+      if (
+        effectiveFilter === "tokens" &&
+        (m.category !== "tokens" || Boolean(m.isOnchain))
+      ) {
+        return false;
+      }
+      if (
+        (effectiveFilter === "poker" || effectiveFilter === "esports") &&
+        m.category !== effectiveFilter
       ) {
         return false;
       }
@@ -748,7 +824,63 @@ export function KindredApp() {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [activeMarketId, displayMarkets, filter, searchQuery]);
+  }, [effectiveActiveMarketId, displayMarkets, effectiveFilter, searchQuery]);
+
+  const lobbyItems = useMemo(
+    () => groupMarketsForLobby(filteredMarkets),
+    [filteredMarkets]
+  );
+
+  const showSpotlight = effectiveFilter === "all" && !searchQuery.trim();
+
+  const trendingItem = useMemo(
+    () => (showSpotlight ? selectTrendingItem(lobbyItems) : null),
+    [showSpotlight, lobbyItems]
+  );
+
+  const heroPlaylist = useMemo(() => {
+    if (!showSpotlight || !trendingItem) return [];
+    const selected: LobbyMarketItem[] = [trendingItem];
+    const seen = new Set<string>([trendingItem.id]);
+    const pushItem = (candidate: LobbyMarketItem | undefined) => {
+      if (!candidate || seen.has(candidate.id) || selected.length >= 6) return;
+      seen.add(candidate.id);
+      selected.push(candidate);
+    };
+
+    // Prioritize a balanced mix: top on-chain groups, live in-game sports, and live token sprints
+    const onchainGroups = lobbyItems.filter(
+      (i) => i.kind === "group" && i.isOnchain
+    );
+    const liveSportsItems = lobbyItems.filter(
+      (i) =>
+        i.kind === "single" &&
+        i.market.category === "sports" &&
+        i.market.status === "live"
+    );
+    const tokenSprintItems = lobbyItems.filter(
+      (i) =>
+        i.kind === "single" &&
+        i.market.category === "tokens" &&
+        !i.market.isOnchain
+    );
+
+    pushItem(onchainGroups[0]);
+    pushItem(onchainGroups[1]);
+    pushItem(liveSportsItems[0]);
+    pushItem(liveSportsItems[1]);
+    pushItem(tokenSprintItems[0]);
+    for (const item of [...liveSportsItems, ...onchainGroups, ...tokenSprintItems, ...lobbyItems]) {
+      pushItem(item);
+      if (selected.length >= 6) break;
+    }
+    return selected;
+  }, [showSpotlight, trendingItem, lobbyItems]);
+
+  const gridItems = useMemo(() => {
+    if (!trendingItem) return lobbyItems;
+    return lobbyItems.filter((item) => item.id !== trendingItem.id);
+  }, [lobbyItems, trendingItem]);
 
   const switcherMarkets = useMemo(() => {
     const base = displayMarkets.slice(0, 7);
@@ -771,11 +903,13 @@ export function KindredApp() {
   };
 
   const handleGoMarkets = () => {
+    setDismissedDeepLink(true);
     setActiveMarketId(null);
     setActiveTab("markets");
   };
 
   const handleGoPortfolio = () => {
+    setDismissedDeepLink(true);
     setActiveMarketId(null);
     setActiveTab("portfolio");
   };
@@ -886,449 +1020,244 @@ export function KindredApp() {
             onBrowseMarkets={handleGoMarkets}
           />
         ) : !activeMarket ? (
-          /* ===================== INSTITUTIONAL LOBBY VIEW ===================== */
+          /* ===================== HARDWARE INSTRUMENTS LOBBY ===================== */
           <div className="space-y-6">
-            {/* Top 4-Stat Verifiable Venue Bar (100% Real On-chain & Live Feed Metrics) */}
-            <section
-              aria-label="Exchange summary"
-              className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[var(--border-hairline)]"
-            >
-              <div className="px-5 py-4 min-w-0">
-                <div className="text-xs text-[var(--ink-muted)] truncate">
-                  On-chain TVL
-                </div>
-                <div className="font-mono-num text-2xl font-medium text-[var(--ink-primary)] mt-1 leading-none truncate">
-                  {venueStats.onchainTvlUsdc > 0 && venueStats.onchainTvlUsdc < 1000
-                    ? formatUsdPrecise(venueStats.onchainTvlUsdc)
-                    : formatCompactUsd(venueStats.onchainTvlUsdc)}
-                </div>
-                <div className="font-mono-num text-xs text-[var(--ink-muted)] mt-1.5 truncate">
-                  Solana {network === "devnet" ? "Devnet" : "Mainnet"} · $PREDICT vaults
-                </div>
-              </div>
-
-              <div className="px-5 py-4 min-w-0">
-                <div className="text-xs text-[var(--ink-muted)] truncate">
-                  On-chain pm-AMM depth
-                </div>
-                <div className="font-mono-num text-2xl font-medium text-[var(--kindred-lamb)] mt-1 leading-none truncate">
-                  {venueStats.onchainDepthUsdc > 0 && venueStats.onchainDepthUsdc < 1000
-                    ? formatUsdPrecise(venueStats.onchainDepthUsdc)
-                    : formatCompactUsd(venueStats.onchainDepthUsdc)}
-                </div>
-                <div className="font-mono-num text-xs text-[var(--ink-muted)] mt-1.5 truncate">
-                  Dynamic √(T − t) active L(t)
-                </div>
-              </div>
-
-              <div className="px-5 py-4 min-w-0">
-                <div className="text-xs text-[var(--ink-muted)] truncate">
-                  On-chain pools
-                </div>
-                <div className="font-mono-num text-2xl font-medium text-[var(--ink-primary)] mt-1 leading-none truncate">
-                  {venueStats.onchainCount} active
-                </div>
-                <div className="font-mono-num text-xs text-[var(--ink-muted)] mt-1.5 truncate">
-                  Program {shortenAddress(PM_AMM_PROGRAM_ID)}
-                </div>
-              </div>
-
-              <div className="px-5 py-4 min-w-0">
-                <div className="text-xs text-[var(--ink-muted)] truncate">
-                  Live reference feeds
-                </div>
-                <div className="font-mono-num text-2xl font-medium text-[var(--ink-primary)] mt-1 leading-none truncate">
-                  {venueStats.refCount} live
-                </div>
-                <div className="font-mono-num text-xs text-[var(--ink-muted)] mt-1.5 truncate">
-                  {venueStats.polymarketMatched > 0
-                    ? `ESPN · CoinGecko · ${venueStats.polymarketMatched} Poly refs`
-                    : "ESPN · CoinGecko · Paper mode"}
-                </div>
-              </div>
-            </section>
-
-            {/* Horizontal Trending & Today's Slate Strip */}
-            <TodaySlate
-              markets={displayMarkets}
-              sources={sources}
-              updatedAt={updatedAt}
-              isRefreshing={isRefreshing}
-              onRefresh={handleManualRefresh}
-              onSelectMarket={(marketId) => handleOpenArena(marketId)}
-            />
-
-            {/* Asymmetric 2-Column Showcase: 65% Featured Live Market / 35% Real On-chain Pools */}
-            <section className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] gap-4 items-stretch">
-              {featuredMarket ? (
-                <FeaturedLiveMarket
-                  market={featuredMarket}
-                  network={network}
-                  onOpenArena={handleOpenArena}
-                />
-              ) : (
-                <article className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] p-6 min-h-104 flex flex-col items-center justify-center text-center gap-3">
-                  <div className="text-base font-medium text-[var(--ink-primary)]">
-                    {hasLoadedFeeds ? "No active markets loaded" : "Syncing Solana RPC and live feeds..."}
-                  </div>
-                  <p className="text-xs text-[var(--ink-muted)] max-w-sm leading-relaxed">
-                    Real on-chain Solana $PREDICT pools, ESPN scoreboards, and CoinGecko Solana token sprints appear here automatically.
-                  </p>
-                  {hasLoadedFeeds && (
-                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={handleManualRefresh}
-                        className="btn-crisp h-9 px-4 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-xs font-medium text-[var(--ink-primary)]"
-                      >
-                        Refresh feeds
-                      </button>
-                    </div>
-                  )}
-                </article>
-              )}
-
-              <OnchainPoolsPanel
-                pools={topOnchainPools}
-                totalOnchainCount={venueStats.onchainCount}
+            {/* World-Inspired Dual-Column Matte-Carbon Hero: Live Curve Stage + Ranked Trending Playlist */}
+            {heroPlaylist.length > 0 && (
+              <TrendingSpotlight
+                playlist={heroPlaylist}
                 network={network}
-                hasLoaded={hasLoadedFeeds}
-                onSelectPool={(marketId) => handleOpenArena(marketId)}
-                onFilterOnchain={() => setFilter("onchain")}
+                onOpenArena={handleOpenArena}
               />
-            </section>
+            )}
 
-            {/* Filter Tabs + High-Density Institutional Markets Table */}
-            <section className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div
-                  role="tablist"
-                  aria-label="Filter markets"
-                  className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-x-auto max-w-full scroll-strip"
-                >
-                  {[
-                    { id: "all", label: "All" },
-                    { id: "onchain", label: "On-chain" },
-                    { id: "NBA", label: "NBA" },
-                    { id: "NHL", label: "NHL" },
-                    { id: "NFL", label: "NFL" },
-                    { id: "tokens", label: "Token sprints" },
-                    ...(availableCategoryCounts.poker > 0
-                      ? [{ id: "poker", label: "Poker" }]
-                      : []),
-                    ...(availableCategoryCounts.esports > 0
-                      ? [{ id: "esports", label: "Esports" }]
-                      : []),
-                    ...(availableCategoryCounts.vault > 0
-                      ? [{ id: "vault", label: "Upcoming" }]
-                      : []),
-                  ].map((item) => (
+            {/* Single Clean Category Bar + Quiet Inline Live Summary */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div
+                role="tablist"
+                aria-label="Filter markets"
+                className="inline-flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5 scroll-strip"
+              >
+                {[
+                  { id: "all", label: "All", count: 0 },
+                  { id: "onchain", label: "On-chain", count: onchainCount },
+                  ...(availableCategoryCounts.liveSports > 0
+                    ? [
+                        {
+                          id: "live_sports",
+                          label: "Live sports",
+                          count: availableCategoryCounts.liveSports,
+                        },
+                      ]
+                    : []),
+                  { id: "tokens", label: "Token sprints", count: 0 },
+                  ...(availableCategoryCounts.poker > 0
+                    ? [{ id: "poker", label: "WSOP Poker", count: availableCategoryCounts.poker }]
+                    : []),
+                  ...(availableCategoryCounts.esports > 0
+                    ? [{ id: "esports", label: "Esports", count: availableCategoryCounts.esports }]
+                    : []),
+                  ...(availableCategoryCounts.vault > 0
+                    ? [
+                        {
+                          id: "vault",
+                          label: "Upcoming",
+                          count: availableCategoryCounts.vault,
+                        },
+                      ]
+                    : []),
+                ].map((item) => {
+                  const isActive = effectiveFilter === item.id;
+                  return (
                     <button
                       key={item.id}
                       type="button"
                       role="tab"
-                      aria-selected={filter === item.id}
+                      aria-selected={isActive}
                       onClick={() => setFilter(item.id as FilterKey)}
-                      className={`h-9 sm:h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors duration-150 ${
-                        filter === item.id
-                          ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
-                          : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                      className={`btn-crisp h-9 sm:h-8 px-3.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors duration-150 ${
+                        isActive
+                          ? "bg-[var(--cta-bg)] text-[var(--cta-ink)]"
+                          : "bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:bg-[#ffffff] hover:text-[var(--ink-primary)]"
                       }`}
                     >
-                      {item.id === "onchain" && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--kindred-lamb)] shrink-0" />
+                      {(item.id === "onchain" || item.id === "live_sports") && (
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            item.id === "live_sports"
+                              ? "bg-[var(--hw-signal)] animate-live-dot"
+                              : "bg-[var(--hw-signal)]"
+                          }`}
+                        />
                       )}
                       <span>{item.label}</span>
-                      {item.id === "onchain" && onchainCount > 0 && (
-                        <span className="font-mono-num text-xs text-[var(--ink-muted)]">
-                          {onchainCount}
+                      {item.count > 0 && (
+                        <span
+                          className={`font-mono-num text-xs ${
+                            isActive ? "opacity-80" : "text-[var(--ink-muted)]"
+                          }`}
+                        >
+                          {item.count}
                         </span>
                       )}
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
+              </div>
 
-                {/* Mobile Search + Market Count */}
-                <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
-                  <div className="flex sm:hidden items-center h-10 flex-1 max-w-60 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus-within:border-[var(--border-strong)] px-3 gap-2">
-                    <Search
-                      className="w-4 h-4 text-[var(--ink-muted)] shrink-0"
-                      strokeWidth={1.5}
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="text"
-                      enterKeyHint="search"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search markets"
-                      aria-label="Search markets"
-                      className="w-full min-w-0 bg-transparent text-base sm:text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
-                    />
-                  </div>
-                  <span className="hidden md:inline text-xs text-[var(--ink-muted)]">
-                    Live feeds: ESPN · CoinGecko API
-                  </span>
-                  <span
-                    className="hidden md:inline text-[var(--border-strong)]"
+              {/* Mobile Search + Compact Real On-chain Status */}
+              <div className="flex items-center gap-2.5 w-full sm:w-auto justify-between sm:justify-end">
+                <div className="flex sm:hidden items-center h-10 flex-1 max-w-64 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus-within:border-[var(--border-strong)] px-3 gap-2">
+                  <Search
+                    className="w-4 h-4 text-[var(--ink-muted)] shrink-0"
+                    strokeWidth={1.5}
                     aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    enterKeyHint="search"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search markets"
+                    aria-label="Search markets"
+                    className="w-full min-w-0 bg-transparent text-base sm:text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+                  />
+                </div>
+
+                <div className="hidden md:flex items-center gap-2 text-xs text-[var(--ink-muted)] font-mono-num whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1.5 text-[var(--kindred-lamb)] font-medium">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--kindred-lamb)]" />
+                    {venueStats.onchainCount} on-chain
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {venueStats.onchainTvlUsdc > 0 && venueStats.onchainTvlUsdc < 1000
+                      ? formatUsdPrecise(venueStats.onchainTvlUsdc)
+                      : formatCompactUsd(venueStats.onchainTvlUsdc)}{" "}
+                    TVL
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleManualRefresh()}
+                  disabled={isRefreshing}
+                  aria-label="Refresh markets"
+                  title="Refresh live feeds"
+                  className="btn-crisp h-9 w-9 sm:h-8 sm:w-8 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] shrink-0 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`}
+                    strokeWidth={1.5}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {effectiveFilter === "vault" && (
+              <p className="text-xs text-[var(--ink-secondary)] bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl px-4 py-2.5 leading-relaxed">
+                Live continuous-score sports automatically promote to the main Lobby once tip-off begins, where dynamic pm-AMM liquidity decay shines.
+              </p>
+            )}
+
+            {/* Scannable 3-Column Warm-Ivory Grid (Binary + Polymarket-style Multi-Option Cards) */}
+            {lobbyItems.length === 0 ? (
+              <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] py-16 px-6 text-center flex flex-col items-center justify-center gap-2">
+                <div className="text-base font-medium text-[var(--ink-primary)]">
+                  {!hasLoadedFeeds
+                    ? "Loading live markets..."
+                    : displayMarkets.length === 0
+                      ? "No markets available right now"
+                      : "No markets match your filter"}
+                </div>
+                <p className="text-xs text-[var(--ink-muted)] max-w-sm leading-relaxed">
+                  {!hasLoadedFeeds
+                    ? "Syncing Solana $PREDICT pools and live reference feeds."
+                    : searchQuery.trim()
+                      ? `No results for "${searchQuery.trim()}". Try clearing your search or switching categories.`
+                      : "Switch back to All to browse active on-chain pools and live reference markets."}
+                </p>
+                {hasLoadedFeeds && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (displayMarkets.length === 0) {
+                        void handleManualRefresh();
+                      } else if (
+                        effectiveFilter === "all" &&
+                        !searchQuery.trim() &&
+                        availableCategoryCounts.vault > 0
+                      ) {
+                        setFilter("vault");
+                      } else {
+                        setFilter("all");
+                        setSearchQuery("");
+                      }
+                    }}
+                    className="btn-crisp mt-2 h-9 px-4 rounded-lg bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] text-xs font-medium"
                   >
-                    ·
-                  </span>
-                  <span className="font-mono-num text-xs text-[var(--ink-muted)] whitespace-nowrap">
-                    {filteredMarkets.length}{" "}
-                    {filteredMarkets.length === 1 ? "market" : "markets"}
-                  </span>
-                </div>
-              </div>
+                    {displayMarkets.length === 0
+                      ? "Refresh feeds"
+                      : effectiveFilter === "all" &&
+                          !searchQuery.trim() &&
+                          availableCategoryCounts.vault > 0
+                        ? `Browse upcoming (${availableCategoryCounts.vault})`
+                        : "Show all markets"}
+                  </button>
+                )}
+              </section>
+            ) : (
+              <section
+                aria-label="Markets"
+                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+              >
+                {gridItems.map((item) =>
+                  item.kind === "group" ? (
+                    <MultiOptionEventCard
+                      key={item.id}
+                      event={item}
+                      network={network}
+                      onOpenArena={handleOpenArena}
+                    />
+                  ) : (
+                    <MarketCard
+                      key={item.id}
+                      market={item.market}
+                      network={network}
+                      onOpenArena={handleOpenArena}
+                    />
+                  )
+                )}
+              </section>
+            )}
 
-              {/* Markets Table */}
-              <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden">
-                <div className="overflow-x-auto scroll-strip">
-                  <table className="w-full min-w-196 table-fixed border-collapse text-left">
-                    <thead>
-                      <tr className="border-b border-[var(--border-hairline)] text-xs text-[var(--ink-muted)]">
-                        <th className="py-3 pl-5 pr-4 font-normal">Market</th>
-                        <th className="py-3 px-3 font-normal text-right w-24">
-                          Yes
-                        </th>
-                        <th className="py-3 px-3 font-normal text-right w-24">
-                          No
-                        </th>
-                        <th className="py-3 px-3 font-normal text-right w-20">
-                          24h
-                        </th>
-                        <th className="py-3 px-3 font-normal text-right w-24">
-                          Volume
-                        </th>
-                        <th className="py-3 px-3 font-normal text-right w-28">
-                          Depth L(t)
-                        </th>
-                        <th className="py-3 pl-3 pr-5 font-normal text-right w-28">
-                          Closes
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-hairline)]">
-                      {filteredMarkets.length === 0 ? (
-                        <tr>
-                          <td
-                            colSpan={7}
-                            className="py-12 px-5 text-center text-sm text-[var(--ink-muted)]"
-                          >
-                            <div className="font-medium text-[var(--ink-primary)]">
-                              {displayMarkets.length === 0
-                                ? "No markets available right now"
-                                : "No markets match your current filter"}
-                            </div>
-                            <div className="text-xs text-[var(--ink-muted)] mt-1">
-                              {displayMarkets.length === 0
-                                ? "Sync live scoreboards and Solana token sprints or launch a new market."
-                                : searchQuery.trim()
-                                  ? `No results for "${searchQuery.trim()}". Try clearing your search or switching tabs.`
-                                  : "Switch back to All markets to browse active live pools."}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (displayMarkets.length === 0) {
-                                  void handleManualRefresh();
-                                } else {
-                                  setFilter("all");
-                                  setSearchQuery("");
-                                }
-                              }}
-                              className="btn-crisp mt-3 h-8 px-3.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-xs font-medium text-[var(--ink-primary)]"
-                            >
-                              {displayMarkets.length === 0
-                                ? "Refresh live feeds"
-                                : "Reset filters"}
-                            </button>
-                          </td>
-                        </tr>
-                      ) : (
-                        filteredMarkets.map((market) => {
-                          const prob = safeProb(market.yesProb, 0.5);
-                          const yesCents = (prob * 100).toFixed(1);
-                          const noCents = ((1 - prob) * 100).toFixed(1);
-                          const activeL = dynamicLiquidity(
-                            market.initialL,
-                            market.remainingSec,
-                            market.totalDurationSec
-                          );
-                          const delta = safeNumber(market.change24hPct, 0);
-                          const contextLine = getLiveContextLine(market);
-                          const volMeta = formatHonestVolume(market);
-
-                          return (
-                            <tr
-                              key={market.id}
-                              tabIndex={0}
-                              onClick={() => handleOpenArena(market.id)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter" || e.key === " ") {
-                                  e.preventDefault();
-                                  handleOpenArena(market.id);
-                                }
-                              }}
-                              className="hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] transition-colors duration-150 cursor-pointer group"
-                            >
-                              <td className="py-3.5 pl-5 pr-4 min-w-72 max-w-md">
-                                <div className="flex items-start gap-2.5 min-w-0">
-                                  <span
-                                    className={`w-1.5 h-1.5 rounded-full mt-2 shrink-0 ${
-                                      market.isOnchain
-                                        ? "bg-[var(--kindred-lamb)]"
-                                        : market.status === "live"
-                                          ? "bg-[var(--yes)] animate-live-dot"
-                                          : "bg-[var(--kindred-wolf)]"
-                                    }`}
-                                  />
-                                  <div className="min-w-0 flex-1">
-                                    <div
-                                      title={market.question}
-                                      className="text-sm font-medium text-[var(--ink-primary)] leading-snug line-clamp-2 break-words"
-                                    >
-                                      {market.question}
-                                    </div>
-                                    <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)] mt-1 min-w-0">
-                                      {market.isOnchain ? (
-                                        <>
-                                          <span className="inline-flex items-center gap-1 text-[var(--kindred-lamb)] font-medium shrink-0 whitespace-nowrap">
-                                            <span>On-chain</span>
-                                          </span>
-                                          {market.onchainMarketPda && (
-                                            <>
-                                              <span className="shrink-0" aria-hidden="true">
-                                                ·
-                                              </span>
-                                              <a
-                                                href={solscanAccountUrl(
-                                                  market.onchainMarketPda,
-                                                  market.onchainNetwork ?? network
-                                                )}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                onClick={(e) => e.stopPropagation()}
-                                                title={`View ${market.onchainMarketPda} on Solscan`}
-                                                className="inline-flex items-center gap-1 font-mono-num text-[var(--ink-secondary)] hover:text-[var(--kindred-lamb)] shrink-0 whitespace-nowrap transition-colors duration-150"
-                                              >
-                                                <span>
-                                                  {shortenAddress(market.onchainMarketPda)}
-                                                </span>
-                                                <ExternalLink
-                                                  className="w-3 h-3"
-                                                  strokeWidth={1.5}
-                                                />
-                                              </a>
-                                            </>
-                                          )}
-                                        </>
-                                      ) : (
-                                        <>
-                                          <span className="shrink-0 whitespace-nowrap">
-                                            {market.categoryLabel}
-                                          </span>
-                                          <span className="shrink-0" aria-hidden="true">
-                                            ·
-                                          </span>
-                                          <span className="shrink-0 whitespace-nowrap text-[var(--ink-muted)]">
-                                            Paper · Ref
-                                          </span>
-                                        </>
-                                      )}
-                                      <span className="shrink-0" aria-hidden="true">
-                                        ·
-                                      </span>
-                                      <span
-                                        title={contextLine}
-                                        className="font-mono-num text-[var(--ink-secondary)] truncate min-w-0"
-                                      >
-                                        {contextLine}
-                                      </span>
-                                    </div>
-                                  </div>
-                                </div>
-                              </td>
-
-                              <td className="py-3.5 px-3 text-right">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleOpenArena(market.id, "YES");
-                                  }}
-                                  className="btn-crisp inline-flex items-center justify-center h-10 sm:h-8 w-20 rounded-md bg-[var(--yes-muted)] hover:bg-[var(--yes)]/20 border border-[var(--yes-border)] font-mono-num text-xs font-medium text-[var(--yes-text)]"
-                                >
-                                  {yesCents}¢
-                                </button>
-                              </td>
-
-                              <td className="py-3.5 px-3 text-right">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleOpenArena(market.id, "NO");
-                                  }}
-                                  className="btn-crisp inline-flex items-center justify-center h-10 sm:h-8 w-20 rounded-md bg-[var(--no-muted)] hover:bg-[var(--no)]/20 border border-[var(--no-border)] font-mono-num text-xs font-medium text-[var(--no-text)]"
-                                >
-                                  {noCents}¢
-                                </button>
-                              </td>
-
-                              <td className="py-3.5 px-3 text-right font-mono-num text-xs whitespace-nowrap">
-                                <span
-                                  className={
-                                    delta >= 0
-                                      ? "text-[var(--yes-text)]"
-                                      : "text-[var(--no-text)]"
-                                  }
-                                >
-                                  {formatSignedPct(delta, 1)}
-                                </span>
-                              </td>
-
-                              <td
-                                className={`py-3.5 px-3 text-right font-mono-num text-xs whitespace-nowrap ${
-                                  volMeta.isMuted
-                                    ? "text-[var(--ink-muted)]"
-                                    : "text-[var(--ink-primary)]"
-                                }`}
-                              >
-                                {volMeta.value}
-                              </td>
-
-                              <td
-                                className={`py-3.5 px-3 text-right font-mono-num text-xs whitespace-nowrap ${
-                                  market.isOnchain
-                                    ? "text-[var(--kindred-lamb)]"
-                                    : "text-[var(--ink-muted)]"
-                                }`}
-                              >
-                                {market.isOnchain
-                                  ? activeL > 0 && activeL < 1000
-                                    ? formatUsdPrecise(activeL)
-                                    : formatCompactUsd(activeL)
-                                  : `Sim ${formatCompactUsd(activeL)}`}
-                              </td>
-
-                              <td className="py-3.5 pl-3 pr-5 text-right font-mono-num text-xs text-[var(--ink-secondary)] whitespace-nowrap">
-                                {market.status === "vault"
-                                  ? "Vault open"
-                                  : formatCountdown(market.remainingSec)}
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </section>
+            {effectiveHiddenDevnetCount > 0 &&
+              (effectiveFilter === "all" || effectiveFilter === "onchain") &&
+              (() => {
+                const rawPoolScope = network === "devnet" ? "Devnet" : "unlisted";
+                const rawPoolUnit =
+                  effectiveHiddenDevnetCount === 1 ? "pool" : "pools";
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <p className="text-xs text-[var(--ink-muted)]">
+                      {showUnlistedDevnet
+                        ? `Showing ${effectiveHiddenDevnetCount} raw ${rawPoolScope} ${rawPoolUnit} alongside curated continuous pm-AMM markets.`
+                        : `${effectiveHiddenDevnetCount} noisy ${rawPoolScope} ${rawPoolUnit} hidden to keep the lobby focused on continuous pm-AMM markets.`}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setShowUnlistedDevnet((v) => !v)}
+                      className="btn-crisp h-8 px-3.5 rounded-full bg-[var(--bg-surface)] hover:bg-[#ffffff] border border-[var(--border-hairline)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] whitespace-nowrap shrink-0 transition-colors duration-150"
+                    >
+                      {showUnlistedDevnet
+                        ? `Hide raw ${rawPoolScope} ${rawPoolUnit}`
+                        : `Show +${effectiveHiddenDevnetCount} raw ${rawPoolScope} ${rawPoolUnit}`}
+                    </button>
+                  </div>
+                );
+              })()}
           </div>
         ) : (
           /* ===================== INSTITUTIONAL ARENA VIEW ===================== */
@@ -1604,7 +1533,7 @@ export function KindredApp() {
               onClick={() => handleSelectDevFixture(opt.id)}
               className={`h-7 px-3 rounded-full whitespace-nowrap ${
                 devFixture === opt.id
-                  ? "bg-[#eef1f7] text-[#0b0d13] font-medium"
+                  ? "bg-[var(--cta-bg)] text-[var(--cta-ink)] font-medium"
                   : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               }`}
             >
@@ -1617,8 +1546,615 @@ export function KindredApp() {
   );
 }
 
-/* ===================== FEATURED LIVE MARKET (65% SHOWCASE) ===================== */
-function FeaturedLiveMarket({
+/* ===================== HARDWARE INSTRUMENTS: TRENDING SPOTLIGHT + CALM IVORY CARDS ===================== */
+const LED_SEGMENT_INDICES = Array.from({ length: 24 }, (_, idx) => idx);
+const CARD_TICK_INDICES = Array.from({ length: 20 }, (_, idx) => idx);
+
+function formatPayoutMultiplier(prob: number): string {
+  const safe = Math.min(0.99, Math.max(0.01, prob));
+  return `${(1 / safe).toFixed(2)}×`;
+}
+
+function HeroProbabilityChart({
+  history,
+  currentProb,
+  label,
+}: {
+  history: { t: string; yesProb: number }[];
+  currentProb: number;
+  label: string;
+}) {
+  const safeCurrent = safeProb(currentProb, 0.5);
+  const points =
+    history.length >= 2
+      ? history.map((pt) => safeProb(pt.yesProb, safeCurrent))
+      : [Math.max(0.05, Math.min(0.95, safeCurrent - 0.04)), safeCurrent];
+
+  const width = 320;
+  const height = 112;
+  const padX = 8;
+  const padY = 14;
+  const plotW = width - padX * 2;
+  const plotH = height - padY * 2;
+
+  const coords = points.map((p, idx) => {
+    const x =
+      padX + (points.length > 1 ? (idx / (points.length - 1)) * plotW : plotW);
+    const y = padY + (1 - p) * plotH;
+    return { x, y };
+  });
+
+  const linePath = coords
+    .map((c, idx) => `${idx === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+    .join(" ");
+  const last = coords[coords.length - 1];
+  const areaPath = `${linePath} L${last.x.toFixed(1)},${(height - padY).toFixed(1)} L${coords[0].x.toFixed(1)},${(height - padY).toFixed(1)} Z`;
+  const pctLabel = `${(safeCurrent * 100).toFixed(1)}%`;
+
+  return (
+    <div className="rounded-2xl bg-[var(--hw-shell-elevated)] border border-white/5 p-3.5 space-y-2">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="text-[var(--hw-muted)] truncate">{label}</span>
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[var(--hw-signal)] text-[#141414] font-mono-num font-semibold">
+          {pctLabel}
+        </span>
+      </div>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="w-full h-28 overflow-visible"
+        role="img"
+        aria-label={`Live probability trajectory currently at ${pctLabel}`}
+      >
+        <defs>
+          <linearGradient id="heroCurveFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#ff4f17" stopOpacity="0.26" />
+            <stop offset="100%" stopColor="#ff4f17" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {[0.25, 0.5, 0.75].map((level) => {
+          const y = padY + (1 - level) * plotH;
+          return (
+            <line
+              key={level}
+              x1={padX}
+              y1={y}
+              x2={width - padX}
+              y2={y}
+              stroke="rgba(255,255,255,0.09)"
+              strokeDasharray="3 4"
+            />
+          );
+        })}
+        <path d={areaPath} fill="url(#heroCurveFill)" />
+        <path
+          d={linePath}
+          fill="none"
+          stroke="#ff4f17"
+          strokeWidth="2.25"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <circle cx={last.x} cy={last.y} r="6" fill="rgba(255,79,23,0.28)" />
+        <circle cx={last.x} cy={last.y} r="3.2" fill="#ff4f17" />
+      </svg>
+      <div className="flex items-center justify-between text-xs font-mono-num text-[var(--hw-muted)]">
+        <span>{history[0]?.t ?? "Open"}</span>
+        <span>50% mid</span>
+        <span>Now</span>
+      </div>
+    </div>
+  );
+}
+
+function getPlaylistItemSummary(item: LobbyMarketItem): {
+  title: string;
+  subtitle: string;
+  probPct: number;
+  isLiveBadge: boolean;
+} {
+  if (item.kind === "group") {
+    const lead = item.rows[0].market;
+    const vol =
+      item.totalVolumeUsdc > 0 && item.totalVolumeUsdc < 1000
+        ? formatUsdPrecise(item.totalVolumeUsdc)
+        : formatCompactUsd(item.totalVolumeUsdc);
+    return {
+      title: item.title,
+      subtitle: `${item.rows.length} pools · Vault ${vol}`,
+      probPct: Math.round(safeProb(lead.yesProb, 0.5) * 100),
+      isLiveBadge: false,
+    };
+  }
+  const m = item.market;
+  if (m.liveFeed.kind === "sports") {
+    const s = m.liveFeed;
+    return {
+      title: `${s.homeTeam.name} vs ${s.awayTeam.name}`,
+      subtitle: `${m.league ?? "Live"} · ${s.homeTeam.code} ${s.homeTeam.score}–${s.awayTeam.score} ${s.awayTeam.code} · ${s.clockLabel}`,
+      probPct: Math.round(safeProb(m.yesProb, 0.5) * 100),
+      isLiveBadge: m.status === "live",
+    };
+  }
+  if (m.liveFeed.kind === "tokens" && !m.isOnchain) {
+    return {
+      title: `${m.liveFeed.assetA.symbol} vs ${m.liveFeed.assetB.symbol} 1h`,
+      subtitle: `Solana DEX sprint · ${formatCountdown(m.remainingSec)}`,
+      probPct: Math.round(safeProb(m.yesProb, 0.5) * 100),
+      isLiveBadge: true,
+    };
+  }
+  const vol = m.onchainCollateralVaultUsdc ?? m.volumeUsdc;
+  return {
+    title: getShortMarketTitle(m),
+    subtitle: m.isOnchain
+      ? `On-chain · Vault ${vol > 0 && vol < 1000 ? formatUsdPrecise(vol) : formatCompactUsd(vol)}`
+      : m.categoryLabel,
+    probPct: Math.round(safeProb(m.yesProb, 0.5) * 100),
+    isLiveBadge: m.status === "live",
+  };
+}
+
+function TrendingSpotlight({
+  playlist,
+  network,
+  onOpenArena,
+}: {
+  playlist: LobbyMarketItem[];
+  network: SolanaNetwork;
+  onOpenArena: (id: string, side?: "YES" | "NO") => void;
+}) {
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
+  const [showAllRows, setShowAllRows] = useState<boolean>(false);
+
+  const item =
+    playlist.find((entry) => entry.id === selectedItemId) ?? playlist[0];
+
+  const isGroup = item.kind === "group";
+  const visibleRows =
+    isGroup && !showAllRows && item.rows.length > 8
+      ? item.rows.slice(0, 8)
+      : isGroup
+        ? item.rows
+        : [];
+  const hiddenRowCount = isGroup
+    ? Math.max(0, item.rows.length - visibleRows.length)
+    : 0;
+  const activeMarket =
+    isGroup
+      ? item.rows.find((r) => r.market.id === selectedRowId)?.market ??
+        item.rows[0].market
+      : item.market;
+
+  const prob = safeProb(activeMarket.yesProb, 0.5);
+  const yesPctWhole = Math.round(prob * 100);
+  const yesCents = (prob * 100).toFixed(1);
+  const noCents = ((1 - prob) * 100).toFixed(1);
+  const yesMult = formatPayoutMultiplier(prob);
+  const noMult = formatPayoutMultiplier(1 - prob);
+  const litTicks = Math.max(1, Math.min(24, Math.round(prob * 24)));
+  const totalVol = item.totalVolumeUsdc;
+  const volDisplay =
+    totalVol > 0 && totalVol < 1000
+      ? formatUsdPrecise(totalVol)
+      : formatCompactUsd(totalVol);
+
+  const sportsFeed =
+    activeMarket.liveFeed.kind === "sports" ? activeMarket.liveFeed : null;
+
+  return (
+    <section
+      aria-label="Trending markets spotlight"
+      className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.72fr)_minmax(0,1fr)] gap-4 items-stretch"
+    >
+      {/* Left: Matte-Carbon Featured Live Stage with Embedded Curve + Hardware Keys */}
+      <div className="hw-tile rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--hw-muted)]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--hw-shell-elevated)] text-[#ffffff] font-medium">
+              <span className="w-2 h-2 rounded-full bg-[var(--hw-signal)] animate-live-dot shrink-0" />
+              <span>
+                {sportsFeed && activeMarket.status === "live"
+                  ? `Live · ${activeMarket.league ?? "Match"} ${sportsFeed.clockLabel}`
+                  : "Trending now"}
+              </span>
+            </span>
+            <span className="font-mono-num">
+              {activeMarket.isOnchain
+                ? `Vault ${volDisplay}`
+                : activeMarket.externalRef?.volumeUsd
+                  ? `Poly ${formatCompactUsd(activeMarket.externalRef.volumeUsd)}`
+                  : "Live feed"}
+            </span>
+            <span className="font-mono-num">
+              {activeMarket.status === "vault"
+                ? "Upcoming"
+                : `Closes in ${formatCountdown(activeMarket.remainingSec)}`}
+            </span>
+            {activeMarket.isOnchain && activeMarket.onchainMarketPda && (
+              <a
+                href={solscanAccountUrl(
+                  activeMarket.onchainMarketPda,
+                  activeMarket.onchainNetwork ?? network
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-mono-num text-[#d4d4ce] hover:text-[var(--hw-signal)] transition-colors duration-150"
+              >
+                <span>Solscan</span>
+                <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+              </a>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenArena(activeMarket.id)}
+            className="btn-crisp inline-flex items-center gap-1 text-xs font-medium text-[#d4d4ce] hover:text-[#ffffff]"
+          >
+            <span>Open arena</span>
+            <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.5} />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-5 items-center">
+          <div className="space-y-4 min-w-0">
+            <div className="space-y-1.5 min-w-0">
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#ffffff] leading-tight break-words">
+                {isGroup
+                  ? item.title
+                  : sportsFeed
+                    ? `${sportsFeed.homeTeam.name} vs ${sportsFeed.awayTeam.name}`
+                    : activeMarket.question}
+              </h1>
+              <p className="text-xs text-[var(--hw-muted)]">
+                {isGroup
+                  ? `${item.subtitle} · Each option trades on its own Solana $PREDICT pm-AMM pool.`
+                  : getLiveContextLine(activeMarket)}
+              </p>
+            </div>
+
+            {sportsFeed && (
+              <div className="grid grid-cols-2 gap-2 font-mono-num">
+                <div className="rounded-xl bg-[var(--hw-shell-elevated)] border border-white/5 px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="text-xs text-[#d4d4ce] truncate font-sans">
+                    {sportsFeed.homeTeam.name}
+                  </span>
+                  <span className="text-lg font-semibold text-[#ffffff]">
+                    {sportsFeed.homeTeam.score}
+                  </span>
+                </div>
+                <div className="rounded-xl bg-[var(--hw-shell-elevated)] border border-white/5 px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="text-xs text-[#d4d4ce] truncate font-sans">
+                    {sportsFeed.awayTeam.name}
+                  </span>
+                  <span className="text-lg font-semibold text-[#ffffff]">
+                    {sportsFeed.awayTeam.score}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {isGroup && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {visibleRows.map((row) => {
+                  const isSelected = row.market.id === activeMarket.id;
+                  const rowPct = Math.round(
+                    safeProb(row.market.yesProb, 0.5) * 100
+                  );
+                  return (
+                    <button
+                      key={row.market.id}
+                      type="button"
+                      onClick={() => setSelectedRowId(row.market.id)}
+                      className={`btn-crisp h-8 px-3 rounded-full text-xs font-mono-num inline-flex items-center gap-1.5 transition-colors duration-150 ${
+                        isSelected
+                          ? "bg-[#ffffff] text-[#141414] font-semibold"
+                          : "bg-[var(--hw-shell-elevated)] text-[#d4d4ce] hover:bg-[#2a2a2a]"
+                      }`}
+                    >
+                      <span>{row.shortLabel}</span>
+                      <span
+                        className={
+                          isSelected
+                            ? "text-[var(--hw-signal-ink)]"
+                            : "text-[var(--hw-muted)]"
+                        }
+                      >
+                        {rowPct}%
+                      </span>
+                    </button>
+                  );
+                })}
+                {(hiddenRowCount > 0 || showAllRows) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllRows((v) => !v)}
+                    className="btn-crisp h-8 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1 bg-[var(--hw-shell-elevated)] text-[var(--hw-muted)] hover:text-[#ffffff] hover:bg-[#2a2a2a] transition-colors duration-150"
+                  >
+                    <span>
+                      {showAllRows ? "Show fewer" : `+${hiddenRowCount} more`}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Embedded Live Probability Curve (World-inspired Hero Chart) */}
+          <HeroProbabilityChart
+            history={activeMarket.history}
+            currentProb={prob}
+            label={`${activeMarket.lambLabel} · Live pm-AMM curve`}
+          />
+        </div>
+
+        {/* Bottom Instrument Bar: 24-LED Meter + Hardware Action Keys */}
+        <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-4 items-center pt-1 border-t border-white/10">
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex items-baseline justify-between gap-2 text-xs">
+              <span className="font-display text-2xl font-semibold text-[#ffffff] leading-none tabular-nums">
+                {yesPctWhole}
+                <span className="text-sm text-[var(--hw-signal)] ml-0.5">%</span>
+                <span className="text-xs font-sans font-normal text-[var(--hw-muted)] ml-2">
+                  {activeMarket.lambLabel}
+                </span>
+              </span>
+              <span className="font-mono-num text-[var(--hw-muted)]">
+                24-bar pm-AMM gauge
+              </span>
+            </div>
+            <div
+              className="grid grid-cols-[repeat(24,minmax(0,1fr))] gap-0.5 h-4"
+              aria-hidden="true"
+            >
+              {LED_SEGMENT_INDICES.map((idx) => (
+                <span
+                  key={idx}
+                  className={`rounded-xs h-full ${
+                    idx < litTicks ? "hw-led-lit" : "bg-[var(--hw-tick-off)]"
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:min-w-72">
+            <button
+              type="button"
+              title={`Buy Yes at ${yesCents}¢ (${yesMult} payout)`}
+              onClick={() => onOpenArena(activeMarket.id, "YES")}
+              className="btn-crisp h-11 rounded-full bg-[var(--hw-signal)] hover:bg-[var(--hw-signal-hover)] text-[#141414] px-4 text-xs font-semibold inline-flex items-center justify-between gap-2"
+            >
+              <span>Yes · {yesCents}¢</span>
+              <span className="font-mono-num">{yesMult}</span>
+            </button>
+
+            <button
+              type="button"
+              title={`Buy No at ${noCents}¢ (${noMult} payout)`}
+              onClick={() => onOpenArena(activeMarket.id, "NO")}
+              className="btn-crisp h-11 rounded-full bg-[#ffffff] hover:bg-[#e6e5e1] text-[#141414] px-4 text-xs font-semibold inline-flex items-center justify-between gap-2"
+            >
+              <span>No · {noCents}¢</span>
+              <span className="font-mono-num">{noMult}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Right: World-Inspired Ranked Trending Playlist (1..6) */}
+      <aside
+        aria-label="Ranked trending markets"
+        className="hw-tile rounded-3xl p-4 flex flex-col justify-between gap-2"
+      >
+        <div className="px-2 pt-1 pb-2 flex items-center justify-between text-xs border-b border-white/10">
+          <span className="font-medium text-[#ffffff]">Trending playlist</span>
+          <span className="font-mono-num text-[var(--hw-muted)]">
+            {playlist.length} active
+          </span>
+        </div>
+
+        <div className="flex-1 flex flex-col justify-between gap-1">
+          {playlist.map((entry, idx) => {
+            const isSelected = entry.id === item.id;
+            const summary = getPlaylistItemSummary(entry);
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                onClick={() => {
+                  setSelectedItemId(entry.id);
+                  setSelectedRowId(null);
+                  setShowAllRows(false);
+                }}
+                className={`btn-crisp w-full text-left px-3 py-2.5 rounded-2xl flex items-center gap-3 transition-colors duration-150 ${
+                  isSelected
+                    ? "bg-[var(--hw-shell-elevated)] ring-1 ring-white/10"
+                    : "hover:bg-white/5"
+                }`}
+              >
+                <span
+                  className={`font-mono-num text-xs w-4 shrink-0 text-center ${
+                    isSelected
+                      ? "text-[var(--hw-signal)] font-semibold"
+                      : "text-[var(--hw-muted)]"
+                  }`}
+                >
+                  {idx + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-medium text-[#ffffff] truncate">
+                    {summary.title}
+                  </div>
+                  <div className="text-xs text-[var(--hw-muted)] truncate flex items-center gap-1.5 mt-0.5">
+                    {summary.isLiveBadge && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--hw-signal)] shrink-0" />
+                    )}
+                    <span className="truncate font-mono-num">
+                      {summary.subtitle}
+                    </span>
+                  </div>
+                </div>
+                <span className="font-mono-num text-sm font-semibold text-[#ffffff] shrink-0">
+                  {summary.probPct}%
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </aside>
+    </section>
+  );
+}
+
+/* ===================== POLYMARKET-STYLE MULTI-OPTION EVENT CARD (WARM IVORY) ===================== */
+function MultiOptionEventCard({
+  event,
+  network,
+  onOpenArena,
+}: {
+  event: MultiOptionEventItem;
+  network: SolanaNetwork;
+  onOpenArena: (id: string, side?: "YES" | "NO") => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const visibleRows = expanded ? event.rows : event.rows.slice(0, 4);
+  const hiddenCount = Math.max(0, event.rows.length - visibleRows.length);
+  const volDisplay =
+    event.totalVolumeUsdc > 0 && event.totalVolumeUsdc < 1000
+      ? formatUsdPrecise(event.totalVolumeUsdc)
+      : formatCompactUsd(event.totalVolumeUsdc);
+
+  return (
+    <article className="hw-card rounded-3xl p-5 flex flex-col justify-between gap-3.5">
+      {/* Header + Title */}
+      <div className="space-y-2 min-w-0">
+        <div className="flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)] min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                event.isOnchain ? "bg-[var(--hw-signal)]" : "bg-[var(--ink-muted)]"
+              }`}
+            />
+            <span className="font-medium text-[var(--ink-secondary)] truncate">
+              {event.isOnchain ? "On-chain" : "Multi-option"} · {event.rows.length} pools
+            </span>
+          </div>
+          <span className="font-mono-num shrink-0 whitespace-nowrap">
+            {event.isOnchain ? `Vault ${volDisplay}` : volDisplay}
+          </span>
+        </div>
+
+        <h2
+          title={event.title}
+          className="font-display text-base sm:text-lg font-semibold text-[var(--ink-primary)] leading-snug line-clamp-2 break-words"
+        >
+          {event.title}
+        </h2>
+      </div>
+
+      {/* Multi-Option Rows */}
+      <div className="divide-y divide-[var(--border-hairline)] flex-1">
+        {visibleRows.map((row) => {
+          const prob = safeProb(row.market.yesProb, 0.5);
+          const pct = Math.round(prob * 100);
+          const yesMult = formatPayoutMultiplier(prob);
+          const noMult = formatPayoutMultiplier(1 - prob);
+          return (
+            <div
+              key={row.market.id}
+              role="button"
+              tabIndex={0}
+              onClick={() => onOpenArena(row.market.id)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onOpenArena(row.market.id);
+                }
+              }}
+              className="py-2 first:pt-0.5 last:pb-0.5 flex items-center justify-between gap-2 hover:bg-[var(--bg-hover)]/60 -mx-2 px-2 rounded-lg transition-colors duration-150 cursor-pointer"
+            >
+              <span
+                title={row.market.question}
+                className="text-xs font-medium text-[var(--ink-primary)] truncate min-w-0 flex-1"
+              >
+                {row.shortLabel}
+              </span>
+
+              <span className="font-mono-num text-xs font-semibold text-[var(--ink-primary)] w-9 text-right shrink-0">
+                {pct}%
+              </span>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  title={`Buy Yes at ${(prob * 100).toFixed(1)}¢ (${yesMult})`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenArena(row.market.id, "YES");
+                  }}
+                  className="btn-crisp h-7 px-2.5 rounded-full bg-[var(--hw-signal-soft)] hover:bg-[var(--hw-signal)] border border-[var(--hw-signal-border)] hover:border-[var(--hw-signal)] text-[var(--hw-signal-ink)] hover:text-[#141414] font-mono-num text-xs font-medium whitespace-nowrap"
+                >
+                  Yes {yesMult}
+                </button>
+                <button
+                  type="button"
+                  title={`Buy No at ${((1 - prob) * 100).toFixed(1)}¢ (${noMult})`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenArena(row.market.id, "NO");
+                  }}
+                  className="btn-crisp h-7 px-2.5 rounded-full bg-[var(--bg-elevated)] hover:bg-[#141414] text-[var(--ink-primary)] hover:text-[#ffffff] font-mono-num text-xs font-medium whitespace-nowrap"
+                >
+                  No {noMult}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Footer / Expand Toggle */}
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-hairline)] text-xs font-mono-num text-[var(--ink-muted)]">
+        {hiddenCount > 0 || expanded ? (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] font-sans font-medium"
+          >
+            <span>{expanded ? "Show fewer" : `+${hiddenCount} more outcomes`}</span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                expanded ? "rotate-180" : ""
+              }`}
+              strokeWidth={1.5}
+            />
+          </button>
+        ) : (
+          <span>Soonest {formatCountdown(event.soonestRemainingSec)}</span>
+        )}
+
+        {event.isOnchain && event.rows[0]?.market.onchainMarketPda && (
+          <a
+            href={solscanAccountUrl(
+              event.rows[0].market.onchainMarketPda,
+              event.rows[0].market.onchainNetwork ?? network
+            )}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--hw-signal-ink)] transition-colors duration-150"
+          >
+            <span>Solscan</span>
+            <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+          </a>
+        )}
+      </div>
+    </article>
+  );
+}
+
+/* ===================== CALM WARM-IVORY SINGLE MARKET CARD ===================== */
+function MarketCard({
   market,
   network,
   onOpenArena,
@@ -1627,444 +2163,167 @@ function FeaturedLiveMarket({
   network: SolanaNetwork;
   onOpenArena: (id: string, side?: "YES" | "NO") => void;
 }) {
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-
-  const safeYes = safeProb(market.yesProb, 0.5);
-  const activeL = dynamicLiquidity(
-    market.initialL,
-    market.remainingSec,
-    market.totalDurationSec
-  );
-  const yesCents = (safeYes * 100).toFixed(1);
-  const noCents = ((1 - safeYes) * 100).toFixed(1);
-
-  const series = useMemo(() => {
-    const cleanBase = market.history
-      .slice(0, -1)
-      .filter((pt) => Number.isFinite(pt.yesProb))
-      .map((pt) => ({ ...pt, yesProb: safeProb(pt.yesProb, safeYes) }));
-    return [...cleanBase, { t: "Now", yesProb: safeYes }];
-  }, [market.history, safeYes]);
-
-  const startProb = series[0]?.yesProb ?? 0.5;
-  const deltaCents = (safeYes - startProb) * 100;
-
-  // Clean 192px (h-48) probability chart geometry
-  const w = 720;
-  const h = 190;
-  const padLeft = 8;
-  const padRight = 40;
-  const padTop = 14;
-  const padBottom = 18;
-  const plotW = w - padLeft - padRight;
-  const plotH = h - padTop - padBottom;
-
-  const { coords, linePath, areaPath, lastCoord } = useMemo(() => {
-    const nextCoords = series.map((pt, idx) => ({
-      x: padLeft + (idx / Math.max(1, series.length - 1)) * plotW,
-      y: padTop + (1 - pt.yesProb) * plotH,
-      pt,
-    }));
-    const nextLinePath = buildSmoothSvgPath(nextCoords, padTop, padTop + plotH);
-    const nextLast = nextCoords[nextCoords.length - 1];
-    const nextFirst = nextCoords[0];
-    const nextAreaPath =
-      nextCoords.length >= 2
-        ? `${nextLinePath} L${nextLast.x.toFixed(1)},${(h - padBottom).toFixed(1)} L${nextFirst.x.toFixed(1)},${(h - padBottom).toFixed(1)} Z`
-        : "";
-    return {
-      coords: nextCoords,
-      linePath: nextLinePath,
-      areaPath: nextAreaPath,
-      lastCoord: nextLast,
-    };
-  }, [series, plotW, plotH]);
-
-  const activeCoord =
-    hoverIdx !== null ? coords[hoverIdx] ?? lastCoord : lastCoord;
-
-  const liveScoreLine = getLiveContextLine(market);
+  const prob = safeProb(market.yesProb, 0.5);
+  const yesPctWhole = Math.round(prob * 100);
+  const yesCents = (prob * 100).toFixed(1);
+  const noCents = ((1 - prob) * 100).toFixed(1);
+  const yesMult = formatPayoutMultiplier(prob);
+  const noMult = formatPayoutMultiplier(1 - prob);
+  const litTicks = Math.max(1, Math.min(20, Math.round(prob * 20)));
   const volMeta = formatHonestVolume(market);
+  const sourceTag = market.isOnchain
+    ? "On-chain"
+    : market.externalRef
+      ? `${market.league || market.categoryLabel} · Poly`
+      : market.league || market.categoryLabel;
+  const contextLine = getLiveContextLine(market);
 
   return (
-    <article className="min-h-104 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] p-5 flex flex-col justify-between gap-4">
-      {/* Header Row: Live Score + Title + Spot Price */}
-      <div className="space-y-3 min-w-0">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs min-w-0">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+    <article
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpenArena(market.id)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpenArena(market.id);
+        }
+      }}
+      className="hw-card rounded-3xl p-5 flex flex-col justify-between gap-4 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hw-signal)]"
+    >
+      {/* 1. Source Indicator + Countdown */}
+      <div className="space-y-2.5 min-w-0">
+        <div className="flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)] min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
             <span
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+              className={`w-2 h-2 rounded-full shrink-0 ${
                 market.isOnchain
-                  ? "bg-[var(--kindred-lamb)]"
-                  : "bg-[var(--yes)] animate-live-dot"
+                  ? "bg-[var(--hw-signal)]"
+                  : "bg-[var(--ink-muted)]"
               }`}
             />
-            {market.isOnchain ? (
-              <>
-                <span className="text-[var(--kindred-lamb)] font-medium shrink-0 whitespace-nowrap">
-                  On-chain
-                </span>
-                {market.onchainMarketPda && (
-                  <a
-                    href={solscanAccountUrl(
-                      market.onchainMarketPda,
-                      market.onchainNetwork ?? network
-                    )}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-mono-num text-[var(--ink-secondary)] hover:text-[var(--kindred-lamb)] shrink-0 whitespace-nowrap transition-colors duration-150"
-                  >
-                    <span>{shortenAddress(market.onchainMarketPda)}</span>
-                    <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
-                  </a>
-                )}
-              </>
-            ) : (
-              <>
-                <span className="text-[var(--ink-secondary)] shrink-0 whitespace-nowrap">
-                  {market.categoryLabel}
-                </span>
-                <span className="text-[var(--border-strong)] shrink-0" aria-hidden="true">
-                  ·
-                </span>
-                <span className="text-[var(--ink-muted)] shrink-0 whitespace-nowrap">
-                  Paper · Ref
-                </span>
-              </>
-            )}
-            <span className="text-[var(--border-strong)] shrink-0" aria-hidden="true">
-              ·
+            <span className="truncate font-medium text-[var(--ink-secondary)]">
+              {sourceTag}
             </span>
-            <span
-              title={liveScoreLine}
-              className="font-mono-num text-[var(--ink-primary)] font-medium truncate min-w-0"
-            >
-              {liveScoreLine}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3 font-mono-num text-[var(--ink-muted)] shrink-0 whitespace-nowrap">
-            <span>
-              {market.status === "vault"
-                ? "Vault open"
-                : `Closes in ${formatCountdown(market.remainingSec)}`}
-            </span>
-            {volMeta.value !== "—" && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="text-[var(--ink-secondary)]">
-                  {volMeta.value}
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2 sm:gap-4 min-w-0 min-h-14">
-          <h1
-            title={market.question}
-            className="text-xl sm:text-2xl font-medium text-[var(--ink-primary)] leading-snug min-w-0 flex-1 line-clamp-2 break-words"
-          >
-            {market.question}
-          </h1>
-          <div className="flex items-baseline gap-2.5 shrink-0 font-mono-num whitespace-nowrap">
-            <span className="text-2xl font-medium text-[var(--yes-text)]">
-              {yesCents}¢
-            </span>
-            <span
-              className={`text-xs ${
-                deltaCents >= 0
-                  ? "text-[var(--yes-text)]"
-                  : "text-[var(--no-text)]"
-              }`}
-            >
-              {deltaCents >= 0 ? "+" : ""}
-              {deltaCents.toFixed(1)}¢ since open
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Clean 190px Smooth Emerald Probability Chart */}
-      <div className="relative min-w-0">
-        <div className="flex items-center justify-between gap-3 text-xs font-mono-num mb-1 min-w-0">
-          <div className="flex items-center gap-2.5 text-[var(--ink-muted)] min-w-0 flex-1 overflow-hidden">
-            <span className="shrink-0 whitespace-nowrap">{activeCoord.pt.t}</span>
-            <span className="text-[var(--yes-text)] shrink-0 whitespace-nowrap">
-              Yes {(activeCoord.pt.yesProb * 100).toFixed(1)}¢
-            </span>
-            <span className="text-[var(--no-text)] shrink-0 whitespace-nowrap">
-              No {((1 - activeCoord.pt.yesProb) * 100).toFixed(1)}¢
-            </span>
-            {activeCoord.pt.event && (
-              <span
-                title={activeCoord.pt.event}
-                className="text-[var(--ink-secondary)] font-sans truncate min-w-0"
-              >
-                · {activeCoord.pt.event}
+            {!market.isOnchain && (
+              <span className="text-[var(--ink-muted)] shrink-0 whitespace-nowrap">
+                · Paper
               </span>
             )}
           </div>
-          <span
-            className={`shrink-0 whitespace-nowrap ${
-              market.isOnchain
-                ? "text-[var(--kindred-lamb)]"
-                : "text-[var(--ink-muted)]"
-            }`}
-          >
-            {market.isOnchain ? "L(t)" : "Sim L(t)"} {formatCompactUsd(activeL)}
+
+          <span className="font-mono-num text-[var(--ink-muted)] whitespace-nowrap shrink-0">
+            {market.status === "vault"
+              ? "Upcoming"
+              : formatCountdown(market.remainingSec)}
           </span>
         </div>
 
-        <svg
-          viewBox={`0 0 ${w} ${h}`}
-          className="w-full h-48 overflow-visible"
-          onMouseLeave={() => setHoverIdx(null)}
-          role="img"
-          aria-label="Featured market Yes probability history"
-        >
-          <defs>
-            <linearGradient id="featuredYesFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#2eb88a" stopOpacity="0.18" />
-              <stop offset="100%" stopColor="#2eb88a" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-
-          {[0.75, 0.5, 0.25].map((level) => {
-            const y = padTop + (1 - level) * plotH;
-            return (
-              <g key={level}>
-                <line
-                  x1={padLeft}
-                  y1={y}
-                  x2={w - padRight}
-                  y2={y}
-                  stroke="rgba(232, 238, 248, 0.07)"
-                  strokeDasharray={level === 0.5 ? "3 4" : undefined}
-                />
-                <text
-                  x={w - 2}
-                  y={y + 3.5}
-                  textAnchor="end"
-                  fill="#687185"
-                  fontSize="11"
-                  className="font-mono-num"
-                >
-                  {Math.round(level * 100)}¢
-                </text>
-              </g>
-            );
-          })}
-
-          {areaPath && <path d={areaPath} fill="url(#featuredYesFill)" />}
-          {linePath && (
-            <path
-              d={linePath}
-              fill="none"
-              stroke="#2eb88a"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
+        {/* 2. Question + Live Context */}
+        <div className="space-y-1 min-w-0">
+          <h2
+            title={market.question}
+            className="font-display text-base sm:text-lg font-semibold text-[var(--ink-primary)] leading-snug line-clamp-2 break-words min-h-12"
+          >
+            {market.question}
+          </h2>
+          {!market.isOnchain && (
+            <p
+              title={contextLine}
+              className="font-mono-num text-xs text-[var(--ink-muted)] truncate"
+            >
+              {contextLine}
+            </p>
           )}
+        </div>
 
-          {/* Hover Vertical Crosshair */}
-          {hoverIdx !== null && activeCoord && (
-            <line
-              x1={activeCoord.x}
-              y1={padTop}
-              x2={activeCoord.x}
-              y2={h - padBottom}
-              stroke="rgba(232, 238, 248, 0.20)"
-              strokeDasharray="3 3"
-            />
-          )}
+        {/* 3. Crisp Percentage Readout + Real Metric */}
+        <div className="flex items-baseline justify-between gap-2 pt-0.5 min-w-0">
+          <div className="font-display text-3xl font-semibold text-[var(--ink-primary)] leading-none tabular-nums">
+            {yesPctWhole}
+            <span className="text-base text-[var(--hw-signal-ink)] ml-0.5">%</span>
+          </div>
 
-          {/* Active Data Marker */}
-          {activeCoord && (
-            <circle
-              cx={activeCoord.x}
-              cy={activeCoord.y}
-              r="4"
-              fill="#4cd4a4"
-              stroke="#11141d"
-              strokeWidth="2"
-            />
-          )}
-
-          {/* Interactive Hover Hit Targets */}
-          {coords.map((c, idx) => (
-            <rect
-              key={idx}
-              x={c.x - plotW / Math.max(2, coords.length) / 2}
-              y={0}
-              width={plotW / Math.max(1, coords.length)}
-              height={h}
-              fill="transparent"
-              className="cursor-crosshair"
-              onMouseEnter={() => setHoverIdx(idx)}
-            />
-          ))}
-        </svg>
+          <div className="flex items-center gap-2 font-mono-num text-xs text-[var(--ink-muted)] min-w-0">
+            <span className="truncate">
+              {market.isOnchain
+                ? `Vault ${volMeta.value}`
+                : volMeta.value !== "—"
+                  ? volMeta.value
+                  : "Ref odds"}
+            </span>
+            {market.isOnchain && market.onchainMarketPda && (
+              <a
+                href={solscanAccountUrl(
+                  market.onchainMarketPda,
+                  market.onchainNetwork ?? network
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                title={`View ${market.onchainMarketPda} on Solscan`}
+                aria-label="View pool on Solscan"
+                className="text-[var(--ink-secondary)] hover:text-[var(--hw-signal-ink)] shrink-0 transition-colors duration-150"
+              >
+                <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} />
+              </a>
+            )}
+          </div>
+        </div>
       </div>
 
-      {/* Compact DualityBar + Clean Actions */}
-      <div className="space-y-3 pt-1">
-        <DualityBar yesProb={market.yesProb} />
+      {/* 4. Calm 20-Tick Dieter Rams Scale (Charcoal + Single Signal Orange Tip) + Low-Fatigue Pills */}
+      <div className="space-y-3">
+        <div
+          className="grid grid-cols-[repeat(20,minmax(0,1fr))] gap-0.5 h-3.5"
+          aria-hidden="true"
+        >
+          {CARD_TICK_INDICES.map((idx) => {
+            const isTip = idx === litTicks - 1;
+            const isLit = idx < litTicks;
+            return (
+              <span
+                key={idx}
+                className={`rounded-xs h-full ${
+                  isTip
+                    ? "bg-[var(--hw-signal)]"
+                    : isLit
+                      ? "bg-[#1c1c1a]"
+                      : "bg-[var(--bg-elevated)]"
+                }`}
+              />
+            );
+          })}
+        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={() => onOpenArena(market.id, "YES")}
-            className="btn-crisp h-11 sm:h-9 px-4 rounded-lg bg-[var(--yes-muted)] hover:bg-[var(--yes)]/20 border border-[var(--yes-border)] text-[var(--yes-text)] text-xs font-medium font-mono-num"
+            title={`Buy Yes at ${yesCents}¢ (${yesMult} payout)`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenArena(market.id, "YES");
+            }}
+            className="btn-crisp h-10 rounded-full bg-[var(--hw-signal-soft)] hover:bg-[var(--hw-signal)] border border-[var(--hw-signal-border)] hover:border-[var(--hw-signal)] text-[var(--hw-signal-ink)] hover:text-[#141414] px-3.5 text-xs font-semibold inline-flex items-center justify-between gap-2"
           >
-            Trade Yes {yesCents}¢
+            <span>Yes</span>
+            <span className="font-mono-num">{yesMult}</span>
           </button>
 
           <button
             type="button"
-            onClick={() => onOpenArena(market.id, "NO")}
-            className="btn-crisp h-11 sm:h-9 px-4 rounded-lg bg-[var(--no-muted)] hover:bg-[var(--no)]/20 border border-[var(--no-border)] text-[var(--no-text)] text-xs font-medium font-mono-num"
+            title={`Buy No at ${noCents}¢ (${noMult} payout)`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenArena(market.id, "NO");
+            }}
+            className="btn-crisp h-10 rounded-full bg-[var(--bg-elevated)] hover:bg-[#141414] text-[var(--ink-primary)] hover:text-[#ffffff] px-3.5 text-xs font-semibold inline-flex items-center justify-between gap-2"
           >
-            Trade No {noCents}¢
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenArena(market.id)}
-            className="btn-crisp ml-auto min-h-10 sm:min-h-8 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
-          >
-            <span>Open terminal</span>
-            <ArrowUpRight className="w-4 h-4" strokeWidth={1.5} />
+            <span>No</span>
+            <span className="font-mono-num">{noMult}</span>
           </button>
         </div>
       </div>
     </article>
-  );
-}
-
-/* ===================== REAL ON-CHAIN $PREDICT POOLS PANEL (35% SHOWCASE) ===================== */
-function OnchainPoolsPanel({
-  pools,
-  totalOnchainCount,
-  network,
-  hasLoaded,
-  onSelectPool,
-  onFilterOnchain,
-}: {
-  pools: KindredMarket[];
-  totalOnchainCount: number;
-  network: SolanaNetwork;
-  hasLoaded: boolean;
-  onSelectPool: (marketId: string) => void;
-  onFilterOnchain: () => void;
-}) {
-  return (
-    <aside className="min-h-104 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] flex flex-col overflow-hidden">
-      <div className="px-4 py-3 border-b border-[var(--border-hairline)] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="w-1.5 h-1.5 rounded-full bg-[var(--kindred-lamb)] shrink-0" />
-          <h2 className="text-sm font-medium text-[var(--ink-primary)] truncate">
-            On-chain pm-AMM pools
-          </h2>
-        </div>
-
-        <button
-          type="button"
-          onClick={onFilterOnchain}
-          className="btn-crisp h-8 sm:h-6 px-2 rounded-md border border-transparent hover:border-[var(--border-hairline)] hover:bg-[var(--bg-elevated)] font-mono-num text-xs text-[var(--kindred-lamb)] whitespace-nowrap shrink-0"
-        >
-          {totalOnchainCount > 0
-            ? `All ${totalOnchainCount}`
-            : network === "devnet"
-              ? "Devnet"
-              : "Mainnet"}
-        </button>
-      </div>
-
-      <div className="px-4 py-2 border-b border-[var(--border-hairline)] grid grid-cols-[minmax(0,1fr)_64px_76px] gap-2 text-xs text-[var(--ink-muted)]">
-        <span>Pool ({network === "devnet" ? "Devnet" : "Mainnet"})</span>
-        <span className="text-right">Yes</span>
-        <span className="text-right">Vault</span>
-      </div>
-
-      <div className="divide-y divide-[var(--border-hairline)] flex-1">
-        {pools.length === 0 ? (
-          <div className="h-full min-h-48 px-4 py-8 flex flex-col items-center justify-center text-center gap-1">
-            <div className="text-xs font-medium text-[var(--ink-primary)]">
-              {hasLoaded
-                ? `No active pools on ${network === "devnet" ? "Devnet" : "Mainnet"}`
-                : "Loading Solana pools..."}
-            </div>
-            <div className="text-xs text-[var(--ink-muted)]">
-              Real $PREDICT pm-AMM pools from Solana RPC appear here.
-            </div>
-          </div>
-        ) : (
-          pools.map((pool) => {
-            const prob = safeProb(pool.yesProb, 0.5);
-            const vaultUsdc = Math.max(
-              0,
-              safeNumber(pool.onchainCollateralVaultUsdc ?? pool.volumeUsdc, 0)
-            );
-            return (
-              <div
-                key={pool.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => onSelectPool(pool.id)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onSelectPool(pool.id);
-                  }
-                }}
-                className="w-full px-4 py-2.5 grid grid-cols-[minmax(0,1fr)_64px_76px] gap-2 items-center text-left hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] focus:outline-none transition-colors duration-150 cursor-pointer"
-              >
-                <div className="min-w-0">
-                  <div
-                    title={pool.question}
-                    className="text-xs font-medium text-[var(--ink-primary)] truncate"
-                  >
-                    {pool.question}
-                  </div>
-                  <div className="flex items-center gap-1.5 text-xs font-mono-num text-[var(--ink-muted)] mt-0.5 min-w-0">
-                    {pool.onchainMarketPda && (
-                      <a
-                        href={solscanAccountUrl(
-                          pool.onchainMarketPda,
-                          pool.onchainNetwork ?? network
-                        )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--kindred-lamb)] transition-colors duration-150 truncate"
-                      >
-                        <span>{shortenAddress(pool.onchainMarketPda)}</span>
-                        <ExternalLink className="w-3 h-3 shrink-0" strokeWidth={1.5} />
-                      </a>
-                    )}
-                    <span className="shrink-0" aria-hidden="true">·</span>
-                    <span className="shrink-0 whitespace-nowrap">
-                      No {((1 - prob) * 100).toFixed(1)}¢
-                    </span>
-                  </div>
-                </div>
-
-                <span className="font-mono-num text-xs font-medium text-[var(--yes-text)] text-right whitespace-nowrap">
-                  {(prob * 100).toFixed(1)}¢
-                </span>
-
-                <span className="font-mono-num text-xs font-medium text-[var(--ink-primary)] text-right whitespace-nowrap">
-                  {vaultUsdc > 0 && vaultUsdc < 1000
-                    ? formatUsdPrecise(vaultUsdc)
-                    : formatCompactUsd(vaultUsdc)}
-                </span>
-              </div>
-            );
-          })
-        )}
-      </div>
-    </aside>
   );
 }

@@ -56,7 +56,7 @@ export function CreateMarketModal({
     refreshBalances,
   } = useKindredWallet();
 
-  const [template, setTemplate] = useState<"tokens" | "sports">("tokens");
+  const [template, setTemplate] = useState<"tokens" | "poker" | "sports">("tokens");
   const [question, setQuestion] = useState(
     "Will JUP outperform RAY over the next 60 minutes?"
   );
@@ -100,7 +100,9 @@ export function CreateMarketModal({
     question.trim() ||
     (template === "tokens"
       ? `Will ${safeAssetA} outperform ${safeAssetB} in ${durationMins}m?`
-      : "Custom live match outcome");
+      : template === "poker"
+        ? "WSOP Paradise: Negreanu reaches Final Table?"
+        : "Custom live match outcome");
 
   const handleClose = () => {
     if (deploying) return;
@@ -142,15 +144,32 @@ export function CreateMarketModal({
         const newOnchainMarket: KindredMarket = {
           id: `onchain-${network}-${built.marketPda}`,
           slug: built.marketPda.toLowerCase(),
-          category: template === "tokens" ? "tokens" : "sports",
+          category:
+            template === "tokens"
+              ? "tokens"
+              : template === "poker"
+                ? "poker"
+                : "sports",
           categoryLabel:
-            network === "devnet" ? "On-chain Devnet" : "On-chain Mainnet",
+            template === "poker"
+              ? `WSOP · ${network === "devnet" ? "Devnet" : "Mainnet"}`
+              : network === "devnet"
+                ? "On-chain Devnet"
+                : "On-chain Mainnet",
           status: "live",
           question: resolvedQuestion,
           lambLabel:
-            template === "tokens" ? `${safeAssetA} leads` : "YES outcome",
+            template === "tokens"
+              ? `${safeAssetA} leads`
+              : template === "poker"
+                ? "Yes · Advances"
+                : "YES outcome",
           wolfLabel:
-            template === "tokens" ? `${safeAssetB} leads` : "NO outcome",
+            template === "tokens"
+              ? `${safeAssetB} leads`
+              : template === "poker"
+                ? "No · Eliminated"
+                : "NO outcome",
           yesProb: 0.5,
           change24hPct: 0,
           initialL: Math.max(1, initialLiqUsdc || 100),
@@ -188,7 +207,8 @@ export function CreateMarketModal({
           },
           resolutionRule: `Settled on-chain via pm-AMM program (${shortenAddress(PM_AMM_PROGRAM_ID)}) by market authority ${shortenAddress(address)}.`,
           programPda: built.marketPda,
-          league: "Solana DEX",
+          league: template === "poker" ? "WSOP" : "Solana DEX",
+          ...(template === "poker" ? { streamUrl: "https://kick.com/wsop" } : {}),
           onchainMarketPda: built.marketPda,
           onchainNetwork: network,
           isOnchain: true,
@@ -229,12 +249,32 @@ export function CreateMarketModal({
     const newMarket: KindredMarket = {
       id,
       slug: id,
-      category: template === "tokens" ? "tokens" : "sports",
-      categoryLabel: template === "tokens" ? "Token sprint" : "Live sports",
+      category:
+        template === "tokens"
+          ? "tokens"
+          : template === "poker"
+            ? "poker"
+            : "sports",
+      categoryLabel:
+        template === "tokens"
+          ? "Token sprint"
+          : template === "poker"
+            ? "WSOP Paradise"
+            : "Live sports",
       status: "live",
       question: resolvedQuestion,
-      lambLabel: template === "tokens" ? `${safeAssetA} leads` : "Yes outcome",
-      wolfLabel: template === "tokens" ? `${safeAssetB} leads` : "No outcome",
+      lambLabel:
+        template === "tokens"
+          ? `${safeAssetA} leads`
+          : template === "poker"
+            ? "Yes · Advances"
+            : "Yes outcome",
+      wolfLabel:
+        template === "tokens"
+          ? `${safeAssetB} leads`
+          : template === "poker"
+            ? "No · Eliminated"
+            : "No outcome",
       yesProb: 0.5,
       change24hPct: 0,
       initialL: calibration.recommendedL0,
@@ -286,10 +326,15 @@ export function CreateMarketModal({
               ],
               streamLabel: "Custom Stream",
             },
+      ...(template === "poker"
+        ? { league: "WSOP" as const, streamUrl: "https://kick.com/wsop" }
+        : {}),
       resolutionRule:
         template === "tokens"
           ? "Settled via CoinGecko Onchain Solana closing return spread at T = 0."
-          : "Resolves upon official final whistle.",
+          : template === "poker"
+            ? "Resolves via official WSOP Paradise tournament standings."
+            : "Resolves upon official final whistle.",
       programPda: "NewP...da01",
     };
 
@@ -303,7 +348,7 @@ export function CreateMarketModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-market-title"
-      className="modal-backdrop-enter fixed inset-0 z-50 flex items-center justify-center p-4 safe-bottom bg-[#0b0d13]/75 backdrop-blur-xs"
+      className="modal-backdrop-enter fixed inset-0 z-50 flex items-center justify-center p-4 safe-bottom bg-[var(--overlay-backdrop)] backdrop-blur-xs"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -389,7 +434,7 @@ export function CreateMarketModal({
             <button
               type="button"
               onClick={handleClose}
-              className="btn-crisp w-full h-11 sm:h-10 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] font-medium text-sm"
+              className="btn-crisp w-full h-11 sm:h-10 rounded-lg bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] font-medium text-sm"
             >
               Open arena
             </button>
@@ -423,13 +468,15 @@ export function CreateMarketModal({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => {
                   setTemplate("tokens");
+                  setDurationMins(60);
+                  setVolPct(58);
                   setQuestion(
-                    `Will ${assetA} outperform ${assetB} over the next ${durationMins} minutes?`
+                    `Will ${assetA} outperform ${assetB} over the next 60 minutes?`
                   );
                 }}
                 className={`btn-crisp p-3 rounded-lg border text-left ${
@@ -442,7 +489,29 @@ export function CreateMarketModal({
                   Token sprint
                 </div>
                 <div className="text-xs text-[var(--ink-muted)] mt-0.5">
-                  CoinGecko Onchain
+                  CoinGecko DEX
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setTemplate("poker");
+                  setDurationMins(240);
+                  setVolPct(65);
+                  setQuestion("WSOP Paradise: Negreanu reaches Final Table?");
+                }}
+                className={`btn-crisp p-3 rounded-lg border text-left ${
+                  template === "poker"
+                    ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
+                    : "bg-[var(--bg-void)] border-[var(--border-hairline)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)]"
+                }`}
+              >
+                <div className="font-medium text-[var(--ink-primary)]">
+                  WSOP Poker
+                </div>
+                <div className="text-xs text-[var(--ink-muted)] mt-0.5">
+                  Official stream
                 </div>
               </button>
 
@@ -450,7 +519,9 @@ export function CreateMarketModal({
                 type="button"
                 onClick={() => {
                   setTemplate("sports");
-                  setQuestion("Will Knicks beat Heat in regulation?");
+                  setDurationMins(120);
+                  setVolPct(48);
+                  setQuestion("Will Dortmund beat Schalke 04 in regulation?");
                 }}
                 className={`btn-crisp p-3 rounded-lg border text-left ${
                   template === "sports"
@@ -459,7 +530,7 @@ export function CreateMarketModal({
                 }`}
               >
                 <div className="font-medium text-[var(--ink-primary)]">
-                  Live event
+                  Live match
                 </div>
                 <div className="text-xs text-[var(--ink-muted)] mt-0.5">
                   Continuous clock
@@ -677,7 +748,7 @@ export function CreateMarketModal({
             <button
               type="submit"
               disabled={deploying}
-              className="btn-crisp w-full h-11 sm:h-10 px-4 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] font-medium text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
+              className="btn-crisp w-full h-11 sm:h-10 px-4 rounded-lg bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] font-medium text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {deploying ? (
                 <>

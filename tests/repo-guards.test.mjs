@@ -94,8 +94,8 @@ function checkLayoutContract(content) {
   for (const required of [
     /viewportFit\s*:\s*["']cover["']/,
     /interactiveWidget\s*:\s*["']resizes-content["']/,
-    /themeColor\s*:\s*["']#0b0d13["']/,
-    /colorScheme\s*:\s*["']dark["']/,
+    /themeColor\s*:\s*["']#ecebe6["']/,
+    /colorScheme\s*:\s*["']light["']/,
   ]) {
     if (!required.test(content)) {
       errors.push(`layout.tsx missing viewport property matching ${required}`);

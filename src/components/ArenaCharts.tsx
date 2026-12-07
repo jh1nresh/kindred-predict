@@ -359,8 +359,8 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                 >
                   <defs>
                     <linearGradient id="kindredProbArea" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#2eb88a" stopOpacity="0.16" />
-                      <stop offset="100%" stopColor="#2eb88a" stopOpacity="0" />
+                      <stop offset="0%" stopColor="#ff4f17" stopOpacity="0.16" />
+                      <stop offset="100%" stopColor="#ff4f17" stopOpacity="0" />
                     </linearGradient>
                   </defs>
 
@@ -377,8 +377,8 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                         y2={y}
                         stroke={
                           isMid
-                            ? "rgba(232, 238, 248, 0.12)"
-                            : "rgba(232, 238, 248, 0.06)"
+                            ? "var(--chart-grid-strong)"
+                            : "var(--chart-grid)"
                         }
                         strokeDasharray={isMid ? "4 4" : undefined}
                         vectorEffect="non-scaling-stroke"
@@ -392,7 +392,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                     <path
                       d={linePath}
                       fill="none"
-                      stroke="#2eb88a"
+                      stroke="#ff4f17"
                       strokeWidth="2"
                       strokeLinecap="round"
                       strokeLinejoin="round"
@@ -408,7 +408,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                         y1={padTop}
                         x2={activeCoord.x}
                         y2={padTop + plotH}
-                        stroke="rgba(232, 238, 248, 0.22)"
+                        stroke="var(--chart-grid-strong)"
                         strokeDasharray="3 3"
                         vectorEffect="non-scaling-stroke"
                       />
@@ -417,7 +417,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                         y1={activeCoord.y}
                         x2={chartW}
                         y2={activeCoord.y}
-                        stroke="rgba(232, 238, 248, 0.10)"
+                        stroke="var(--chart-grid)"
                         strokeDasharray="3 3"
                         vectorEffect="non-scaling-stroke"
                       />
@@ -453,7 +453,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                 {/* Floating Hover Tooltip */}
                 {hoverIdx !== null && activeCoord && (
                   <div
-                    className="pointer-events-none absolute top-2 max-w-56 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-strong)] shadow-lg shadow-[#0b0d13]/60 px-3 py-2 text-xs space-y-1 transition-opacity duration-150 z-10"
+                    className="pointer-events-none absolute top-2 max-w-56 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-md px-3 py-2 text-xs space-y-1 transition-opacity duration-150 z-10"
                     style={{
                       left: tooltipAlignRight
                         ? undefined
@@ -654,19 +654,19 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                     y1={decayVisual.h - decayVisual.pB}
                     x2={decayVisual.w - decayVisual.pR}
                     y2={decayVisual.h - decayVisual.pB}
-                    stroke="rgba(232, 238, 248, 0.08)"
+                    stroke="var(--chart-grid)"
                   />
                   <path
                     d={decayVisual.elapsedPath}
                     fill="none"
-                    stroke="#8b7cf6"
+                    stroke="#52524e"
                     strokeWidth="2"
                     strokeLinecap="round"
                   />
                   <path
                     d={decayVisual.remainingPath}
                     fill="none"
-                    stroke="#7ee8df"
+                    stroke="#ff4f17"
                     strokeWidth="2"
                     strokeLinecap="round"
                   />
@@ -675,21 +675,21 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                     y1={decayVisual.pT}
                     x2={decayVisual.curX}
                     y2={decayVisual.h - decayVisual.pB}
-                    stroke="rgba(126, 232, 223, 0.35)"
+                    stroke="rgba(255, 79, 23, 0.40)"
                     strokeDasharray="3 3"
                   />
                   <circle
                     cx={decayVisual.curX}
                     cy={decayVisual.curY}
                     r="4"
-                    fill="#7ee8df"
-                    stroke="#11141d"
+                    fill="#ff4f17"
+                    stroke="#ffffff"
                     strokeWidth="1.5"
                   />
                   <text
                     x={decayVisual.pL}
                     y={decayVisual.h - 2}
-                    fill="#687185"
+                    fill="var(--chart-label)"
                     fontSize="10"
                     className="font-mono"
                   >
@@ -699,7 +699,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                     x={decayVisual.w - decayVisual.pR}
                     y={decayVisual.h - 2}
                     textAnchor="end"
-                    fill="#687185"
+                    fill="var(--chart-label)"
                     fontSize="10"
                     className="font-mono"
                   >
@@ -721,11 +721,11 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                         style={{
                           height: `${Math.max(14, bar.density * 100)}%`,
                           backgroundColor: bar.isActive
-                            ? "#eef1f7"
+                            ? "#141414"
                             : idx < 10
-                              ? "#7ee8df"
-                              : "#8b7cf6",
-                          opacity: bar.isActive ? 0.95 : 0.25 + bar.density * 0.45,
+                              ? "#ff4f17"
+                              : "#737370",
+                          opacity: bar.isActive ? 0.95 : 0.25 + bar.density * 0.55,
                         }}
                       />
                     ))}

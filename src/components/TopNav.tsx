@@ -223,29 +223,33 @@ export function TopNav({
   };
 
   return (
-    <header className="sticky top-0 z-40 safe-top border-b border-[var(--border-hairline)] bg-[var(--bg-void)]/95 backdrop-blur-md">
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-        {/* Left: Emblem + Wordmark + Quiet Navigation */}
+    <header className="sticky top-0 z-40 safe-top border-b border-[var(--border-hairline)] bg-[var(--bg-void)]/92 backdrop-blur-md">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-4">
+        {/* Left: Emblem + Wordmark + Segmented Hardware Pill Navigation */}
         <div className="flex items-center gap-4 sm:gap-6 min-w-0">
           <button
             type="button"
             onClick={onGoMarkets}
-            className="flex items-center gap-2.5 shrink-0 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
+            aria-label="Kindred home"
+            className="flex items-center gap-2.5 shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
           >
-            <KindredEmblem className="w-6 h-6" />
-            <span className="text-base font-medium text-[var(--ink-primary)] leading-none">
+            <KindredEmblem className="w-7 h-7" />
+            <span className="hidden sm:inline font-display text-lg font-semibold text-[var(--ink-primary)] leading-none">
               Kindred
             </span>
           </button>
 
-          <nav className="flex items-center gap-3 sm:gap-5" aria-label="Primary">
+          <nav
+            className="flex items-center gap-0.5 sm:gap-1 p-1 rounded-full bg-[var(--bg-elevated)] shrink-0"
+            aria-label="Primary"
+          >
             <button
               type="button"
               onClick={onGoMarkets}
-              className={`rounded-md px-1 py-1 text-sm font-medium transition-colors duration-150 ${
+              className={`rounded-full px-2.5 sm:px-3.5 py-1 text-xs font-medium transition-colors duration-150 ${
                 activeView === "lobby"
-                  ? "text-[var(--ink-primary)]"
-                  : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  ? "bg-[var(--cta-bg)] text-[var(--cta-ink)]"
+                  : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               }`}
             >
               Markets
@@ -253,35 +257,42 @@ export function TopNav({
             <button
               type="button"
               onClick={onGoPortfolio}
-              className={`rounded-md px-1 py-1 text-sm font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ${
+              className={`rounded-full px-2.5 sm:px-3.5 py-1 text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ${
                 activeView === "portfolio"
-                  ? "text-[var(--ink-primary)]"
-                  : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  ? "bg-[var(--cta-bg)] text-[var(--cta-ink)]"
+                  : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               }`}
             >
               <span>Portfolio</span>
               {positionCount > 0 && (
-                <span className="h-4 min-w-4 px-1 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-hairline)] font-mono-num text-xs text-[var(--ink-secondary)] inline-flex items-center justify-center leading-none">
+                <span
+                  className={`h-4 min-w-4 px-1 rounded-full font-mono-num text-xs inline-flex items-center justify-center leading-none ${
+                    activeView === "portfolio"
+                      ? "bg-[var(--hw-signal)] text-[#141414]"
+                      : "bg-[var(--bg-surface)] text-[var(--ink-primary)]"
+                  }`}
+                >
                   {positionCount}
                 </span>
               )}
             </button>
-            {curatorMode && onOpenCreate && (
-              <button
-                type="button"
-                onClick={onOpenCreate}
-                className="hidden md:inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-[var(--kindred-lamb)] bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] transition-colors duration-150"
-              >
-                <span>Curator · New market</span>
-              </button>
-            )}
           </nav>
+
+          {curatorMode && onOpenCreate && (
+            <button
+              type="button"
+              onClick={onOpenCreate}
+              className="hidden md:inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-[var(--hw-signal-ink)] bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] transition-colors duration-150"
+            >
+              <span>Curator · New market</span>
+            </button>
+          )}
         </div>
 
         {/* Center / Right: Compact Search + Utility Controls + Single Primary Wallet CTA */}
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           {/* Search Input with / Keycap */}
-          <div className="hidden sm:flex items-center h-8 w-52 lg:w-64 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus-within:border-[var(--border-strong)] px-2.5 gap-2 transition-colors duration-150">
+          <div className="hidden sm:flex items-center h-9 w-48 lg:w-60 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus-within:border-[var(--border-strong)] px-3 gap-2 transition-colors duration-150">
             <Search
               className="w-4 h-4 text-[var(--ink-muted)] shrink-0"
               strokeWidth={1.5}
@@ -322,15 +333,15 @@ export function TopNav({
           <div
             role="group"
             aria-label="Solana network"
-            className="hidden md:flex items-center h-8 p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)]"
+            className="hidden md:flex items-center h-9 p-1 rounded-full bg-[var(--bg-elevated)]"
           >
             <button
               type="button"
               onClick={() => handleSwitchNetwork("devnet")}
-              className={`h-full px-2.5 rounded-md text-xs font-mono-num font-medium transition-colors duration-150 ${
+              className={`h-full px-3 rounded-full text-xs font-mono-num font-medium transition-colors duration-150 ${
                 network === "devnet"
-                  ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
-                  : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
+                  ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs"
+                  : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               }`}
             >
               Devnet
@@ -338,10 +349,10 @@ export function TopNav({
             <button
               type="button"
               onClick={() => handleSwitchNetwork("mainnet")}
-              className={`h-full px-2.5 rounded-md text-xs font-mono-num font-medium transition-colors duration-150 ${
+              className={`h-full px-3 rounded-full text-xs font-mono-num font-medium transition-colors duration-150 ${
                 network === "mainnet"
-                  ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
-                  : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
+                  ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs"
+                  : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               }`}
             >
               Mainnet
@@ -380,7 +391,7 @@ export function TopNav({
                     ? "Sign in with Privy or Solana wallet"
                     : "Connect Solana wallet"
               }
-              className="btn-crisp h-10 sm:h-8 max-w-60 px-3.5 sm:px-3 rounded-lg bg-[#eef1f7] hover:bg-[#dce2ee] text-[#0b0d13] text-xs font-medium whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
+              className="btn-crisp h-10 sm:h-9 max-w-60 px-3 sm:px-4 rounded-full bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] text-xs font-medium whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
             >
               {authenticated ? (
                 <>
@@ -388,12 +399,12 @@ export function TopNav({
                     {compactUsdc} · {shortAddress ?? "Paper"}
                   </span>
                   {shortAddress && (
-                    <span className="hidden sm:inline text-xs text-[#3b4252] border-l border-[#0b0d13]/15 pl-1.5">
+                    <span className="hidden sm:inline text-xs opacity-80 border-l border-white/20 pl-1.5">
                       {modeLabel}
                     </span>
                   )}
                   <ChevronDown
-                    className={`w-3.5 h-3.5 text-[#3b4252] shrink-0 transition-transform duration-150 ${
+                    className={`w-3.5 h-3.5 opacity-80 shrink-0 transition-transform duration-150 ${
                       menuOpen ? "rotate-180" : ""
                     }`}
                     strokeWidth={1.5}

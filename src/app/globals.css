@@ -1,35 +1,59 @@
 @import "tailwindcss";
 
 :root {
-  /* Kindred Midnight-Ink Institutional Dark Terminal */
-  --bg-void: #0b0d13;
-  --bg-surface: #11141d;
-  --bg-elevated: #181c28;
-  --bg-hover: #1f2433;
+  /* Kindred Hardware Instruments — Warm Stone Canvas + Calm Ivory Cards + Carbon Spotlight */
+  --bg-void: #ecebe6;
+  --bg-surface: #faf9f6;
+  --bg-elevated: #dfddd6;
+  --bg-hover: #e5e3dc;
 
-  /* Quiet Hairline Borders */
-  --border-hairline: rgba(232, 238, 248, 0.08);
-  --border-strong: rgba(232, 238, 248, 0.16);
+  /* Hardware Instrument Module Tokens */
+  --hw-shell: #141414;
+  --hw-shell-elevated: #1f1f1f;
+  --hw-ink: #f5f5f3;
+  --hw-muted: #9a9a95;
+  --hw-tick-off: #2b2b2b;
+  --hw-signal: #ff4f17;
+  --hw-signal-hover: #ff6230;
+  --hw-signal-soft: #fff1ec;
+  --hw-signal-border: #ffd2c2;
+  --hw-signal-ink: #b83206;
 
-  /* Typography Ink Ramp */
-  --ink-primary: #eef1f7;
-  --ink-secondary: #9aa3b5;
-  --ink-muted: #687185;
+  /* Crisp Architectural Borders */
+  --border-hairline: rgba(20, 20, 20, 0.10);
+  --border-strong: rgba(20, 20, 20, 0.22);
+
+  /* Typography Ink Ramp (WCAG AA >= 4.5:1) */
+  --ink-primary: #141414;
+  --ink-secondary: #4a4a46;
+  --ink-muted: #666660;
+
+  /* Semantic Primary Action Tokens */
+  --cta-bg: #141414;
+  --cta-hover: #262626;
+  --cta-ink: #ffffff;
 
   /* Semantic Binary Trading Tokens */
-  --yes: #2eb88a;
-  --yes-text: #4cd4a4;
-  --yes-muted: rgba(46, 184, 138, 0.12);
-  --yes-border: rgba(46, 184, 138, 0.30);
+  --yes: #047857;
+  --yes-text: #047857;
+  --yes-muted: #ecfdf5;
+  --yes-border: #a7f3d0;
 
-  --no: #e05263;
-  --no-text: #f27483;
-  --no-muted: rgba(224, 82, 99, 0.12);
-  --no-border: rgba(224, 82, 99, 0.30);
+  --no: #be123c;
+  --no-text: #be123c;
+  --no-muted: #fff1f2;
+  --no-border: #fecdd3;
 
-  /* Kindred Signature Accents (Emblem, pm-AMM curve, subtle active mark only) */
-  --kindred-lamb: #7ee8df;
-  --kindred-wolf: #8b7cf6;
+  /* Kindred Hardware Accents (On-chain Signal Orange & pm-AMM depth) */
+  --kindred-lamb: #c83606;
+  --kindred-lamb-soft: rgba(255, 79, 23, 0.12);
+  --kindred-wolf: #52524e;
+
+  /* Chart & Overlay Helpers */
+  --chart-grid: rgba(20, 20, 20, 0.08);
+  --chart-grid-strong: rgba(20, 20, 20, 0.18);
+  --chart-label: #666660;
+  --overlay-backdrop: rgba(20, 20, 20, 0.48);
 
   /* Motion */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -46,7 +70,7 @@
 
 html {
   scrollbar-gutter: stable;
-  color-scheme: dark;
+  color-scheme: light;
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   overscroll-behavior-y: none;
@@ -90,6 +114,11 @@ a,
 .scroll-strip {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.scroll-strip::-webkit-scrollbar {
+  display: none;
 }
 
 .modal-scroll {
@@ -97,9 +126,44 @@ a,
   overscroll-behavior: contain;
 }
 
+.font-display {
+  font-family: var(--font-display), var(--font-sans), system-ui, sans-serif;
+  letter-spacing: -0.025em;
+}
+
 .font-mono-num {
   font-family: var(--font-mono), ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
+}
+
+.hw-tile {
+  background-color: var(--hw-shell);
+  color: var(--hw-ink);
+  box-shadow:
+    0 12px 30px rgba(20, 20, 20, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.hw-card {
+  background-color: var(--bg-surface);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-hairline);
+  box-shadow: 0 1px 2px rgba(20, 20, 20, 0.04);
+  transition:
+    transform 150ms var(--ease-out),
+    border-color 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out);
+}
+
+.hw-card:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(20, 20, 20, 0.07);
+}
+
+.hw-led-lit {
+  background-color: var(--hw-signal);
+  box-shadow: 0 0 8px rgba(255, 79, 23, 0.42);
 }
 
 button:focus-visible,
@@ -221,12 +285,12 @@ tr[tabindex="0"]:focus-visible {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #232838;
+  background: #b8b5ad;
   border-radius: 3px;
 }
 
 @media (hover: hover) and (pointer: fine) {
   ::-webkit-scrollbar-thumb:hover {
-    background: #32384c;
+    background: #8f8c84;
   }
 }
