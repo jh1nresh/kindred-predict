@@ -1644,6 +1644,7 @@ function buildTokenSprintMarket(
       priceUsd: tokenA.priceUsd,
       changePct: changeA,
       series: seriesA,
+      volume24hUsd: Math.max(0, Math.round(tokenA.volume24hUsd)),
       ...(tokenA.logoUrl ? { logoUrl: tokenA.logoUrl } : {}),
     },
     assetB: {
@@ -1652,6 +1653,7 @@ function buildTokenSprintMarket(
       priceUsd: tokenB.priceUsd,
       changePct: changeB,
       series: seriesB,
+      volume24hUsd: Math.max(0, Math.round(tokenB.volume24hUsd)),
       ...(tokenB.logoUrl ? { logoUrl: tokenB.logoUrl } : {}),
     },
     realizedVolPct,

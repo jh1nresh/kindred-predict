@@ -9,6 +9,7 @@ import {
 } from "@solana/web3.js";
 import {
   AccountLayout,
+  TOKEN_PROGRAM_ID,
   createAssociatedTokenAccountIdempotentInstruction,
   getAccount,
   getAssociatedTokenAddress,
@@ -76,6 +77,15 @@ export interface WalletBalances {
   usdc: number;
   usdcRaw: bigint;
   usdcAta: string;
+  network: SolanaNetwork;
+}
+
+export interface OnchainOutcomeHolding {
+  marketId: string;
+  question: string;
+  side: "YES" | "NO";
+  shares: number;
+  mint: string;
   network: SolanaNetwork;
 }
 
@@ -875,4 +885,73 @@ export async function requestDevnetAirdrop(
     solanaFaucetUrl: SOLANA_FAUCET_URL,
     retryAfterSec,
   };
+}
+
+/**
+ * Reads real on-chain SPL outcome token balances (`yesMint` / `noMint`) owned by `ownerPubkey`
+ * across active `$PREDICT` pm-AMM markets on the selected Solana cluster.
+ */
+export async function fetchUserOnchainHoldings(
+  ownerPubkey: string,
+  network: SolanaNetwork,
+  markets: KindredMarket[]
+): Promise<OnchainOutcomeHolding[]> {
+  const mintIndex = new Map<
+    string,
+    { market: KindredMarket; side: "YES" | "NO" }
+  >();
+
+  for (const m of markets) {
+    if (!m.isOnchain) continue;
+    if (m.onchainYesMint) {
+      mintIndex.set(m.onchainYesMint, { market: m, side: "YES" });
+    }
+    if (m.onchainNoMint) {
+      mintIndex.set(m.onchainNoMint, { market: m, side: "NO" });
+    }
+  }
+
+  if (mintIndex.size === 0) return [];
+
+  const owner = new PublicKey(ownerPubkey);
+  const conn = createSolanaConnection(network);
+  const parsed = await conn.getParsedTokenAccountsByOwner(owner, {
+    programId: TOKEN_PROGRAM_ID,
+  });
+
+  const holdings: OnchainOutcomeHolding[] = [];
+  for (const accountInfo of parsed.value) {
+    const info = (
+      accountInfo.account.data as {
+        parsed?: {
+          info?: {
+            mint?: string;
+            tokenAmount?: { uiAmount?: number | null; uiAmountString?: string };
+          };
+        };
+      }
+    )?.parsed?.info;
+
+    const mint = info?.mint;
+    if (!mint) continue;
+    const matched = mintIndex.get(mint);
+    if (!matched) continue;
+
+    const rawUi =
+      typeof info?.tokenAmount?.uiAmount === "number"
+        ? info.tokenAmount.uiAmount
+        : Number.parseFloat(info?.tokenAmount?.uiAmountString ?? "0");
+    if (!Number.isFinite(rawUi) || rawUi <= 1e-6) continue;
+
+    holdings.push({
+      marketId: matched.market.id,
+      question: matched.market.question,
+      side: matched.side,
+      shares: rawUi,
+      mint,
+      network: matched.market.onchainNetwork ?? network,
+    });
+  }
+
+  return holdings;
 }

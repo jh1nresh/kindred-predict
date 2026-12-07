@@ -184,3 +184,25 @@ test("repo guard self-test: every guard demonstrably catches synthetic violation
     "globals contract must reject missing stability/motion rules"
   );
 });
+
+test("repo guard: PortfolioView and wallet usdcBalance never fall back to fake demo cash", () => {
+  const walletContent = fs.readFileSync(
+    path.join(SRC_DIR, "components", "KindredWalletProvider.tsx"),
+    "utf8"
+  );
+  const portfolioContent = fs.readFileSync(
+    path.join(SRC_DIR, "components", "PortfolioView.tsx"),
+    "utf8"
+  );
+
+  assert.equal(
+    /usdcBalance:\s*[\s\S]{0,120}\?\s*onchainUsdcBalance\s*:\s*demoUsdcBalance/.test(walletContent),
+    false,
+    "KindredWalletProvider must not fall back usdcBalance to demoUsdcBalance"
+  );
+  assert.equal(
+    /demoUsdcBalance|DEFAULT_DEMO_USDC_BALANCE/.test(portfolioContent),
+    false,
+    "PortfolioView must never read fake demoUsdcBalance"
+  );
+});
