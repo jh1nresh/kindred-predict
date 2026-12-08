@@ -9,7 +9,11 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { PublicKey, type Transaction } from "@solana/web3.js";
+import {
+  PublicKey,
+  VersionedTransaction,
+  type Transaction,
+} from "@solana/web3.js";
 import { createSolanaRpc, createSolanaRpcSubscriptions } from "@solana/kit";
 import { PrivyProvider, usePrivy } from "@privy-io/react-auth";
 import {
@@ -51,7 +55,9 @@ export interface KindredWalletContextValue {
   setDemoUsdcBalance: React.Dispatch<React.SetStateAction<number>>;
   login: () => void;
   logout: () => Promise<void>;
-  signAndSendTransaction: (tx: Transaction) => Promise<string>;
+  signAndSendTransaction: (
+    tx: Transaction | VersionedTransaction
+  ) => Promise<string>;
   refreshBalances: () => Promise<void>;
   walletError: string | null;
 }
@@ -116,10 +122,12 @@ interface InjectedSolanaProvider {
   }) => Promise<{ publicKey?: { toBase58(): string; toString(): string } } | void>;
   disconnect?: () => Promise<void>;
   signAndSendTransaction?: (
-    tx: Transaction,
+    tx: Transaction | VersionedTransaction,
     options?: { skipPreflight?: boolean; preflightCommitment?: string }
   ) => Promise<{ signature: string } | string>;
-  signTransaction?: (tx: Transaction) => Promise<Transaction>;
+  signTransaction?: <T extends Transaction | VersionedTransaction>(
+    tx: T
+  ) => Promise<T>;
 }
 
 function getInjectedSolanaProvider(): InjectedSolanaProvider | null {
@@ -137,10 +145,18 @@ const KindredWalletContext = createContext<KindredWalletContextValue | null>(
 );
 
 async function prepareTransactionForSigning(
-  tx: Transaction,
+  tx: Transaction | VersionedTransaction,
   feePayerAddress: string,
   network: SolanaNetwork
-): Promise<Transaction> {
+): Promise<Transaction | VersionedTransaction> {
+  if (tx instanceof VersionedTransaction) {
+    if (!tx.message.recentBlockhash) {
+      const conn = createSolanaConnection(network);
+      const { blockhash } = await conn.getLatestBlockhash("confirmed");
+      tx.message.recentBlockhash = blockhash;
+    }
+    return tx;
+  }
   if (!tx.feePayer) {
     tx.feePayer = new PublicKey(feePayerAddress);
   }
@@ -247,7 +263,7 @@ function PrivyWalletBridge({ children }: { children: React.ReactNode }) {
   }, [privyLogout]);
 
   const signAndSendTransaction = useCallback(
-    async (tx: Transaction): Promise<string> => {
+    async (tx: Transaction | VersionedTransaction): Promise<string> => {
       if (!activeWallet || !address) {
         throw new Error(
           "Connect your Solana wallet via Privy before sending an on-chain transaction."
@@ -257,12 +273,15 @@ function PrivyWalletBridge({ children }: { children: React.ReactNode }) {
       setWalletError(null);
       try {
         await prepareTransactionForSigning(tx, address, network);
-        const serialized = new Uint8Array(
-          tx.serialize({
-            requireAllSignatures: false,
-            verifySignatures: false,
-          })
-        );
+        const serialized =
+          tx instanceof VersionedTransaction
+            ? new Uint8Array(tx.serialize())
+            : new Uint8Array(
+                tx.serialize({
+                  requireAllSignatures: false,
+                  verifySignatures: false,
+                })
+              );
         const chain = network === "devnet" ? "solana:devnet" : "solana:mainnet";
         const result = await privySignAndSend({
           transaction: serialized,
@@ -530,7 +549,7 @@ function BrowserAndDemoWalletProvider({
   }, [address]);
 
   const signAndSendTransaction = useCallback(
-    async (tx: Transaction): Promise<string> => {
+    async (tx: Transaction | VersionedTransaction): Promise<string> => {
       const provider = getInjectedSolanaProvider();
       if (!address || !provider) {
         throw new Error(

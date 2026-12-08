@@ -20,8 +20,8 @@ export const PM_AMM_DEVNET_FAUCET_URL =
   "https://pm-amm-devnet.vercel.app/api/faucet" as const;
 export const SOLANA_FAUCET_URL = "https://faucet.solana.com" as const;
 
-export const DEFAULT_DEVNET_RPC_URL = "https://api.devnet.solana.com" as const;
-export const DEFAULT_MAINNET_RPC_URL =
+const DEFAULT_DEVNET_RPC_URL = "https://api.devnet.solana.com" as const;
+const DEFAULT_MAINNET_RPC_URL =
   "https://api.mainnet-beta.solana.com" as const;
 
 export interface SolanaClusterConfig {
@@ -51,10 +51,6 @@ export function getSolanaRpcUrl(network: SolanaNetwork): string {
   }
 
   return DEFAULT_MAINNET_RPC_URL;
-}
-
-export function getUsdcMintAddress(network: SolanaNetwork): string {
-  return network === "devnet" ? DEVNET_USDC_MINT : MAINNET_USDC_MINT;
 }
 
 export function getSolanaClusterConfig(
@@ -115,14 +111,4 @@ export function solscanAccountUrl(
   return network === "devnet"
     ? `https://solscan.io/account/${encoded}?cluster=devnet`
     : `https://solscan.io/account/${encoded}`;
-}
-
-export function pmAmmMarketUrl(
-  marketId: number | string,
-  network: SolanaNetwork = "devnet"
-): string {
-  const encoded = encodeURIComponent(String(marketId));
-  return network === "devnet"
-    ? `${PM_AMM_DEVNET_APP_URL}/market/${encoded}`
-    : solscanAccountUrl(PM_AMM_PROGRAM_ID, "mainnet");
 }

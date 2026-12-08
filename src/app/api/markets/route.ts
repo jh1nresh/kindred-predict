@@ -13,9 +13,16 @@ export async function GET() {
       },
     });
   } catch {
+    const sanitizedFallback = INITIAL_MARKETS.map((m) => ({
+      ...m,
+      volumeUsdc: 0,
+      tradersCount: 0,
+      viewersCount: 0,
+      recentFills: [],
+    }));
     return NextResponse.json(
       {
-        markets: INITIAL_MARKETS,
+        markets: sanitizedFallback,
         sources: {
           espn: { ok: false, count: 0 },
           coingecko: { ok: false, count: 0, mode: "fallback" as const },

@@ -3,10 +3,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  ArrowRightLeft,
   CheckCircle2,
+  ChevronDown,
   ExternalLink,
   Loader2,
   ShieldCheck,
+  Sparkles,
   Zap,
 } from "lucide-react";
 import { KindredMarket, PREDICT_PROGRAM_ID } from "@/data/markets";
@@ -22,6 +25,17 @@ import {
   safeNumber,
   safeProb,
 } from "@/lib/format";
+import {
+  ZAP_PRESET_TOKENS,
+  buildAtomicJupiterZapTransaction,
+  fetchWalletSplTokens,
+  isDirectCollateralMint,
+  quoteAnyTokenZap,
+  toTokenRawAmount,
+  type AnyTokenZapQuote,
+  type WalletSplTokenBalance,
+  type ZapTokenInfo,
+} from "@/lib/jupiter-zap";
 import { dynamicLiquidity, quoteBuyOutcome } from "@/lib/pm-amm";
 import {
   buildDepositLiquidityTransaction,
@@ -29,6 +43,7 @@ import {
   decodePmAmmError,
 } from "@/lib/pm-amm-onchain";
 import {
+  MAINNET_USDC_MINT,
   PM_AMM_SWAP_FEE_BPS,
   solscanTxUrl,
   type SolanaNetwork,
@@ -81,6 +96,81 @@ interface TicketStatus {
   message: string;
   tone: "yes" | "no" | "neutral" | "pending" | "error";
   txUrl?: string;
+}
+
+interface PayTokenOption {
+  mint: string;
+  symbol: string;
+  name: string;
+  decimals: number;
+  isNativeSol?: boolean;
+  isStablecoin?: boolean;
+  walletBalance: number | null;
+  isCustomWalletToken?: boolean;
+}
+
+const EMPTY_WALLET_SPL_TOKENS: WalletSplTokenBalance[] = [];
+
+function formatTokenAmountDisplay(amount: number, symbol: string): string {
+  const n = safeNumber(amount, 0);
+  if (n <= 0) return `0 ${symbol}`;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M ${symbol}`;
+  if (n >= 10_000) return `${(n / 1_000).toFixed(1)}K ${symbol}`;
+  if (n >= 100) return `${n.toFixed(1)} ${symbol}`;
+  if (n >= 1) return `${n.toFixed(2)} ${symbol}`;
+  return `${n.toFixed(4)} ${symbol}`;
+}
+
+function getDefaultPayAmountForToken(token: ZapTokenInfo | PayTokenOption): string {
+  if (token.isStablecoin) return "25";
+  if (token.symbol === "SOL" || token.symbol === "JitoSOL") return "0.25";
+  if (token.symbol === "BONK") return "500000";
+  if (token.symbol === "JUP" || token.symbol === "WIF") return "25";
+  return "10";
+}
+
+function getPresetsForToken(
+  token: PayTokenOption
+): { label: string; value: number }[] {
+  if (token.isStablecoin) {
+    return [
+      { label: "$1", value: 1 },
+      { label: "$5", value: 5 },
+      { label: "$25", value: 25 },
+      { label: "$100", value: 100 },
+    ];
+  }
+  if (token.symbol === "SOL" || token.symbol === "JitoSOL") {
+    return [
+      { label: "0.1", value: 0.1 },
+      { label: "0.25", value: 0.25 },
+      { label: "1", value: 1 },
+      { label: "2.5", value: 2.5 },
+    ];
+  }
+  if (token.symbol === "BONK") {
+    return [
+      { label: "100K", value: 100_000 },
+      { label: "500K", value: 500_000 },
+      { label: "1M", value: 1_000_000 },
+      { label: "5M", value: 5_000_000 },
+    ];
+  }
+  if (token.walletBalance !== null && token.walletBalance > 0) {
+    const b = token.walletBalance;
+    return [
+      { label: "25%", value: Number((b * 0.25).toFixed(4)) },
+      { label: "50%", value: Number((b * 0.5).toFixed(4)) },
+      { label: "75%", value: Number((b * 0.75).toFixed(4)) },
+      { label: "Max", value: Number((b * 0.99).toFixed(4)) },
+    ];
+  }
+  return [
+    { label: "5", value: 5 },
+    { label: "25", value: 25 },
+    { label: "100", value: 100 },
+    { label: "250", value: 250 },
+  ];
 }
 
 function formatFriendlySolanaError(err: unknown): string {
@@ -139,6 +229,8 @@ export function TradeTicket({
     walletMode,
     address,
     network,
+    setNetwork,
+    solBalance,
     onchainUsdcBalance,
     usdcBalance,
     demoUsdcBalance,
@@ -148,6 +240,17 @@ export function TradeTicket({
   } = useKindredWallet();
 
   const [ticketTab, setTicketTab] = useState<TicketTab>("buy");
+  const [selectedPayMint, setSelectedPayMint] = useState<string>(MAINNET_USDC_MINT);
+  const [tokenMenuOpen, setTokenMenuOpen] = useState<boolean>(false);
+  const [walletSplState, setWalletSplState] = useState<{
+    key: string;
+    tokens: WalletSplTokenBalance[];
+  } | null>(null);
+  const [zapState, setZapState] = useState<{
+    key: string;
+    quote: AnyTokenZapQuote | null;
+    error: string | null;
+  } | null>(null);
   const [amountStr, setAmountStr] = useState<string>(() =>
     initialStake && Number.isFinite(initialStake) && initialStake > 0
       ? String(initialStake)
@@ -182,6 +285,105 @@ export function TradeTicket({
   const usdcSymbol =
     isLiveOnchain && marketNetwork === "devnet" ? "mUSDC" : "USDC";
 
+  const walletSplKey =
+    address && walletMode !== "demo" ? `${address}:${marketNetwork}` : null;
+
+  // Scan connected Solana wallet for all non-zero SPL tokens (Jupiter Any-Token Zap)
+  useEffect(() => {
+    if (!walletSplKey || !address) return;
+    let cancelled = false;
+    fetchWalletSplTokens(address, marketNetwork)
+      .then((tokens) => {
+        if (!cancelled) {
+          setWalletSplState({ key: walletSplKey, tokens });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setWalletSplState({ key: walletSplKey, tokens: EMPTY_WALLET_SPL_TOKENS });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [walletSplKey, address, marketNetwork]);
+
+  const walletSplTokens = useMemo(
+    () =>
+      walletSplKey && walletSplState?.key === walletSplKey
+        ? walletSplState.tokens
+        : EMPTY_WALLET_SPL_TOKENS,
+    [walletSplKey, walletSplState]
+  );
+
+  const payTokenOptions = useMemo<PayTokenOption[]>(() => {
+    const walletByMint = new Map(walletSplTokens.map((t) => [t.mint, t]));
+    const options: PayTokenOption[] = ZAP_PRESET_TOKENS.map((preset) => {
+      const walletHit = walletByMint.get(preset.mint);
+      let balance: number | null = walletHit ? walletHit.uiAmount : null;
+      if (preset.isStablecoin) {
+        balance = isLiveOnchain
+          ? onchainUsdcBalance
+          : authenticated
+            ? demoUsdcBalance
+            : null;
+      } else if (preset.isNativeSol && balance === null && solBalance !== null) {
+        balance = solBalance;
+      }
+      return {
+        mint: preset.mint,
+        symbol: preset.isStablecoin ? usdcSymbol : preset.symbol,
+        name: preset.name,
+        decimals: preset.decimals,
+        isNativeSol: preset.isNativeSol,
+        isStablecoin: preset.isStablecoin,
+        walletBalance: balance,
+      };
+    });
+
+    const presetMints = new Set(ZAP_PRESET_TOKENS.map((t) => t.mint));
+    for (const wt of walletSplTokens) {
+      if (
+        presetMints.has(wt.mint) ||
+        isDirectCollateralMint(wt.mint, marketNetwork) ||
+        wt.uiAmount <= 0
+      ) {
+        continue;
+      }
+      options.push({
+        mint: wt.mint,
+        symbol: wt.symbol,
+        name: wt.name,
+        decimals: wt.decimals,
+        isNativeSol: wt.isNativeSol,
+        walletBalance: wt.uiAmount,
+        isCustomWalletToken: true,
+      });
+    }
+    return options;
+  }, [
+    walletSplTokens,
+    isLiveOnchain,
+    onchainUsdcBalance,
+    authenticated,
+    demoUsdcBalance,
+    solBalance,
+    usdcSymbol,
+    marketNetwork,
+  ]);
+
+  const selectedPayToken = useMemo<PayTokenOption>(
+    () =>
+      payTokenOptions.find((t) => t.mint === selectedPayMint) ??
+      payTokenOptions[0],
+    [payTokenOptions, selectedPayMint]
+  );
+
+  const isDirectUsdcPay = isDirectCollateralMint(
+    selectedPayToken.mint,
+    marketNetwork
+  );
+
   const safeBalance = isLiveOnchain
     ? Math.max(0, safeNumber(onchainUsdcBalance ?? usdcBalance, 0))
     : authenticated
@@ -191,8 +393,81 @@ export function TradeTicket({
   const safeFeeBps = market.isOnchain
     ? PM_AMM_SWAP_FEE_BPS
     : safeNumber(market.feeBps, 35);
-  const usdcIn = Math.max(0, Number.parseFloat(amountStr) || 0);
+  const inputAmount = Math.max(0, Number.parseFloat(amountStr) || 0);
   const lpUsdcIn = Math.max(0, Number.parseFloat(lpAmountStr) || 0);
+
+  const rawInputAmount =
+    !isDirectUsdcPay && inputAmount > 0
+      ? toTokenRawAmount(inputAmount, selectedPayToken.decimals)
+      : "0";
+  const zapKey =
+    !isDirectUsdcPay && rawInputAmount !== "0"
+      ? `${selectedPayToken.mint}:${rawInputAmount}:${marketNetwork}`
+      : null;
+
+  // Live Jupiter quote whenever a non-USDC payment token is active
+  useEffect(() => {
+    if (!zapKey) return;
+    let cancelled = false;
+
+    const timer = setTimeout(() => {
+      quoteAnyTokenZap({
+        inputMint: selectedPayToken.mint,
+        inputAmountRaw: rawInputAmount,
+        inputDecimals: selectedPayToken.decimals,
+        network: marketNetwork,
+      })
+        .then((res) => {
+          if (cancelled) return;
+          setZapState({ key: zapKey, quote: res, error: null });
+        })
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          setZapState({
+            key: zapKey,
+            quote: null,
+            error:
+              err instanceof Error ? err.message : "Jupiter quote unavailable",
+          });
+        });
+    }, 260);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    zapKey,
+    selectedPayToken.mint,
+    selectedPayToken.decimals,
+    rawInputAmount,
+    marketNetwork,
+  ]);
+
+  const zapQuote = zapKey && zapState?.key === zapKey ? zapState.quote : null;
+  const zapError = zapKey && zapState?.key === zapKey ? zapState.error : null;
+  const zapLoading = Boolean(zapKey && zapState?.key !== zapKey);
+
+  const usdcIn = isDirectUsdcPay
+    ? inputAmount
+    : Math.max(0, safeNumber(zapQuote?.estimatedUsdcOut, 0));
+
+  const selectedTokenBalance = isDirectUsdcPay
+    ? safeBalance
+    : selectedPayToken.walletBalance;
+  const hasInsufficientSelectedToken =
+    authenticated &&
+    (isDirectUsdcPay
+      ? inputAmount > safeBalance
+      : isLiveOnchain &&
+        selectedTokenBalance !== null &&
+        inputAmount > selectedTokenBalance);
+
+  const handleSelectPayToken = (token: PayTokenOption) => {
+    setSelectedPayMint(token.mint);
+    setTokenMenuOpen(false);
+    setAmountStr(getDefaultPayAmountForToken(token));
+  };
 
   const activeL = dynamicLiquidity(
     market.initialL,
@@ -254,7 +529,109 @@ export function TradeTicket({
       login();
       return;
     }
-    if (isSubmitting || usdcIn <= 0 || usdcIn > safeBalance) return;
+
+    // On Devnet with a non-USDC Zap token selected, prompt 1-click switch to Mainnet
+    if (!isDirectUsdcPay && isLiveOnchain && marketNetwork === "devnet") {
+      setNetwork("mainnet");
+      showStatus(
+        {
+          message:
+            "Switched wallet to Mainnet. Open a Mainnet pool to execute atomic Jupiter Zap.",
+          tone: "neutral",
+        },
+        6000
+      );
+      return;
+    }
+
+    if (
+      isSubmitting ||
+      inputAmount <= 0 ||
+      usdcIn <= 0 ||
+      hasInsufficientSelectedToken
+    ) {
+      return;
+    }
+
+    // Live Mainnet Atomic Jupiter Any-Token Zap -> $PREDICT pm-AMM
+    if (
+      !isDirectUsdcPay &&
+      isLiveOnchain &&
+      marketNetwork === "mainnet" &&
+      market.onchainMarketPda &&
+      address
+    ) {
+      const rawAmount = toTokenRawAmount(inputAmount, selectedPayToken.decimals);
+      if (rawAmount === "0") return;
+
+      setIsSubmitting(true);
+      showStatus(
+        {
+          message: `Composing atomic ${selectedPayToken.symbol} → USDC → ${selectedSide === "YES" ? "Yes" : "No"} Zap…`,
+          tone: "pending",
+        },
+        null
+      );
+
+      try {
+        const built = await buildAtomicJupiterZapTransaction({
+          network: "mainnet",
+          userPubkey: address,
+          inputMint: selectedPayToken.mint,
+          inputAmountRaw: rawAmount,
+          marketPda: market.onchainMarketPda,
+          side: selectedSide,
+          quoteResponse: zapQuote?.quoteResponse ?? undefined,
+        });
+
+        const signature = await signAndSendTransaction(built.transaction);
+        await refreshBalances();
+
+        const filledShares =
+          built.estimatedSharesOut > 0
+            ? built.estimatedSharesOut
+            : quote.sharesOut;
+        const settledUsdcIn =
+          built.estimatedUsdcIn > 0 ? built.estimatedUsdcIn : usdcIn;
+
+        onExecuteTrade({
+          side: selectedSide,
+          usdcIn: settledUsdcIn,
+          sharesOut: filledShares,
+          newYesProb: quote.newYesProb,
+          avgPrice: quote.avgPrice,
+          txSignature: signature,
+          isOnchainExecution: true,
+        });
+        setLastSlip({
+          side: selectedSide,
+          entrySideProb: quote.avgPrice,
+          stakeUsdc: settledUsdcIn,
+          payoutUsdc: filledShares,
+          isFreeCall: false,
+        });
+
+        showStatus(
+          {
+            message: `Zapped ${selectedPayToken.symbol} on Solana`,
+            tone: selectedSide === "YES" ? "yes" : "no",
+            txUrl: solscanTxUrl(signature, "mainnet"),
+          },
+          15_000
+        );
+      } catch (err) {
+        showStatus(
+          {
+            message: formatFriendlySolanaError(err),
+            tone: "error",
+          },
+          7000
+        );
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
 
     if (isLiveOnchain && market.onchainMarketPda && address) {
       setIsSubmitting(true);
@@ -335,7 +712,9 @@ export function TradeTicket({
 
     const sideLabel = selectedSide === "YES" ? "Yes" : "No";
     showStatus({
-      message: `Filled ${formatShares(quote.sharesOut, 1)} ${sideLabel} at ${(quote.avgPrice * 100).toFixed(1)}¢`,
+      message: isDirectUsdcPay
+        ? `Filled ${formatShares(quote.sharesOut, 1)} ${sideLabel} at ${(quote.avgPrice * 100).toFixed(1)}¢`
+        : `Paper Zap · ${formatShares(quote.sharesOut, 1)} ${sideLabel} via ${selectedPayToken.symbol}`,
       tone: selectedSide === "YES" ? "yes" : "no",
     });
   };
@@ -451,12 +830,15 @@ export function TradeTicket({
     });
   };
 
-  const presets = [
-    { label: "$1", value: 1 },
-    { label: "$5", value: 5 },
-    { label: "$25", value: 25 },
-    { label: "$100", value: 100 },
-  ];
+  const presets = useMemo(
+    () => getPresetsForToken(selectedPayToken),
+    [selectedPayToken]
+  );
+
+  const customWalletTokenCount = useMemo(
+    () => payTokenOptions.filter((t) => t.isCustomWalletToken).length,
+    [payTokenOptions]
+  );
 
   const poolSharePct =
     activeL + lpUsdcIn > 0
@@ -684,39 +1066,145 @@ export function TradeTicket({
               </div>
             </div>
 
-            {/* Amount (USDC) Input + Unified 4-Cell Preset Bar */}
-            <div className="space-y-2">
+            {/* Compact Any-Token Jupiter Zap Selector + Amount Input */}
+            <div className="space-y-2.5">
+              {/* Pay With Token Strip */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
+                    <span>Pay with</span>
+                    {!isDirectUsdcPay && (
+                      <span className="zap-pill inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium">
+                        <Sparkles className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />
+                        <span>Jupiter Zap</span>
+                      </span>
+                    )}
+                  </span>
+
+                  {customWalletTokenCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setTokenMenuOpen((v) => !v)}
+                      aria-expanded={tokenMenuOpen}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--zap-text)] hover:text-[var(--ink-primary)] transition-colors duration-150 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                    >
+                      <span>+{customWalletTokenCount} wallet SPL</span>
+                      <ChevronDown
+                        className={`w-3 h-3 transition-transform duration-150 ${
+                          tokenMenuOpen ? "rotate-180" : ""
+                        }`}
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  )}
+                </div>
+
+                {/* Preset Token Pills (USDC, SOL, JitoSOL, JUP, BONK, WIF) — 2x3 terminal grid with zero right-edge clipping */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  {payTokenOptions.slice(0, 6).map((token) => {
+                    const active = token.mint === selectedPayToken.mint;
+                    const isZap = !isDirectCollateralMint(token.mint, marketNetwork);
+                    return (
+                      <button
+                        key={token.mint}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => handleSelectPayToken(token)}
+                        className={`btn-crisp h-7 px-2 rounded-lg text-xs font-mono-num font-medium border text-center truncate focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                          active
+                            ? isZap
+                              ? "zap-pill text-[var(--ink-primary)] border-[var(--zap-accent)]"
+                              : "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
+                            : "bg-[var(--bg-void)] border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                        }`}
+                      >
+                        <span translate="no">{token.symbol}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Connected Wallet Non-Preset SPL Token Drawer */}
+                {tokenMenuOpen && customWalletTokenCount > 0 && (
+                  <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--zap-border)] p-1.5 max-h-36 overflow-y-auto space-y-1">
+                    {payTokenOptions
+                      .filter((t) => t.isCustomWalletToken)
+                      .map((token) => {
+                        const active = token.mint === selectedPayToken.mint;
+                        return (
+                          <button
+                            key={token.mint}
+                            type="button"
+                            onClick={() => handleSelectPayToken(token)}
+                            className={`w-full px-2.5 py-1.5 rounded-md flex items-center justify-between gap-2 text-xs transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                              active
+                                ? "bg-[var(--zap-muted)] text-[var(--ink-primary)]"
+                                : "hover:bg-[var(--bg-hover)] text-[var(--ink-secondary)]"
+                            }`}
+                          >
+                            <span className="font-mono-num font-medium truncate">
+                              <span translate="no">{token.symbol}</span>{" "}
+                              <span className="text-[var(--ink-muted)] font-normal">
+                                {token.name}
+                              </span>
+                            </span>
+                            <span className="font-mono-num text-[var(--zap-text)] shrink-0">
+                              {token.walletBalance !== null
+                                ? formatShares(token.walletBalance, 3)
+                                : "—"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+
               <div className="flex items-center justify-between text-[13px]">
                 <label
                   htmlFor="trade-amount-usdc"
                   className="text-[var(--ink-secondary)]"
                 >
-                  Amount (<span translate="no">{usdcSymbol}</span>)
+                  Amount (<span translate="no">{selectedPayToken.symbol}</span>)
                 </label>
                 <span
                   title={
                     !authenticated
                       ? "Connect wallet to view available balance"
-                      : isLiveOnchain
-                        ? `$${safeBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${usdcSymbol}`
-                        : `Paper simulator balance: $${safeBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                      : isDirectUsdcPay
+                        ? isLiveOnchain
+                          ? `$${safeBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${usdcSymbol}`
+                          : `Paper simulator balance: $${safeBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                        : selectedTokenBalance !== null
+                          ? `${selectedTokenBalance} ${selectedPayToken.symbol}`
+                          : `Live Jupiter preview (${selectedPayToken.symbol})`
                   }
                   className="font-mono-num text-[var(--ink-muted)] truncate"
                 >
                   {!authenticated
                     ? "Connect wallet"
-                    : isLiveOnchain
-                      ? onchainUsdcBalance === null
-                        ? "Syncing…"
-                        : `Avail ${formatUsdPrecise(safeBalance)}`
-                      : `Paper sim ${formatUsdPrecise(safeBalance)}`}
+                    : isDirectUsdcPay
+                      ? isLiveOnchain
+                        ? onchainUsdcBalance === null
+                          ? "Syncing…"
+                          : `Avail ${formatUsdPrecise(safeBalance)}`
+                        : `Paper sim ${formatUsdPrecise(safeBalance)}`
+                      : selectedTokenBalance !== null
+                        ? `Avail ${formatTokenAmountDisplay(selectedTokenBalance, selectedPayToken.symbol)}`
+                        : "Live Jupiter quote"}
                 </span>
               </div>
 
               <div className="relative">
-                <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono-num text-sm text-[var(--ink-muted)]">
-                  $
-                </span>
+                {isDirectUsdcPay && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono-num text-sm text-[var(--ink-muted)]"
+                  >
+                    $
+                  </span>
+                )}
                 <input
                   id="trade-amount-usdc"
                   name="tradeAmountUsdc"
@@ -726,14 +1214,23 @@ export function TradeTicket({
                   autoComplete="off"
                   spellCheck={false}
                   min={0}
-                  step={1}
+                  step="any"
                   value={amountStr}
                   onChange={(e) => setAmountStr(e.target.value)}
                   placeholder="0.00…"
-                  className="w-full h-11 sm:h-10 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 pl-7 pr-16 font-mono-num text-base sm:text-sm font-medium text-[var(--ink-primary)] transition-colors duration-150"
+                  className={`w-full h-11 sm:h-10 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 pr-20 font-mono-num text-base sm:text-sm font-medium text-[var(--ink-primary)] transition-colors duration-150 ${
+                    isDirectUsdcPay ? "pl-7" : "pl-3"
+                  }`}
                 />
-                <span translate="no" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono-num text-[13px] text-[var(--ink-muted)]">
-                  {usdcSymbol}
+                <span
+                  translate="no"
+                  className={`pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono-num text-[13px] ${
+                    isDirectUsdcPay
+                      ? "text-[var(--ink-muted)]"
+                      : "text-[var(--zap-text)] font-medium"
+                  }`}
+                >
+                  {selectedPayToken.symbol}
                 </span>
               </div>
 
@@ -757,6 +1254,83 @@ export function TradeTicket({
                   );
                 })}
               </div>
+
+              {/* Live Jupiter Conversion Banner (when paying with non-USDC SPL / SOL) */}
+              {!isDirectUsdcPay && (
+                <div className="rounded-lg bg-[var(--zap-route-bg)] border border-[var(--zap-border)] px-3 py-2.5 space-y-1.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                    <span className="inline-flex items-center gap-1.5 font-mono-num text-[var(--ink-primary)] shrink-0">
+                      {zapLoading ? (
+                        <>
+                          <Loader2
+                            className="w-3.5 h-3.5 motion-safe:animate-spin text-[var(--zap-text)] shrink-0"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                          <span className="text-[var(--ink-secondary)]">
+                            Fetching live Jupiter route…
+                          </span>
+                        </>
+                      ) : zapQuote ? (
+                        <>
+                          <ArrowRightLeft
+                            className="w-3.5 h-3.5 text-[var(--zap-text)] shrink-0"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                          <span className="whitespace-nowrap">
+                            {formatTokenAmountDisplay(
+                              inputAmount,
+                              selectedPayToken.symbol
+                            )}{" "}
+                            ≈{" "}
+                            <span className="text-[var(--yes-text)] font-medium">
+                              {formatUsdPrecise(zapQuote.estimatedUsdcOut)} USDC
+                            </span>{" "}
+                            via Jupiter
+                          </span>
+                        </>
+                      ) : zapError ? (
+                        <span className="text-[var(--no-text)] break-words">
+                          {zapError}
+                        </span>
+                      ) : (
+                        <span className="text-[var(--ink-muted)]">
+                          Enter {selectedPayToken.symbol} amount for live Jupiter quote
+                        </span>
+                      )}
+                    </span>
+                  </div>
+
+                  {zapQuote && zapQuote.routeLabels.length > 0 && (
+                    <div className="flex items-center justify-between gap-2 font-mono-num text-[var(--ink-muted)]">
+                      <span className="shrink-0">Route</span>
+                      <span className="text-[var(--zap-text)] truncate">
+                        {zapQuote.routeLabels.slice(0, 3).join(" · ")}
+                      </span>
+                    </div>
+                  )}
+
+                  {marketNetwork === "devnet" && (
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--border-hairline)] text-[var(--yield-caution-text)]">
+                      <span className="leading-snug">
+                        Devnet pools settle in{" "}
+                        <span translate="no" className="font-mono-num">
+                          mUSDC
+                        </span>{" "}
+                        — switch to Mainnet for live Jupiter Zap
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setNetwork("mainnet")}
+                        className="shrink-0 font-medium underline underline-offset-2 text-[var(--accent-primary)] hover:opacity-80 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                      >
+                        Mainnet
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Quiet Tabular Quote Breakdown */}
@@ -865,27 +1439,54 @@ export function TradeTicket({
                 onClick={handleBuy}
                 disabled={
                   isSubmitting ||
-                  (authenticated && (usdcIn <= 0 || usdcIn > safeBalance))
+                  (authenticated &&
+                    !(
+                      !isDirectUsdcPay &&
+                      isLiveOnchain &&
+                      marketNetwork === "devnet"
+                    ) &&
+                    (inputAmount <= 0 ||
+                      usdcIn <= 0 ||
+                      zapLoading ||
+                      hasInsufficientSelectedToken))
                 }
                 className={`btn-crisp h-11 w-full px-4 truncate rounded-lg text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-1 ${
                   !authenticated
                     ? "bg-[var(--cta-bg)] text-[var(--cta-ink)] hover:bg-[var(--cta-hover)] font-semibold"
-                    : selectedSide === "YES"
-                      ? "bg-[var(--yes)] text-[#090b0f] hover:bg-[var(--yes-hover)] font-semibold"
-                      : "bg-[var(--no)] text-[#ffffff] hover:bg-[var(--no-hover)] font-semibold"
+                    : !isDirectUsdcPay &&
+                        isLiveOnchain &&
+                        marketNetwork === "devnet"
+                      ? "bg-[var(--zap-surface)] border border-[var(--zap-border)] text-[var(--zap-text)] hover:bg-[var(--zap-muted)] font-semibold"
+                      : selectedSide === "YES"
+                        ? "bg-[var(--yes)] text-[#090b0f] hover:bg-[var(--yes-hover)] font-semibold"
+                        : "bg-[var(--no)] text-[#ffffff] hover:bg-[var(--no-hover)] font-semibold"
                 }`}
               >
                 {!authenticated
                   ? privyEnabled
-                    ? "Sign in to trade USDC"
-                    : "Connect wallet to trade"
+                    ? isDirectUsdcPay
+                      ? "Sign in to trade USDC"
+                      : `Sign in to Zap ${selectedPayToken.symbol}`
+                    : isDirectUsdcPay
+                      ? "Connect wallet to trade"
+                      : `Connect wallet to Zap ${selectedPayToken.symbol}`
                   : isSubmitting
                     ? "Confirming on Solana…"
-                    : usdcIn > safeBalance
-                      ? `Insufficient ${usdcSymbol}`
-                      : selectedSide === "YES"
-                        ? `Buy Yes · ${formatCtaAmount(usdcIn)} → Win ${formatCompactUsd(payoff.payoutUsdc)}`
-                        : `Buy No · ${formatCtaAmount(usdcIn)} → Win ${formatCompactUsd(payoff.payoutUsdc)}`}
+                    : !isDirectUsdcPay &&
+                        isLiveOnchain &&
+                        marketNetwork === "devnet"
+                      ? "Switch to Mainnet for Jupiter Zap"
+                      : !isDirectUsdcPay && zapLoading
+                        ? "Quoting Jupiter Zap…"
+                        : hasInsufficientSelectedToken
+                          ? `Insufficient ${selectedPayToken.symbol}`
+                          : !isDirectUsdcPay
+                            ? selectedSide === "YES"
+                              ? `Zap ${selectedPayToken.symbol} → Yes · Win ${formatCompactUsd(payoff.payoutUsdc)}`
+                              : `Zap ${selectedPayToken.symbol} → No · Win ${formatCompactUsd(payoff.payoutUsdc)}`
+                            : selectedSide === "YES"
+                              ? `Buy Yes · ${formatCtaAmount(usdcIn)} → Win ${formatCompactUsd(payoff.payoutUsdc)}`
+                              : `Buy No · ${formatCtaAmount(usdcIn)} → Win ${formatCompactUsd(payoff.payoutUsdc)}`}
               </button>
 
               {!authenticated && onPlaceFreeCall && (
