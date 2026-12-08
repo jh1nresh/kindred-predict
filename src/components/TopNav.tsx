@@ -41,16 +41,10 @@ interface TopNavProps {
   onOpenCreate?: () => void;
 }
 
-function getWalletModeLabel(mode: WalletMode): string {
-  if (mode === "privy-embedded" || mode === "privy-external") return "Privy";
-  if (mode === "browser") return "Phantom";
-  return "Paper";
-}
-
 function getWalletModeDetail(mode: WalletMode): string {
-  if (mode === "privy-embedded") return "Privy embedded";
-  if (mode === "privy-external") return "Privy external";
-  if (mode === "browser") return "Phantom wallet";
+  if (mode === "privy-embedded") return "Embedded wallet";
+  if (mode === "privy-external") return "Solana wallet";
+  if (mode === "browser") return "Solana wallet";
   return "Paper account";
 }
 
@@ -154,13 +148,15 @@ export function TopNav({
   const safeUsdc = Math.max(0, safeNumber(usdcBalance, 0));
   const usdcSymbol =
     network === "devnet" && address ? "mUSDC" : "USDC";
-  const modeLabel = getWalletModeLabel(walletMode);
+  const modeDetail = getWalletModeDetail(walletMode);
   const compactUsdc =
     hasWallet && onchainUsdcBalance === null
       ? null
       : safeUsdc >= 100_000
         ? formatCompactUsd(safeUsdc)
-        : `$${Math.round(safeUsdc).toLocaleString("en-US")}`;
+        : safeUsdc < 1_000
+          ? formatUsdPrecise(safeUsdc)
+          : `$${Math.round(safeUsdc).toLocaleString("en-US")}`;
 
   const handleWalletButtonClick = () => {
     if (!authenticated) {
@@ -448,33 +444,52 @@ export function TopNav({
               title={
                 authenticated
                   ? hasWallet
-                    ? `${onchainUsdcBalance === null ? "Syncing" : formatUsdPrecise(safeUsdc)} ${usdcSymbol} · ${address} (${modeLabel})`
+                    ? `${onchainUsdcBalance === null ? "Syncing" : formatUsdPrecise(safeUsdc)} ${usdcSymbol} · ${address} (${modeDetail})`
                     : "Paper simulator active (no Solana wallet connected)"
                   : privyEnabled
                     ? "Sign in with Privy or Solana wallet"
                     : "Connect Solana wallet"
               }
-              className="btn-crisp y2k-chrome-btn h-9 max-w-44 sm:max-w-64 px-3 sm:px-4 rounded-full text-[var(--cta-ink)] text-xs sm:text-sm font-semibold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-void)]"
+              className={`btn-crisp h-9 rounded-full text-xs sm:text-sm whitespace-nowrap inline-flex items-center gap-2 shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-void)] ${
+                authenticated
+                  ? "max-w-52 sm:max-w-64 px-3 bg-[var(--op1-screen)] hover:bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--ink-primary)] font-medium transition-colors duration-150"
+                  : "y2k-chrome-btn max-w-44 sm:max-w-64 px-3.5 sm:px-4 text-[var(--cta-ink)] font-semibold"
+              }`}
             >
               {authenticated ? (
                 <>
-                  <span className="font-mono-num truncate">
-                    {hasWallet
-                      ? compactUsdc
-                        ? `${compactUsdc} · ${shortAddress}`
-                        : shortAddress
-                      : "Paper mode"}
-                  </span>
-                  {shortAddress && (
-                    <span
-                      translate="no"
-                      className="hidden sm:inline text-[13px] opacity-75 border-l border-[var(--cta-ink)]/20 pl-1.5"
-                    >
-                      {modeLabel}
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      hasWallet
+                        ? network === "devnet"
+                          ? "bg-[var(--accent-primary)]"
+                          : "bg-[var(--yes)]"
+                        : "bg-[var(--ink-muted)]"
+                    }`}
+                  />
+                  {hasWallet ? (
+                    <span className="inline-flex items-center gap-1.5 font-mono-num min-w-0 truncate">
+                      {compactUsdc && (
+                        <>
+                          <span className="text-[var(--ink-primary)] font-medium">
+                            {compactUsdc}
+                          </span>
+                          <span
+                            aria-hidden="true"
+                            className="h-3 w-px bg-[var(--border-strong)] shrink-0"
+                          />
+                        </>
+                      )}
+                      <span className="text-[var(--ink-secondary)] truncate">
+                        {shortAddress}
+                      </span>
                     </span>
+                  ) : (
+                    <span className="font-mono-num truncate">Paper mode</span>
                   )}
                   <ChevronDown
-                    className={`w-3.5 h-3.5 opacity-80 shrink-0 transition-transform duration-150 ${
+                    className={`w-3.5 h-3.5 text-[var(--ink-muted)] shrink-0 transition-transform duration-150 ${
                       menuOpen ? "rotate-180" : ""
                     }`}
                     strokeWidth={1.5}
@@ -495,100 +510,98 @@ export function TopNav({
               <div
                 role="dialog"
                 aria-label="Wallet menu"
-                className="modal-panel-enter absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-xl z-50"
+                className="modal-panel-enter absolute right-0 top-full mt-2 w-76 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl z-50"
               >
-                {/* Header: Mode + Network */}
-                <div className="px-4 py-3 border-b border-[var(--border-hairline)] flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                {/* Account Header: Wallet Identity + Address Actions */}
+                <div className="px-4 py-3.5 border-b border-[var(--border-hairline)] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        aria-hidden="true"
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          walletMode === "demo"
+                            ? "bg-[var(--ink-muted)]"
+                            : network === "devnet"
+                              ? "bg-[var(--accent-primary)]"
+                              : "bg-[var(--yes)]"
+                        }`}
+                      />
+                      <span className="text-xs font-medium text-[var(--ink-secondary)] truncate">
+                        {modeDetail}
+                      </span>
+                    </div>
                     <span
-                      aria-hidden="true"
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                        walletMode === "demo"
-                          ? "bg-[var(--ink-muted)]"
-                          : "bg-[var(--yes)]"
+                      className={`font-mono-num text-xs px-2 py-0.5 rounded-full border shrink-0 ${
+                        network === "devnet"
+                          ? "bg-[var(--range-muted)] border-[var(--range-border)] text-[var(--range-text)]"
+                          : "bg-[var(--yes-muted)] border-[var(--yes-border)] text-[var(--yes-text)]"
                       }`}
-                    />
-                    <span className="text-[13px] font-medium text-[var(--ink-primary)] truncate">
-                      {getWalletModeDetail(walletMode)}
+                    >
+                      {network === "devnet" ? "Devnet" : "Mainnet"}
                     </span>
                   </div>
-                  <span className="font-mono-num text-[13px] text-[var(--ink-muted)] shrink-0">
-                    {network === "devnet" ? "Devnet" : "Mainnet"}
-                  </span>
-                </div>
 
-                {/* Address Row (when real Solana wallet connected) */}
-                {address ? (
-                  <div className="px-4 py-3 border-b border-[var(--border-hairline)] space-y-2">
+                  {address ? (
                     <div className="flex items-center justify-between gap-2">
-                      <span
-                        title={address}
-                        translate="no"
-                        className="font-mono-num text-[13px] text-[var(--ink-primary)] truncate min-w-0"
+                      <button
+                        type="button"
+                        onClick={handleCopyAddress}
+                        title={`Copy ${address}`}
+                        className="group inline-flex items-center gap-1.5 font-mono-num text-sm font-medium text-[var(--ink-primary)] hover:text-[var(--accent-primary)] transition-colors duration-150 truncate min-w-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
                       >
-                        {shortenAddress(address, 6)}
-                      </span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={handleCopyAddress}
-                          className="btn-crisp h-8 sm:h-7 px-2 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center gap-1 text-[13px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
-                        >
-                          {copied ? (
-                            <>
-                              <Check
-                                className="w-3.5 h-3.5 text-[var(--yes-text)]"
-                                strokeWidth={1.5}
-                                aria-hidden="true"
-                              />
-                              <span>Copied</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy
-                                className="w-3.5 h-3.5"
-                                strokeWidth={1.5}
-                                aria-hidden="true"
-                              />
-                              <span>Copy</span>
-                            </>
-                          )}
-                        </button>
-                        <a
-                          href={solscanAccountUrl(address, network)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn-crisp h-8 sm:h-7 px-2 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center gap-1 text-[13px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
-                        >
-                          <span translate="no">Solscan</span>
-                          <ExternalLink
-                            className="w-3 h-3"
+                        <span translate="no" className="truncate">
+                          {shortenAddress(address, 6)}
+                        </span>
+                        {copied ? (
+                          <Check
+                            className="w-3.5 h-3.5 text-[var(--yes-text)] shrink-0"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Copy
+                            className="w-3.5 h-3.5 text-[var(--ink-muted)] group-hover:text-[var(--accent-primary)] shrink-0 transition-colors duration-150"
                             strokeWidth={1.5}
                             aria-hidden="true"
                           />
-                        </a>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="px-4 py-3 border-b border-[var(--border-hairline)] text-[13px] text-[var(--ink-muted)] leading-relaxed">
-                    Simulated paper account active. Connect Phantom or configure Privy to sign live Solana transactions.
-                  </div>
-                )}
+                        )}
+                      </button>
 
-                {/* Balances + Refresh */}
-                <div className="px-4 py-3 border-b border-[var(--border-hairline)] space-y-2">
-                  <div className="flex items-center justify-between text-[13px]">
+                      <a
+                        href={solscanAccountUrl(address, network)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
+                      >
+                        <span translate="no">Solscan</span>
+                        <ExternalLink
+                          className="w-3 h-3"
+                          strokeWidth={1.5}
+                          aria-hidden="true"
+                        />
+                      </a>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                      Simulated paper account active. Connect a Solana wallet to
+                      sign live transactions.
+                    </p>
+                  )}
+                </div>
+
+                {/* Balances: Single Unified OP-1 Hairline Split */}
+                <div className="px-4 py-3.5 border-b border-[var(--border-hairline)] space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
                     <span className="text-[var(--ink-muted)]">Balances</span>
                     {address && (
                       <button
                         type="button"
                         onClick={handleRefreshBalances}
                         disabled={refreshingBalances}
-                        className="inline-flex items-center gap-1 rounded text-[13px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
+                        className="inline-flex items-center gap-1 rounded text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
                       >
                         <RefreshCw
-                          className={`w-3.5 h-3.5 ${
+                          className={`w-3 h-3 ${
                             refreshingBalances ? "motion-safe:animate-spin" : ""
                           }`}
                           strokeWidth={1.5}
@@ -599,11 +612,11 @@ export function TopNav({
                     )}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] px-3 py-2 min-w-0">
+                  <div className="rounded-lg border border-[var(--op1-border)] bg-[var(--op1-border)] grid grid-cols-2 gap-px overflow-hidden">
+                    <div className="bg-[var(--op1-screen)] px-3 py-2.5 min-w-0">
                       <div
                         translate="no"
-                        className="text-[13px] text-[var(--ink-muted)]"
+                        className="text-xs text-[var(--ink-muted)]"
                       >
                         {usdcSymbol}
                       </div>
@@ -617,7 +630,7 @@ export function TopNav({
                               : `${formatUsdPrecise(safeUsdc)} ${usdcSymbol}`
                             : "Connect a Solana wallet to view live USDC balance"
                         }
-                        className="font-mono-num text-sm font-medium text-[var(--ink-primary)] mt-0.5 truncate"
+                        className="font-mono-num text-sm font-medium text-[var(--ink-primary)] mt-1 truncate"
                       >
                         {!hasWallet
                           ? "—"
@@ -628,14 +641,14 @@ export function TopNav({
                             : formatUsdPrecise(safeUsdc)}
                       </div>
                     </div>
-                    <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] px-3 py-2 min-w-0">
+                    <div className="bg-[var(--op1-screen)] px-3 py-2.5 min-w-0">
                       <div
                         translate="no"
-                        className="text-[13px] text-[var(--ink-muted)]"
+                        className="text-xs text-[var(--ink-muted)]"
                       >
                         SOL
                       </div>
-                      <div className="font-mono-num text-sm font-medium text-[var(--ink-primary)] mt-0.5 truncate">
+                      <div className="font-mono-num text-sm font-medium text-[var(--ink-primary)] mt-1 truncate">
                         {address
                           ? solBalance !== null
                             ? `${safeNumber(solBalance, 0).toFixed(3)} SOL`
@@ -795,7 +808,7 @@ export function TopNav({
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="btn-crisp w-full h-9 sm:h-8 px-3 rounded-lg hover:bg-[var(--bg-hover)] inline-flex items-center justify-center gap-1.5 text-[13px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
+                    className="btn-crisp w-full h-9 sm:h-8 px-3 rounded-lg hover:bg-[var(--no-muted)] inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--no-text)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45"
                   >
                     <LogOut
                       className="w-3.5 h-3.5"

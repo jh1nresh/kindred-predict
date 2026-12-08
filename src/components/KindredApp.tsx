@@ -2646,19 +2646,44 @@ function TrendingSpotlight({
     [activeSlideIndex, playlist]
   );
 
+  const goSlideRef = useRef(goSlide);
+  useEffect(() => {
+    goSlideRef.current = goSlide;
+  }, [goSlide]);
+
   useEffect(() => {
     if (!slideshowActive) return;
-    const timer = setInterval(() => {
-      if (
-        typeof document !== "undefined" &&
-        document.visibilityState === "hidden"
-      ) {
-        return;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleAdvance = () => {
+      if (timerId !== null) clearTimeout(timerId);
+      timerId = setTimeout(() => {
+        if (
+          typeof document !== "undefined" &&
+          document.visibilityState === "hidden"
+        ) {
+          return;
+        }
+        goSlideRef.current(1);
+      }, 7_000);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        scheduleAdvance();
+      } else if (timerId !== null) {
+        clearTimeout(timerId);
+        timerId = null;
       }
-      goSlide(1);
-    }, 7_000);
-    return () => clearInterval(timer);
-  }, [slideshowActive, goSlide]);
+    };
+
+    scheduleAdvance();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      if (timerId !== null) clearTimeout(timerId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [slideshowActive, activeSlideIndex]);
 
   const isGroup = item.kind === "group";
   const visibleRows =

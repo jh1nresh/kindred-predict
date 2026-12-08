@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ExternalLink,
   Loader2,
+  Search,
   ShieldCheck,
   Sparkles,
   Zap,
@@ -242,6 +243,7 @@ export function TradeTicket({
   const [ticketTab, setTicketTab] = useState<TicketTab>("buy");
   const [selectedPayMint, setSelectedPayMint] = useState<string>(MAINNET_USDC_MINT);
   const [tokenMenuOpen, setTokenMenuOpen] = useState<boolean>(false);
+  const [tokenSearch, setTokenSearch] = useState<string>("");
   const [walletSplState, setWalletSplState] = useState<{
     key: string;
     tokens: WalletSplTokenBalance[];
@@ -308,6 +310,9 @@ export function TradeTicket({
     };
   }, [walletSplKey, address, marketNetwork]);
 
+  const walletTokensLoading = Boolean(
+    walletSplKey && walletSplState?.key !== walletSplKey
+  );
   const walletSplTokens = useMemo(
     () =>
       walletSplKey && walletSplState?.key === walletSplKey
@@ -316,14 +321,16 @@ export function TradeTicket({
     [walletSplKey, walletSplState]
   );
 
+  const hasConnectedRealWallet = Boolean(address && walletMode !== "demo");
+
   const payTokenOptions = useMemo<PayTokenOption[]>(() => {
     const walletByMint = new Map(walletSplTokens.map((t) => [t.mint, t]));
     const options: PayTokenOption[] = ZAP_PRESET_TOKENS.map((preset) => {
       const walletHit = walletByMint.get(preset.mint);
       let balance: number | null = walletHit ? walletHit.uiAmount : null;
       if (preset.isStablecoin) {
-        balance = isLiveOnchain
-          ? onchainUsdcBalance
+        balance = hasConnectedRealWallet
+          ? onchainUsdcBalance ?? (walletHit ? walletHit.uiAmount : null)
           : authenticated
             ? demoUsdcBalance
             : null;
@@ -363,7 +370,7 @@ export function TradeTicket({
     return options;
   }, [
     walletSplTokens,
-    isLiveOnchain,
+    hasConnectedRealWallet,
     onchainUsdcBalance,
     authenticated,
     demoUsdcBalance,
@@ -466,6 +473,7 @@ export function TradeTicket({
   const handleSelectPayToken = (token: PayTokenOption) => {
     setSelectedPayMint(token.mint);
     setTokenMenuOpen(false);
+    setTokenSearch("");
     setAmountStr(getDefaultPayAmountForToken(token));
   };
 
@@ -835,10 +843,30 @@ export function TradeTicket({
     [selectedPayToken]
   );
 
-  const customWalletTokenCount = useMemo(
-    () => payTokenOptions.filter((t) => t.isCustomWalletToken).length,
-    [payTokenOptions]
-  );
+  const { walletDetectedTokens, otherPayTokens } = useMemo(() => {
+    const q = tokenSearch.trim().toLowerCase();
+    const matches = (t: PayTokenOption) =>
+      !q ||
+      t.symbol.toLowerCase().includes(q) ||
+      t.name.toLowerCase().includes(q) ||
+      t.mint.toLowerCase().includes(q);
+
+    const detected: PayTokenOption[] = [];
+    const others: PayTokenOption[] = [];
+    for (const token of payTokenOptions) {
+      if (!matches(token)) continue;
+      if (
+        hasConnectedRealWallet &&
+        token.walletBalance !== null &&
+        token.walletBalance > 0
+      ) {
+        detected.push(token);
+      } else {
+        others.push(token);
+      }
+    }
+    return { walletDetectedTokens: detected, otherPayTokens: others };
+  }, [payTokenOptions, tokenSearch, hasConnectedRealWallet]);
 
   const poolSharePct =
     activeL + lpUsdcIn > 0
@@ -931,20 +959,23 @@ export function TradeTicket({
           </div>
 
           {isLiveOnchain ? (
-            <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--yes-text)] whitespace-nowrap shrink-0">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--yes-text)] whitespace-nowrap shrink-0">
               <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--yes)]" />
               <span>On-chain</span>
             </span>
+          ) : market.isOnchain ? (
+            <span
+              title="Connect a Solana wallet to trade this live on-chain $PREDICT pool"
+              className="text-xs font-medium text-[var(--ink-secondary)] whitespace-nowrap shrink-0"
+            >
+              On-chain
+            </span>
           ) : (
             <span
-              title={
-                market.isOnchain
-                  ? "Connect a Privy or Phantom Solana wallet to trade this pool live on-chain"
-                  : "Simulated paper execution on live market odds"
-              }
-              className="text-[13px] font-medium text-[var(--ink-muted)] whitespace-nowrap shrink-0"
+              title="Live reference odds (ESPN / Polymarket / CoinGecko) — not yet deployed as an on-chain $PREDICT pool. Switch to an On-chain pool to trade with real USDC or Jupiter Zap."
+              className="text-xs font-medium text-[var(--ink-muted)] whitespace-nowrap shrink-0"
             >
-              Paper mode
+              Off-chain · Paper
             </span>
           )}
         </div>
@@ -1066,9 +1097,9 @@ export function TradeTicket({
               </div>
             </div>
 
-            {/* Compact Any-Token Jupiter Zap Selector + Amount Input */}
+            {/* Wallet-Aware Any-Token Jupiter Zap Dropdown + Amount Input */}
             <div className="space-y-2.5">
-              {/* Pay With Token Strip */}
+              {/* Pay With Token Dropdown Selector */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
@@ -1081,82 +1112,197 @@ export function TradeTicket({
                     )}
                   </span>
 
-                  {customWalletTokenCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setTokenMenuOpen((v) => !v)}
-                      aria-expanded={tokenMenuOpen}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--zap-text)] hover:text-[var(--ink-primary)] transition-colors duration-150 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                  <span className="font-mono-num text-[var(--ink-muted)]">
+                    {hasConnectedRealWallet
+                      ? walletTokensLoading
+                        ? "Scanning wallet…"
+                        : `${walletDetectedTokens.length} in wallet`
+                      : "Any Solana token"}
+                  </span>
+                </div>
+
+                {/* Dropdown Trigger Button */}
+                <button
+                  type="button"
+                  onClick={() => setTokenMenuOpen((v) => !v)}
+                  aria-expanded={tokenMenuOpen}
+                  aria-haspopup="listbox"
+                  className={`btn-crisp w-full h-10 px-3 rounded-lg bg-[var(--bg-void)] border flex items-center justify-between gap-2 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                    tokenMenuOpen
+                      ? "border-[var(--accent-primary)]"
+                      : !isDirectUsdcPay
+                        ? "border-[var(--zap-border)] hover:border-[var(--zap-accent)]"
+                        : "border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <span
+                      translate="no"
+                      className="font-mono-num text-sm font-medium text-[var(--ink-primary)]"
                     >
-                      <span>+{customWalletTokenCount} wallet SPL</span>
-                      <ChevronDown
-                        className={`w-3 h-3 transition-transform duration-150 ${
-                          tokenMenuOpen ? "rotate-180" : ""
-                        }`}
-                        strokeWidth={1.75}
+                      {selectedPayToken.symbol}
+                    </span>
+                    <span className="text-xs text-[var(--ink-muted)] truncate">
+                      {selectedPayToken.name}
+                    </span>
+                  </span>
+                  <span className="inline-flex items-center gap-2 shrink-0">
+                    <span className="font-mono-num text-xs text-[var(--ink-secondary)]">
+                      {hasConnectedRealWallet &&
+                      selectedPayToken.walletBalance !== null
+                        ? selectedPayToken.isStablecoin
+                          ? formatUsdPrecise(selectedPayToken.walletBalance)
+                          : formatTokenAmountDisplay(
+                              selectedPayToken.walletBalance,
+                              selectedPayToken.symbol
+                            )
+                        : "Select"}
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-[var(--ink-muted)] transition-transform duration-150 ${
+                        tokenMenuOpen ? "rotate-180" : ""
+                      }`}
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  </span>
+                </button>
+
+                {/* Expandable Wallet Token Selector Panel */}
+                {tokenMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Select payment token"
+                    className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-strong)] p-2 space-y-2 shadow-xl"
+                  >
+                    {/* Filter by ticker or mint */}
+                    <div className="relative">
+                      <Search
+                        className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--ink-muted)]"
+                        strokeWidth={1.5}
                         aria-hidden="true"
                       />
-                    </button>
-                  )}
-                </div>
+                      <input
+                        type="text"
+                        value={tokenSearch}
+                        onChange={(e) => setTokenSearch(e.target.value)}
+                        placeholder="Search ticker or mint…"
+                        aria-label="Search payment token"
+                        className="w-full h-8 pl-8 pr-2.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:outline-none text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
+                      />
+                    </div>
 
-                {/* Preset Token Pills (USDC, SOL, JitoSOL, JUP, BONK, WIF) — 2x3 terminal grid with zero right-edge clipping */}
-                <div className="grid grid-cols-3 gap-1.5">
-                  {payTokenOptions.slice(0, 6).map((token) => {
-                    const active = token.mint === selectedPayToken.mint;
-                    const isZap = !isDirectCollateralMint(token.mint, marketNetwork);
-                    return (
-                      <button
-                        key={token.mint}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => handleSelectPayToken(token)}
-                        className={`btn-crisp h-7 px-2 rounded-lg text-xs font-mono-num font-medium border text-center truncate focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
-                          active
-                            ? isZap
-                              ? "zap-pill text-[var(--ink-primary)] border-[var(--zap-accent)]"
-                              : "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
-                            : "bg-[var(--bg-void)] border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
-                        }`}
-                      >
-                        <span translate="no">{token.symbol}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                    <div className="max-h-52 overflow-y-auto space-y-2 pr-0.5">
+                      {hasConnectedRealWallet && (
+                        <div className="space-y-1">
+                          <div className="px-2 flex items-center justify-between text-xs text-[var(--ink-muted)]">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span
+                                aria-hidden="true"
+                                className="w-1.5 h-1.5 rounded-full bg-[var(--yes)]"
+                              />
+                              <span>In your wallet</span>
+                            </span>
+                            <span className="font-mono-num">
+                              {walletTokensLoading
+                                ? "Scanning…"
+                                : walletDetectedTokens.length}
+                            </span>
+                          </div>
 
-                {/* Connected Wallet Non-Preset SPL Token Drawer */}
-                {tokenMenuOpen && customWalletTokenCount > 0 && (
-                  <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--zap-border)] p-1.5 max-h-36 overflow-y-auto space-y-1">
-                    {payTokenOptions
-                      .filter((t) => t.isCustomWalletToken)
-                      .map((token) => {
-                        const active = token.mint === selectedPayToken.mint;
-                        return (
-                          <button
-                            key={token.mint}
-                            type="button"
-                            onClick={() => handleSelectPayToken(token)}
-                            className={`w-full px-2.5 py-1.5 rounded-md flex items-center justify-between gap-2 text-xs transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
-                              active
-                                ? "bg-[var(--zap-muted)] text-[var(--ink-primary)]"
-                                : "hover:bg-[var(--bg-hover)] text-[var(--ink-secondary)]"
-                            }`}
-                          >
-                            <span className="font-mono-num font-medium truncate">
-                              <span translate="no">{token.symbol}</span>{" "}
-                              <span className="text-[var(--ink-muted)] font-normal">
-                                {token.name}
-                              </span>
-                            </span>
-                            <span className="font-mono-num text-[var(--zap-text)] shrink-0">
-                              {token.walletBalance !== null
-                                ? formatShares(token.walletBalance, 3)
-                                : "—"}
-                            </span>
-                          </button>
-                        );
-                      })}
+                          {walletDetectedTokens.length === 0 ? (
+                            <div className="px-2 py-1.5 text-xs text-[var(--ink-muted)]">
+                              {walletTokensLoading
+                                ? "Detecting SOL & SPL token balances…"
+                                : "No matching tokens with balance in wallet."}
+                            </div>
+                          ) : (
+                            walletDetectedTokens.map((token) => {
+                              const active = token.mint === selectedPayToken.mint;
+                              return (
+                                <button
+                                  key={token.mint}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={active}
+                                  onClick={() => handleSelectPayToken(token)}
+                                  className={`w-full px-2.5 py-1.5 rounded-md flex items-center justify-between gap-2 text-xs transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                                    active
+                                      ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-strong)]"
+                                      : "hover:bg-[var(--bg-hover)] text-[var(--ink-secondary)] border border-transparent"
+                                  }`}
+                                >
+                                  <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                                    <span
+                                      translate="no"
+                                      className="font-mono-num font-medium text-[var(--ink-primary)]"
+                                    >
+                                      {token.symbol}
+                                    </span>
+                                    <span className="text-[var(--ink-muted)] truncate">
+                                      {token.name}
+                                    </span>
+                                  </span>
+                                  <span className="font-mono-num text-[var(--yes-text)] font-medium shrink-0">
+                                    {token.walletBalance !== null
+                                      ? token.isStablecoin
+                                        ? formatUsdPrecise(token.walletBalance)
+                                        : formatShares(token.walletBalance, 4)
+                                      : "—"}
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
+
+                      {otherPayTokens.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="px-2 text-xs text-[var(--ink-muted)]">
+                            {hasConnectedRealWallet
+                              ? "Other Jupiter Zap tokens"
+                              : "Supported tokens"}
+                          </div>
+                          {otherPayTokens.map((token) => {
+                            const active = token.mint === selectedPayToken.mint;
+                            return (
+                              <button
+                                key={token.mint}
+                                type="button"
+                                role="option"
+                                aria-selected={active}
+                                onClick={() => handleSelectPayToken(token)}
+                                className={`w-full px-2.5 py-1.5 rounded-md flex items-center justify-between gap-2 text-xs transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                                  active
+                                    ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-strong)]"
+                                    : "hover:bg-[var(--bg-hover)] text-[var(--ink-secondary)] border border-transparent"
+                                }`}
+                              >
+                                <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                                  <span
+                                    translate="no"
+                                    className="font-mono-num font-medium text-[var(--ink-primary)]"
+                                  >
+                                    {token.symbol}
+                                  </span>
+                                  <span className="text-[var(--ink-muted)] truncate">
+                                    {token.name}
+                                  </span>
+                                </span>
+                                <span className="font-mono-num text-[var(--ink-muted)] shrink-0">
+                                  {hasConnectedRealWallet
+                                    ? "0"
+                                    : token.isStablecoin
+                                      ? "Direct"
+                                      : "Zap"}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
