@@ -334,16 +334,16 @@ test("repo guard: canonical pm-AMM protocol constants & Next.js 16 cacheComponen
   );
   const marketsDataContent = fs.readFileSync(path.join(SRC_DIR, "data", "markets.ts"), "utf8");
   const nextConfigContent = fs.readFileSync(path.join(REPO_ROOT, "next.config.ts"), "utf8");
-  const apiRouteContents = {
-    "src/app/api/markets/route.ts": fs.readFileSync(
-      path.join(SRC_DIR, "app", "api", "markets", "route.ts"),
-      "utf8"
-    ),
-    "src/app/api/onchain/markets/route.ts": fs.readFileSync(
-      path.join(SRC_DIR, "app", "api", "onchain", "markets", "route.ts"),
-      "utf8"
-    ),
-  };
+  const apiRouteFiles = walkFiles(path.join(SRC_DIR, "app", "api"), new Set([".ts"])).filter((p) =>
+    p.endsWith(`${path.sep}route.ts`)
+  );
+  const apiRouteContents = Object.fromEntries(
+    apiRouteFiles.map((fullPath) => [
+      path.relative(REPO_ROOT, fullPath),
+      fs.readFileSync(fullPath, "utf8"),
+    ])
+  );
+  assert.ok(apiRouteFiles.length >= 6, "Expected at least 6 API route handlers under src/app/api/");
   assert.deepEqual(
     checkProtocolAndNext16Contract({
       solanaConfigContent,
@@ -475,5 +475,150 @@ test("repo guard: PortfolioView and wallet usdcBalance never fall back to fake d
       false,
       "EarnView must never read fake demoUsdcBalance"
     );
+  }
+});
+
+function stripJsComments(source) {
+  return source.replace(
+    /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+    (match) => (match[0] === "/" ? " " : match)
+  );
+}
+
+const IMPORT_STMT_RE =
+  /(?:^|[;\n])\s*import\s+["']([^"']+)["']|(?:^|[;\n])\s*(?:import|export)\s+(type\b)?[^;"'`]*?\bfrom\s+["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g;
+
+const parsedImportsCache = new WeakMap();
+
+function parseFileImports(file) {
+  const cached = parsedImportsCache.get(file);
+  if (cached) return cached;
+
+  const cleaned = stripJsComments(file.content);
+  const all = [];
+  const runtime = [];
+  IMPORT_STMT_RE.lastIndex = 0;
+  let m;
+  while ((m = IMPORT_STMT_RE.exec(cleaned))) {
+    const spec = m[1] ?? m[3] ?? m[4];
+    const isTypeOnly = Boolean(m[2]);
+    all.push(spec);
+    if (!isTypeOnly) runtime.push(spec);
+  }
+  const result = { all, runtime };
+  parsedImportsCache.set(file, result);
+  return result;
+}
+
+function checkNoOrphanSrcModules({ moduleRelPaths, allFiles }) {
+  const normalizedInbound = new Set();
+  for (const file of allFiles) {
+    const dir = path.posix.dirname(file.relPath.replace(/\\/g, "/"));
+    for (const spec of parseFileImports(file).all) {
+      let resolved = null;
+      if (spec.startsWith("@/")) {
+        resolved = `src/${spec.slice(2)}`;
+      } else if (spec.startsWith(".")) {
+        resolved = path.posix.normalize(path.posix.join(dir, spec));
+      }
+      if (!resolved) continue;
+      const stripped = resolved.replace(/\.(?:ts|tsx|mjs|js)$/, "");
+      normalizedInbound.add(stripped);
+      normalizedInbound.add(`${stripped}/index`);
+    }
+  }
+
+  const orphans = [];
+  for (const relPath of moduleRelPaths) {
+    const posix = relPath.replace(/\\/g, "/");
+    const stripped = posix.replace(/\.(?:ts|tsx)$/, "");
+    if (!normalizedInbound.has(stripped)) {
+      orphans.push(`${posix}: module has zero inbound imports in src/ or tests/`);
+    }
+  }
+  return orphans;
+}
+
+const FORBIDDEN_CLIENT_IMPORTS = [
+  /^next\/server(?:\/|$)/,
+  /^node:/,
+  /^@\/app\/api(?:\/|$)/,
+  /^@\/lib\/live-feeds(?:\.ts)?$/,
+  /(?:^|\/)live-feeds(?:\.ts)?$/,
+];
+
+function checkClientServerImportBoundary(files) {
+  const violations = [];
+  for (const file of files) {
+    if (!isClientModule(file.content)) continue;
+    for (const spec of parseFileImports(file).runtime) {
+      if (FORBIDDEN_CLIENT_IMPORTS.some((re) => re.test(spec))) {
+        violations.push(`${file.relPath}: 'use client' module imports server-only specifier "${spec}"`);
+      }
+    }
+  }
+  return violations;
+}
+
+test("repo guard: No orphan/dead modules in src/components, src/lib, or src/data (noOrphanSrcModules)", () => {
+  const candidateDirs = ["components", "lib", "data"].map((d) => path.join(SRC_DIR, d));
+  const moduleRelPaths = candidateDirs.flatMap((dir) =>
+    walkFiles(dir, new Set([".ts", ".tsx"])).map((p) => path.relative(REPO_ROOT, p))
+  );
+  const testFiles = walkFiles(path.join(REPO_ROOT, "tests"), new Set([".mjs", ".ts"])).map(
+    (fullPath) => ({
+      relPath: path.relative(REPO_ROOT, fullPath),
+      content: fs.readFileSync(fullPath, "utf8"),
+    })
+  );
+  const allFiles = [...sourceFiles, ...testFiles];
+  assert.deepEqual(checkNoOrphanSrcModules({ moduleRelPaths, allFiles }), []);
+
+  // Synthetic negative + comment-bypass self-tests
+  assert.ok(
+    checkNoOrphanSrcModules({
+      moduleRelPaths: ["src/components/GhostWidget.tsx"],
+      allFiles: [
+        {
+          relPath: "src/app/page.tsx",
+          content: `// import { GhostWidget } from "@/components/GhostWidget";\n/* import "@/components/GhostWidget"; */\nexport const X = "@/components/GhostWidget";`,
+        },
+      ],
+    }).length === 1,
+    "noOrphanSrcModules must catch unreferenced modules even when mentioned in comments or string literals"
+  );
+});
+
+test("repo guard: 'use client' modules never import next/server, node:*, or server-only libs (clientServerImportBoundary)", () => {
+  assert.deepEqual(checkClientServerImportBoundary(sourceFiles), []);
+
+  // Parameterized adversarial counterexamples (including export-type preceding runtime import & dynamic import)
+  const badCases = [
+    {
+      name: "direct next/server + server lib",
+      content: `"use client";\nimport { NextResponse } from "next/server";\nimport { getLiveMarketsPayload } from "@/lib/live-feeds";`,
+      expectedCount: 2,
+    },
+    {
+      name: "counterexample #1: export type followed by runtime server import",
+      content: `"use client";\nexport type Props = { a: string };\nimport { NextResponse } from "next/server";`,
+      expectedCount: 1,
+    },
+    {
+      name: "dynamic import() of node:fs",
+      content: `"use client";\nexport async function x() { return import("node:fs"); }`,
+      expectedCount: 1,
+    },
+    {
+      name: "type-only import is allowed",
+      content: `"use client";\nimport type { LiveMarketsResponse } from "@/lib/live-feeds";\nexport const OK = "next/server";`,
+      expectedCount: 0,
+    },
+  ];
+  for (const c of badCases) {
+    const violations = checkClientServerImportBoundary([
+      { relPath: "src/components/Probe.tsx", content: c.content },
+    ]);
+    assert.equal(violations.length, c.expectedCount, `Case failed: ${c.name}`);
   }
 });

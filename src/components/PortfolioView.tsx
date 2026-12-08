@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowUpRight, ExternalLink, Flame, RefreshCw, Trash2 } from "lucide-react";
 import { KindredMarket } from "@/data/markets";
 import {

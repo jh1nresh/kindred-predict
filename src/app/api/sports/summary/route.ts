@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, connection } from "next/server";
 import type { EspnLeague, EspnSport } from "@/data/markets";
 import { fetchEspnGameSummary } from "@/lib/live-feeds";
 
@@ -11,6 +11,7 @@ const VALID_PAIRINGS: Record<EspnSport, Set<EspnLeague>> = {
 const EVENT_ID_RE = /^\d+$/;
 
 export async function GET(request: NextRequest) {
+  await connection();
   const { searchParams } = new URL(request.url);
   const sportParam = searchParams.get("sport")?.trim().toLowerCase() ?? "";
   const leagueParam = searchParams.get("league")?.trim().toLowerCase() ?? "";
@@ -52,7 +53,7 @@ export async function GET(request: NextRequest) {
       {
         status: 200,
         headers: {
-          "Cache-Control": "s-maxage=15, stale-while-revalidate=30",
+          "Cache-Control": "no-store",
         },
       }
     );

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Download, Share2 } from "lucide-react";
 import {
   buildShareSlipCopy,

@@ -5,9 +5,30 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SRC_ROOT = path.resolve(__dirname, "..", "src");
+const NEXT_SERVER_SHIM_URL = pathToFileURL(
+  path.join(__dirname, "next-server-shim.mjs")
+).href;
+const ANCHOR_CORE_SHIM_URL = pathToFileURL(
+  path.join(__dirname, "anchor-core-shim.mjs")
+).href;
 
 module.registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier === "next/server") {
+      return {
+        shortCircuit: true,
+        url: NEXT_SERVER_SHIM_URL,
+      };
+    }
+    if (
+      specifier === "@anchor-lang/core" &&
+      context.parentURL !== ANCHOR_CORE_SHIM_URL
+    ) {
+      return {
+        shortCircuit: true,
+        url: ANCHOR_CORE_SHIM_URL,
+      };
+    }
     if (specifier.startsWith("@/")) {
       const basePath = path.join(SRC_ROOT, specifier.slice(2));
       for (const candidate of [
