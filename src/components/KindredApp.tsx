@@ -9,7 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { ArrowLeft, ArrowUpRight, CheckCircle2, ChevronDown, ExternalLink, Flame, Layers, Loader2, Play, Radio, RefreshCw, Search, TrendingUp, Zap } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, Flame, Layers, Loader2, Pause, Play, Radio, RefreshCw, Search, TrendingUp, Zap } from "lucide-react";
 import {
   KindredMarket,
 } from "@/data/markets";
@@ -20,18 +20,25 @@ import {
   formatCountLabel,
   formatProbCents,
   formatSignedCentsDelta,
-  formatSignedPct,
   formatUsdPrecise,
   safeNumber,
   safeProb,
 } from "@/lib/format";
+import {
+  formatCompactOptionLabel,
+  formatHonestVolume,
+  formatPayoutMultiplier,
+  getLiveContextLine,
+  getShortMarketTitle,
+  isMicroMarket,
+  mergeIncomingMarkets,
+} from "@/lib/market-display";
 import {
   evaluateOnchainCuration,
   groupMarketsForLobby,
   rankTrendingLobbyItems,
   selectTrendingItem,
   type LobbyMarketItem,
-  type MultiOptionEventItem,
 } from "@/lib/market-groups";
 import { dynamicLiquidity, quoteBuyOutcome } from "@/lib/pm-amm";
 import {
@@ -61,23 +68,12 @@ import {
   type RangeTicketQuote,
 } from "@/lib/range-ticket";
 import { parseStreamEmbedUrl } from "@/lib/streams";
-import {
-  computeLiveSprintYesProb,
-  detectMarketSpotBinding,
-  formatLiveSpotPrice,
-  type LiveAssetSymbol,
-  type LiveSpotPriceMap,
-} from "@/lib/live-price-stream";
+import { detectMarketSpotBinding } from "@/lib/live-price-stream";
 import type { EspnSummaryResponse, LiveMarketsResponse } from "@/lib/live-feeds";
 import { TopNav } from "./TopNav";
 import { KindredEmblem } from "./KindredEmblem";
 import { LiveStage } from "./LiveStage";
-import {
-  LiveMiniSparkline,
-  LivePriceChart,
-  LiveTickerBar,
-  useLiveSpotPrices,
-} from "./LivePriceChart";
+import { LivePriceChart, LiveTickerBar } from "./LivePriceChart";
 import { ArenaCharts } from "./ArenaCharts";
 import { TradeTicket, UserPosition } from "./TradeTicket";
 import { CreateMarketModal } from "./CreateMarketModal";
@@ -85,13 +81,13 @@ import { PortfolioView } from "./PortfolioView";
 import { EarnView } from "./EarnView";
 import { RangeTicketPanel } from "./RangeTicketPanel";
 import { ShareSlipButton } from "./ShareSlipButton";
+import { MicroMarketsStrip } from "./MicroMarketsStrip";
+import { MarketCard, MultiOptionEventCard } from "./MarketCards";
 import { AssetBadge, MarketAvatar, TeamBadge } from "./MarketAvatar";
 import { useKindredWallet } from "./KindredWalletProvider";
 import {
   Op1BoxTag,
   Op1CursorNode,
-  Op1LedMeter,
-  Op1TapeReelClock,
 } from "./Op1Primitives";
 
 type FilterKey =
@@ -105,209 +101,12 @@ type FilterKey =
   | "esports"
   | "vault";
 
-function isMicroMarket(market: KindredMarket): boolean {
-  return (
-    market.status === "live" &&
-    market.totalDurationSec > 0 &&
-    market.totalDurationSec <= 3600
-  );
-}
-
-function formatCompactOptionLabel(raw: string): string {
-  const cleaned = raw
-    .replace(/\b\d{1,2}:\d{2}\s*(?:UTC|GMT|ET)\b/gi, "")
-    .replace(/\b(?:UTC|GMT)\b/gi, "")
-    .replace(/\s*·\s*(?:\d+[hm]|12h|24h|rolling)\s*$/i, "")
-    .replace(/\s{2,}/g, " ")
-    .replace(/\s*·\s*·\s*/g, " · ")
-    .replace(/\s*·\s*$/g, "")
-    .trim();
-  return cleaned || raw.trim();
-}
-
 interface OnchainMarketsApiResponse {
   markets?: KindredMarket[];
   network?: SolanaNetwork;
   count?: number;
   ok?: boolean;
   updatedAt?: string;
-}
-
-function mergeIncomingMarkets(
-  prev: KindredMarket[],
-  incoming: KindredMarket[],
-  customIds: Set<string>,
-  tradedIds: Set<string>,
-  activeMarketId: string | null
-): KindredMarket[] {
-  const prevById = new Map(prev.map((m) => [m.id, m]));
-  const incomingIds = new Set(incoming.map((m) => m.id));
-
-  // Always preserve custom user-created markets at the front
-  const customMarkets = prev.filter((m) => customIds.has(m.id));
-
-  const mergedIncoming = incoming.map((inc) => {
-    const existing = prevById.get(inc.id);
-    if (!existing) return inc;
-
-    let mergedFeed = inc.liveFeed;
-    if (
-      existing.liveFeed.kind === "sports" &&
-      inc.liveFeed.kind === "sports" &&
-      existing.liveFeed.playByPlay.length > inc.liveFeed.playByPlay.length
-    ) {
-      mergedFeed = {
-        ...inc.liveFeed,
-        playByPlay: existing.liveFeed.playByPlay,
-      };
-    }
-
-    const hasUserTrade = tradedIds.has(inc.id);
-    const mergedHistory =
-      existing.history.length > inc.history.length
-        ? existing.history
-        : inc.history;
-
-    return {
-      ...existing,
-      ...inc,
-      liveFeed: mergedFeed,
-      history: mergedHistory,
-      yesProb: hasUserTrade ? existing.yesProb : inc.yesProb,
-      recentFills: hasUserTrade ? existing.recentFills : inc.recentFills,
-      volumeUsdc: Math.max(existing.volumeUsdc, inc.volumeUsdc),
-    };
-  });
-
-  // Never evict an open active market if it rotated off the scoreboard
-  const preservedActive =
-    activeMarketId &&
-    !customIds.has(activeMarketId) &&
-    !incomingIds.has(activeMarketId)
-      ? prevById.get(activeMarketId)
-      : undefined;
-
-  return preservedActive
-    ? [...customMarkets, preservedActive, ...mergedIncoming]
-    : [...customMarkets, ...mergedIncoming];
-}
-
-function formatHonestVolume(market: KindredMarket): {
-  label: string;
-  value: string;
-  compact: string;
-  tooltip: string;
-  isMuted: boolean;
-} {
-  if (market.isOnchain) {
-    const vault = Math.max(
-      0,
-      safeNumber(market.onchainCollateralVaultUsdc ?? market.volumeUsdc, 0)
-    );
-    const amount =
-      vault > 0 && vault < 1000 ? formatUsdPrecise(vault) : formatCompactUsd(vault);
-    return {
-      label: "Vault TVL",
-      value: `Vault ${amount}`,
-      compact: `Vault ${amount}`,
-      tooltip: "On-chain Solana pm-AMM USDC collateral vault",
-      isMuted: false,
-    };
-  }
-  if (
-    market.externalRef?.volumeUsd !== undefined &&
-    market.externalRef.volumeUsd > 0
-  ) {
-    const amount = formatCompactUsd(market.externalRef.volumeUsd);
-    return {
-      label: "Polymarket vol",
-      value: `Poly Vol ${amount}`,
-      compact: `Poly ${amount}`,
-      tooltip: "Verified Polymarket reference market volume",
-      isMuted: false,
-    };
-  }
-  if (market.dataSource === "coingecko" && market.volumeUsdc > 0) {
-    const amount = formatCompactUsd(market.volumeUsdc);
-    return {
-      label: "DEX 24h vol",
-      value: `24h DEX Vol ${amount}`,
-      compact: `DEX ${amount}`,
-      tooltip: "Live CoinGecko Solana DEX 24h pool volume",
-      isMuted: false,
-    };
-  }
-  if (market.volumeUsdc > 0) {
-    const amount =
-      market.volumeUsdc < 1000
-        ? formatUsdPrecise(market.volumeUsdc)
-        : formatCompactUsd(market.volumeUsdc);
-    return {
-      label: "Paper vol",
-      value: `Paper Vol ${amount}`,
-      compact: `Vol ${amount}`,
-      tooltip: "Local paper-trade session volume",
-      isMuted: true,
-    };
-  }
-  return {
-    label: "Pool volume",
-    value: "$0 Vol · Paper",
-    compact: "$0 Vol",
-    tooltip: "No on-chain pool deployed yet ($0 volume)",
-    isMuted: true,
-  };
-}
-
-function getShortMarketTitle(market: KindredMarket): string {
-  if (market.isOnchain) {
-    return market.question;
-  }
-  if (market.liveFeed.kind === "sports") {
-    return `${market.liveFeed.homeTeam.code} vs ${market.liveFeed.awayTeam.code}`;
-  }
-  if (market.liveFeed.kind === "tokens") {
-    return `${market.liveFeed.assetA.symbol} vs ${market.liveFeed.assetB.symbol}`;
-  }
-  if (market.liveFeed.kind === "esports") {
-    return `${market.liveFeed.teamA.name} vs ${market.liveFeed.teamB.name}`;
-  }
-  if (market.liveFeed.kind === "poker") {
-    return "WSOP Table 1";
-  }
-  return market.categoryLabel;
-}
-
-function getLiveContextLine(market: KindredMarket): string {
-  if (market.isOnchain) {
-    const vaultUsdc = market.onchainCollateralVaultUsdc ?? market.volumeUsdc;
-    const feePct = (safeNumber(market.feeBps, 200) / 100).toFixed(2);
-    return `Vault ${formatCompactUsd(vaultUsdc)} · ${feePct}% fee`;
-  }
-  const feed = market.liveFeed;
-  if (feed.kind === "sports") {
-    if (market.status === "vault") {
-      return `${feed.league} · ${feed.clockLabel}`;
-    }
-    return `${feed.homeTeam.code} ${feed.homeTeam.score}–${feed.awayTeam.score} ${feed.awayTeam.code} · ${feed.clockLabel}`;
-  }
-  if (feed.kind === "tokens") {
-    return `${feed.assetA.symbol} ${formatSignedPct(feed.assetA.changePct, 2)} vs ${feed.assetB.symbol} ${formatSignedPct(feed.assetB.changePct, 2)} · σ ${Math.round(safeNumber(feed.realizedVolPct))}%`;
-  }
-  if (feed.kind === "poker") {
-    const remaining = Math.max(0, Math.floor(safeNumber(feed.playersRemaining)));
-    if (remaining <= 0) {
-      return "WSOP Paradise 2026 · Official live stream · Baha Mar";
-    }
-    const blinds =
-      feed.blinds && feed.blinds !== "—" ? feed.blinds : "Final table";
-    const pot =
-      feed.potChips && feed.potChips !== "—"
-        ? `Pot ${feed.potChips}`
-        : "Live table";
-    return `${blinds} · ${pot} · ${remaining} left`;
-  }
-  return `${feed.teamA.name} ${safeNumber(feed.teamA.kills)}–${safeNumber(feed.teamB.kills)} ${feed.teamB.name} · ${feed.gameClock || "Live"}`;
 }
 
 type DevFixtureMode = "live" | "worst" | "empty" | null;
@@ -689,46 +488,11 @@ export function KindredApp() {
     return combined;
   }, [customMarkets, offchainMarkets, visibleOnchainMarkets, network]);
 
-  const { prices: liveSpotPrices, wsConnected } = useLiveSpotPrices();
-
   const displayMarkets = useMemo(() => {
     if (devFixture === "worst") return WORST_CASE_MARKETS;
     if (devFixture === "empty") return [];
-    const hasTicks =
-      Boolean(liveSpotPrices.BTC) ||
-      Boolean(liveSpotPrices.ETH) ||
-      Boolean(liveSpotPrices.SOL) ||
-      Boolean(liveSpotPrices.GOLD);
-    if (!hasTicks) return markets;
-
-    return markets.map((m) => {
-      if (m.isOnchain || m.liveFeed.kind !== "tokens") return m;
-      const binding = detectMarketSpotBinding(m);
-      if (!binding || !binding.secondary) return m;
-      const pTick = liveSpotPrices[binding.primary];
-      const sTick = liveSpotPrices[binding.secondary];
-      if (!pTick || !sTick) return m;
-
-      const liveYesProb = computeLiveSprintYesProb(pTick, sTick, m.yesProb);
-      return {
-        ...m,
-        yesProb: liveYesProb,
-        liveFeed: {
-          ...m.liveFeed,
-          assetA: {
-            ...m.liveFeed.assetA,
-            priceUsd: pTick.price,
-            changePct: pTick.change24hPct ?? m.liveFeed.assetA.changePct,
-          },
-          assetB: {
-            ...m.liveFeed.assetB,
-            priceUsd: sTick.price,
-            changePct: sTick.change24hPct ?? m.liveFeed.assetB.changePct,
-          },
-        },
-      };
-    });
-  }, [devFixture, liveSpotPrices, markets]);
+    return markets;
+  }, [devFixture, markets]);
 
   const effectiveHiddenDevnetCount =
     devFixture === "worst" || devFixture === "empty" ? 0 : hiddenDevnetCount;
@@ -1500,7 +1264,6 @@ export function KindredApp() {
         {!activeMarket && activeTab === "earn" ? (
           <EarnView
             markets={displayMarkets}
-            liveSpotPrices={liveSpotPrices}
             onOpenArena={handleOpenArena}
             onBrowseMarkets={handleGoMarkets}
             onRefreshMarkets={() => void handleManualRefresh()}
@@ -1523,8 +1286,6 @@ export function KindredApp() {
           <div className="space-y-5">
             {/* Live Real-Time WebSocket Spot Tape (BTC · ETH · SOL · GOLD) */}
             <LiveTickerBar
-              prices={liveSpotPrices}
-              wsConnected={wsConnected}
               onSelectSymbol={(sym) => {
                 setSearchQuery(sym);
                 setFilter("all");
@@ -1536,7 +1297,6 @@ export function KindredApp() {
               <TrendingSpotlight
                 playlist={heroPlaylist}
                 network={network}
-                liveSpotPrices={liveSpotPrices}
                 positions={positions}
                 freeCalls={freeCalls}
                 streakStats={streakStats}
@@ -1798,7 +1558,6 @@ export function KindredApp() {
                 <MicroMarketsStrip
                   markets={microMarkets}
                   freeCalls={freeCalls}
-                  liveSpotPrices={liveSpotPrices}
                   onOpenArena={handleOpenArena}
                 />
               )}
@@ -1810,7 +1569,6 @@ export function KindredApp() {
                 rangePairs.length > 0)) && (
               <RangeTicketPanel
                 markets={displayMarkets}
-                liveSpotPrices={liveSpotPrices}
                 onOpenArena={handleOpenArena}
                 onExecutedRange={handleExecutedRange}
               />
@@ -2139,13 +1897,7 @@ export function KindredApp() {
                   return (
                     <LivePriceChart
                       symbol={spotBinding.primary}
-                      tick={liveSpotPrices[spotBinding.primary]}
                       secondarySymbol={spotBinding.secondary}
-                      secondaryTick={
-                        spotBinding.secondary
-                          ? liveSpotPrices[spotBinding.secondary]
-                          : undefined
-                      }
                       targetPrice={spotBinding.targetPrice}
                     />
                   );
@@ -2242,12 +1994,7 @@ export function KindredApp() {
   );
 }
 
-/* ===================== COOL ARCHITECTURAL EXCHANGE: HERO + GALLERY CARDS ===================== */
-function formatPayoutMultiplier(prob: number): string {
-  const safe = Math.min(0.99, Math.max(0.01, prob));
-  return `${(1 / safe).toFixed(2)}×`;
-}
-
+/* ===================== COOL ARCHITECTURAL EXCHANGE: HERO THEATER ===================== */
 function HeroProbabilityChart({
   history,
   currentProb,
@@ -2782,7 +2529,6 @@ function HeroSportsStage({
 function TrendingSpotlight({
   playlist,
   network,
-  liveSpotPrices,
   positions,
   freeCalls,
   streakStats,
@@ -2792,7 +2538,6 @@ function TrendingSpotlight({
 }: {
   playlist: LobbyMarketItem[];
   network: SolanaNetwork;
-  liveSpotPrices: LiveSpotPriceMap;
   positions: UserPosition[];
   freeCalls: FreePredictionCall[];
   streakStats: StreakStats;
@@ -2826,6 +2571,8 @@ function TrendingSpotlight({
   const [showAllRows, setShowAllRows] = useState<boolean>(false);
   const [heroView, setHeroView] = useState<"stage" | "curve">("stage");
   const [streamPlaying, setStreamPlaying] = useState<boolean>(false);
+  const [slideAutoPlay, setSlideAutoPlay] = useState<boolean>(true);
+  const [isHeroHovered, setIsHeroHovered] = useState<boolean>(false);
   const [railTab, setRailTab] = useState<"channels" | "bet">("channels");
   const [quickSide, setQuickSide] = useState<"YES" | "NO">("YES");
   const [quickStake, setQuickStake] = useState<number>(25);
@@ -2848,8 +2595,46 @@ function TrendingSpotlight({
     getServerHostname
   );
 
-  const item =
-    playlist.find((entry) => entry.id === selectedItemId) ?? playlist[0];
+  const activeSlideIndex = Math.max(
+    0,
+    playlist.findIndex((entry) => entry.id === selectedItemId)
+  );
+  const item = playlist[activeSlideIndex] ?? playlist[0];
+
+  const slideshowActive =
+    slideAutoPlay &&
+    !isHeroHovered &&
+    railTab === "channels" &&
+    !streamPlaying &&
+    playlist.length > 1;
+
+  const goSlide = useCallback(
+    (delta: number) => {
+      if (playlist.length <= 1) return;
+      const nextIdx =
+        (activeSlideIndex + delta + playlist.length) % playlist.length;
+      setSelectedItemId(playlist[nextIdx].id);
+      setSelectedRowId(null);
+      setShowAllRows(false);
+      setHeroView("stage");
+      setStreamPlaying(false);
+    },
+    [activeSlideIndex, playlist]
+  );
+
+  useEffect(() => {
+    if (!slideshowActive) return;
+    const timer = setInterval(() => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
+      goSlide(1);
+    }, 7_000);
+    return () => clearInterval(timer);
+  }, [slideshowActive, goSlide]);
 
   const isGroup = item.kind === "group";
   const visibleRows =
@@ -3054,10 +2839,92 @@ function TrendingSpotlight({
   return (
     <section
       aria-label="Live broadcast theater"
+      onMouseEnter={() => setIsHeroHovered(true)}
+      onMouseLeave={() => setIsHeroHovered(false)}
       className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px] gap-4 items-stretch"
     >
-      {/* LEFT: Twitch-Style Edge-to-Edge Broadcast Theater + Below-Player Channel Bar */}
+      {/* LEFT: Twitch-Style Edge-to-Edge Broadcast Theater + Slideshow Controls */}
       <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-hairline)] overflow-hidden flex flex-col justify-between min-w-0">
+        {/* Segmented Hero Slideshow Progress Bar + Controls */}
+        {playlist.length > 1 && (
+          <div className="px-3.5 py-2 bg-[var(--op1-screen)] border-b border-[var(--op1-border)] flex items-center gap-3">
+            <div
+              className="flex items-center gap-1.5 flex-1 min-w-0"
+              role="tablist"
+              aria-label="Featured slideshow channels"
+            >
+              {playlist.map((entry, idx) => {
+                const isActive = idx === activeSlideIndex;
+                const isPast = idx < activeSlideIndex;
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    aria-label={`Slide ${idx + 1} of ${playlist.length}`}
+                    onClick={() => {
+                      setSelectedItemId(entry.id);
+                      setSelectedRowId(null);
+                      setShowAllRows(false);
+                      setHeroView("stage");
+                      setStreamPlaying(false);
+                    }}
+                    className="h-2.5 flex-1 flex items-center group focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)] rounded-full"
+                  >
+                    <span className="w-full h-1 rounded-full bg-[var(--op1-grid)] overflow-hidden block">
+                      {isActive ? (
+                        <span
+                          key={`${entry.id}-${slideshowActive ? "run" : "hold"}`}
+                          className={`block h-full w-full rounded-full bg-[var(--yes)] ${
+                            slideshowActive ? "hero-slide-progress" : ""
+                          }`}
+                        />
+                      ) : isPast ? (
+                        <span className="block h-full w-full rounded-full bg-[var(--yes)]/45" />
+                      ) : null}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0 font-mono-num text-[12px] text-[var(--ink-muted)]">
+              <span className="pr-1">
+                {activeSlideIndex + 1}/{playlist.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => goSlide(-1)}
+                aria-label="Previous featured market"
+                className="btn-crisp h-6 w-6 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSlideAutoPlay((v) => !v)}
+                aria-label={slideAutoPlay ? "Pause slideshow" : "Play slideshow"}
+                title={slideAutoPlay ? "Pause slideshow" : "Resume slideshow"}
+                className="btn-crisp h-6 w-6 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+              >
+                {slideAutoPlay ? (
+                  <Pause className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />
+                ) : (
+                  <Play className="w-3 h-3 ml-0.5" strokeWidth={1.75} aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => goSlide(1)}
+                aria-label="Next featured market"
+                className="btn-crisp h-6 w-6 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] inline-flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+              >
+                <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
         {/* TOP FULL-BLEED VIEWPORT (Video / 2D Stadium / Live Curve) */}
         {showingStage && streamEmbedUrl ? (
           <div className="relative w-full h-72 sm:h-96 bg-[#06080c] overflow-hidden">
@@ -3176,18 +3043,12 @@ function TrendingSpotlight({
 
             {(() => {
               const heroSpotBinding = detectMarketSpotBinding(activeMarket);
-              if (heroSpotBinding && liveSpotPrices[heroSpotBinding.primary]) {
+              if (heroSpotBinding) {
                 return (
                   <LivePriceChart
                     compact
                     symbol={heroSpotBinding.primary}
-                    tick={liveSpotPrices[heroSpotBinding.primary]}
                     secondarySymbol={heroSpotBinding.secondary}
-                    secondaryTick={
-                      heroSpotBinding.secondary
-                        ? liveSpotPrices[heroSpotBinding.secondary]
-                        : undefined
-                    }
                     targetPrice={heroSpotBinding.targetPrice}
                   />
                 );
@@ -3846,531 +3707,5 @@ function TrendingSpotlight({
         )}
       </aside>
     </section>
-  );
-}
-
-function MicroMarketsStrip({
-  markets,
-  freeCalls,
-  liveSpotPrices,
-  onOpenArena,
-}: {
-  markets: KindredMarket[];
-  freeCalls: FreePredictionCall[];
-  liveSpotPrices: LiveSpotPriceMap;
-  onOpenArena: (id: string, side?: "YES" | "NO", stakeUsdc?: number) => void;
-}) {
-  return (
-    <section
-      aria-label="Micro-markets 5m to 15m"
-      className="border-t border-[var(--border-hairline)] pt-6 space-y-4"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <h2 className="font-display text-base font-semibold text-[var(--ink-primary)] text-balance">
-            Micro-markets
-          </h2>
-          <Op1BoxTag tone="emerald" dot>
-            5m–15m Tape
-          </Op1BoxTag>
-          <span className="text-[13px] text-[var(--ink-muted)] font-mono-num">
-            Rolling · Same-feed settlement
-          </span>
-        </div>
-        <span className="text-[13px] text-[var(--ink-muted)] font-mono-num">
-          Min 300s <span className="whitespace-nowrap">pm-AMM</span> compliant
-        </span>
-      </div>
-
-      <div
-        className={`grid gap-4 ${
-          markets.length === 1
-            ? "grid-cols-1"
-            : markets.length === 2
-              ? "grid-cols-1 sm:grid-cols-2"
-              : markets.length === 3
-                ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-                : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
-        }`}
-      >
-        {markets.map((m) => {
-          const prob = safeProb(m.yesProb, 0.5);
-          const pct = Math.round(prob * 100);
-          const yesMult = formatPayoutMultiplier(prob);
-          const noMult = formatPayoutMultiplier(1 - prob);
-          const tokenFeed = m.liveFeed.kind === "tokens" ? m.liveFeed : null;
-          const windowTag = m.isOnchain
-            ? "On-chain micro"
-            : m.categoryLabel || "5m micro";
-          const microVol = formatHonestVolume(m);
-          const isClosingSoon = m.remainingSec > 0 && m.remainingSec <= 60;
-          const elapsedFrac = Math.min(
-            1,
-            Math.max(
-              0.04,
-              1 - safeNumber(m.remainingSec, 0) / Math.max(1, safeNumber(m.totalDurationSec, 300))
-            )
-          );
-          const activeCall = freeCalls.find(
-            (c) => c.marketId === m.id && c.status === "open"
-          );
-
-          return (
-            <article
-              key={m.id}
-              className={`bg-[var(--bg-surface)] rounded-2xl border p-4 flex flex-col justify-between gap-3.5 transition-colors duration-150 ${
-                isClosingSoon
-                  ? "border-[var(--no-border)] hover:border-[var(--no)]"
-                  : "border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
-              }`}
-            >
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <MarketAvatar market={m} size="sm" />
-                    <h3 className="text-sm font-semibold text-[var(--ink-primary)] leading-snug min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => onOpenArena(m.id)}
-                        className="text-left w-full truncate hover:text-[var(--yes-text)] transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
-                      >
-                        {tokenFeed ? (
-                          <span translate="no">
-                            {tokenFeed.assetA.symbol} vs {tokenFeed.assetB.symbol}
-                          </span>
-                        ) : (
-                          getShortMarketTitle(m)
-                        )}
-                      </button>
-                    </h3>
-                  </div>
-                  <Op1TapeReelClock
-                    compact
-                    countdown={formatCountdown(m.remainingSec)}
-                    urgent={isClosingSoon}
-                    progress01={elapsedFrac}
-                    className="shrink-0"
-                  />
-                </div>
-
-                <div className="flex items-center justify-between gap-2 text-[13px] font-mono-num text-[var(--ink-muted)]">
-                  <span className="truncate inline-flex items-center gap-1.5">
-                    <span>{windowTag}</span>
-                    {activeCall && (
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[12px] leading-none font-medium ${
-                          activeCall.side === "YES"
-                            ? "bg-[var(--yes-muted)] text-[var(--yes-text)]"
-                            : "bg-[var(--no-muted)] text-[var(--no-text)]"
-                        }`}
-                      >
-                        Called {activeCall.side === "YES" ? "Yes" : "No"}
-                      </span>
-                    )}
-                  </span>
-                  <span
-                    title={microVol.tooltip}
-                    className={`shrink-0 whitespace-nowrap ${
-                      microVol.isMuted
-                        ? "text-[var(--ink-muted)]"
-                        : "text-[var(--ink-secondary)] font-medium"
-                    }`}
-                  >
-                    {microVol.value}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[13px] text-[var(--ink-secondary)] truncate font-mono-num min-w-0">
-                    {tokenFeed ? (
-                      (() => {
-                        const symA = tokenFeed.assetA.symbol.toUpperCase() as LiveAssetSymbol;
-                        const liveA = liveSpotPrices[symA];
-                        const flashA =
-                          liveA?.direction === "up"
-                            ? "tick-flash-up"
-                            : liveA?.direction === "down"
-                              ? "tick-flash-down"
-                              : "";
-                        return (
-                          <span className="inline-flex items-center gap-1.5">
-                            <span translate="no">{tokenFeed.assetA.symbol}</span>
-                            {liveA ? (
-                              <span
-                                key={`micro-${m.id}-${liveA.tickSeq}`}
-                                className={`font-semibold text-[var(--ink-primary)] ${flashA}`}
-                              >
-                                {formatLiveSpotPrice(symA, liveA.price)}
-                              </span>
-                            ) : (
-                              <span>
-                                {tokenFeed.assetA.changePct >= 0 ? "+" : ""}
-                                {tokenFeed.assetA.changePct.toFixed(1)}%
-                              </span>
-                            )}
-                            <span className="text-[var(--ink-muted)]">vs</span>
-                            <span translate="no">{tokenFeed.assetB.symbol}</span>
-                          </span>
-                        );
-                      })()
-                    ) : (
-                      getLiveContextLine(m)
-                    )}
-                  </p>
-                  {tokenFeed && (
-                    <LiveMiniSparkline
-                      tick={
-                        liveSpotPrices[
-                          tokenFeed.assetA.symbol.toUpperCase() as LiveAssetSymbol
-                        ]
-                      }
-                      width={52}
-                      height={18}
-                    />
-                  )}
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                <Op1LedMeter
-                  level={prob}
-                  segments={16}
-                  tone={isClosingSoon ? "coral" : "emerald"}
-                  orientation="horizontal"
-                  ariaLabel={`Yes probability ${pct} percent`}
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onOpenArena(m.id, "YES")}
-                    className="btn-crisp h-9 rounded-full bg-[var(--yes-muted)] hover:bg-[#22c55e]/25 border border-[var(--yes-border)] text-[var(--yes-text)] px-3 text-[13px] font-medium inline-flex items-center justify-between gap-1 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
-                  >
-                    <span>Yes {pct}%</span>
-                    <span className="font-mono-num">{yesMult}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenArena(m.id, "NO")}
-                    className="btn-crisp h-9 rounded-full bg-[var(--no-muted)] hover:bg-[#f43f5e]/24 border border-[var(--no-border)] text-[var(--no-text)] px-3 text-[13px] font-medium inline-flex items-center justify-between gap-1 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
-                  >
-                    <span>No</span>
-                    <span className="font-mono-num">{noMult}</span>
-                  </button>
-                </div>
-              </div>
-            </article>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-/* ===================== MULTI-OPTION EVENT CARD (GALLERY WHITE) ===================== */
-function MultiOptionEventCard({
-  event,
-  network,
-  rank,
-  onOpenArena,
-}: {
-  event: MultiOptionEventItem;
-  network: SolanaNetwork;
-  rank?: number;
-  onOpenArena: (id: string, side?: "YES" | "NO") => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const visibleRows = expanded ? event.rows : event.rows.slice(0, 4);
-  const hiddenCount = Math.max(0, event.rows.length - visibleRows.length);
-  const volDisplay =
-    event.totalVolumeUsdc > 0 && event.totalVolumeUsdc < 1000
-      ? formatUsdPrecise(event.totalVolumeUsdc)
-      : formatCompactUsd(event.totalVolumeUsdc);
-
-  return (
-    <article className="terminal-panel rounded-2xl hover:border-[var(--border-strong)] p-5 flex flex-col gap-3.5 transition-colors duration-150">
-      {/* Asset Avatar + Title + Quiet Metadata */}
-      <div className="flex items-start gap-3 min-w-0">
-        <AssetBadge asset={event.asset} size="md" />
-        <div className="space-y-1 min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-2">
-            <h2
-              title={event.title}
-              className="font-display text-base font-semibold text-[var(--ink-primary)] leading-snug line-clamp-2 break-words text-balance"
-            >
-              {event.title}
-            </h2>
-            {rank !== undefined && (
-              <span className="font-mono-num text-[13px] font-semibold text-[var(--yes-text)] bg-[var(--yes-muted)] border border-[var(--yes-border)] rounded-full px-2 py-0.5 shrink-0 leading-none">
-                #{rank}
-              </span>
-            )}
-          </div>
-          <div className="flex items-center justify-between gap-2 text-[13px] text-[var(--ink-muted)] font-mono-num min-w-0">
-            <span className="truncate">
-              {event.isOnchain ? "On-chain" : "Multi-option"} · {event.rows.length}{" "}
-              pools
-            </span>
-            <span
-              title="Combined USDC collateral vault across all expiry pools in this event"
-              className="shrink-0 whitespace-nowrap text-[var(--ink-secondary)] font-medium"
-            >
-              {event.isOnchain ? `Vault ${volDisplay}` : `Vol ${volDisplay}`}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Multi-Option Rows (No Nested Interactive Controls) */}
-      <div className="divide-y divide-[var(--border-hairline)]/70">
-        {visibleRows.map((row) => {
-          const prob = safeProb(row.market.yesProb, 0.5);
-          const pct = Math.round(prob * 100);
-          const yesMult = formatPayoutMultiplier(prob);
-          const noMult = formatPayoutMultiplier(1 - prob);
-          const compactLabel = formatCompactOptionLabel(row.shortLabel);
-          return (
-            <div
-              key={row.market.id}
-              className="py-2 first:pt-0.5 last:pb-0.5 flex items-center justify-between gap-2"
-            >
-              <button
-                type="button"
-                title={row.market.question}
-                onClick={() => onOpenArena(row.market.id)}
-                className="flex items-center justify-between gap-2 min-w-0 flex-1 text-left rounded-lg py-1 px-1.5 -mx-1.5 hover:bg-[var(--bg-hover)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
-              >
-                <span className="text-sm font-medium text-[var(--ink-primary)] truncate min-w-0 flex-1">
-                  {compactLabel}
-                </span>
-                <span className="font-mono-num text-sm font-semibold text-[var(--ink-primary)] shrink-0">
-                  {pct}%
-                </span>
-              </button>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  title={`Buy Yes at ${(prob * 100).toFixed(1)}¢ (${yesMult})`}
-                  onClick={() => onOpenArena(row.market.id, "YES")}
-                  className="btn-crisp h-8 px-2.5 rounded-full bg-[var(--yes-muted)] hover:bg-[#22c55e]/25 border border-[var(--yes-border)] text-[var(--yes-text)] font-mono-num text-[13px] font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
-                >
-                  Yes {yesMult}
-                </button>
-                <button
-                  type="button"
-                  title={`Buy No at ${((1 - prob) * 100).toFixed(1)}¢ (${noMult})`}
-                  onClick={() => onOpenArena(row.market.id, "NO")}
-                  className="btn-crisp h-8 px-2.5 rounded-full bg-[var(--no-muted)] hover:bg-[#f43f5e]/24 border border-[var(--no-border)] text-[var(--no-text)] font-mono-num text-[13px] font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
-                >
-                  No {noMult}
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Unified Footer */}
-      <div className="mt-auto flex items-center justify-between gap-2 pt-2.5 border-t border-[var(--border-hairline)] text-[13px] font-mono-num text-[var(--ink-muted)]">
-        {hiddenCount > 0 || expanded ? (
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] font-sans font-medium rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
-          >
-            <span>
-              {expanded ? "Show fewer" : `+${hiddenCount} more outcomes`}
-            </span>
-            <ChevronDown
-              className={`w-3.5 h-3.5 transition-transform duration-150 ${
-                expanded ? "rotate-180" : ""
-              }`}
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-          </button>
-        ) : (
-          <span>Closes in {formatCountdown(event.soonestRemainingSec)}</span>
-        )}
-
-        {event.isOnchain && event.rows[0]?.market.onchainMarketPda && (
-          <a
-            href={solscanAccountUrl(
-              event.rows[0].market.onchainMarketPda,
-              event.rows[0].market.onchainNetwork ?? network
-            )}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--accent-primary)] transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
-          >
-            <span>Solscan</span>
-            <ExternalLink
-              className="w-3.5 h-3.5"
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-          </a>
-        )}
-      </div>
-    </article>
-  );
-}
-
-/* ===================== GALLERY WHITE SINGLE MARKET CARD ===================== */
-function MarketCard({
-  market,
-  network,
-  rank,
-  onOpenArena,
-}: {
-  market: KindredMarket;
-  network: SolanaNetwork;
-  rank?: number;
-  onOpenArena: (id: string, side?: "YES" | "NO") => void;
-}) {
-  const prob = safeProb(market.yesProb, 0.5);
-  const yesPctWhole = Math.round(prob * 100);
-  const yesCents = (prob * 100).toFixed(1);
-  const noCents = ((1 - prob) * 100).toFixed(1);
-  const yesMult = formatPayoutMultiplier(prob);
-  const noMult = formatPayoutMultiplier(1 - prob);
-  const volMeta = formatHonestVolume(market);
-  const sourceTag = market.isOnchain
-    ? "On-chain"
-    : market.externalRef
-      ? `${market.league || market.categoryLabel} · Poly`
-      : market.league || market.categoryLabel;
-  const contextLine = getLiveContextLine(market);
-
-  return (
-    <article className="terminal-panel rounded-2xl hover:border-[var(--border-strong)] p-5 flex flex-col justify-between gap-4 transition-colors duration-150">
-      {/* 1. Asset/Team Avatar + Title + Quiet Metadata */}
-      <div className="space-y-3 min-w-0">
-        <div className="flex items-start gap-3 min-w-0">
-          <MarketAvatar market={market} size="md" />
-          <div className="space-y-1.5 min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-2">
-              <h2
-                title={market.question}
-                className="font-display text-base font-semibold text-[var(--ink-primary)] leading-snug break-words text-balance"
-              >
-                <button
-                  type="button"
-                  onClick={() => onOpenArena(market.id)}
-                  className="text-left w-full line-clamp-2 hover:text-[var(--yes-text)] transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
-                >
-                  {market.question}
-                </button>
-              </h2>
-              {rank !== undefined && (
-                <span className="font-mono-num text-[13px] font-semibold text-[var(--yes-text)] bg-[var(--yes-muted)] border border-[var(--yes-border)] rounded-full px-2 py-0.5 shrink-0 leading-none">
-                  #{rank}
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between gap-2 text-[13px] text-[var(--ink-muted)] font-mono-num min-w-0">
-              <span className="truncate">
-                {sourceTag}
-                {!market.isOnchain ? " · Paper" : ""}
-              </span>
-              <span className="whitespace-nowrap shrink-0">
-                {market.status === "vault"
-                  ? "Upcoming"
-                  : formatCountdown(market.remainingSec)}
-              </span>
-            </div>
-
-            {!market.isOnchain && (
-              <p
-                title={contextLine}
-                className="font-mono-num text-[13px] text-[var(--ink-secondary)] truncate"
-              >
-                {contextLine}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* 2. Architectural OP-1 Percentage Readout + Volume */}
-        <div className="flex items-baseline justify-between gap-2 min-w-0">
-          <div className="op1-numeral font-light text-3xl text-[#f4f7fa]">
-            {yesPctWhole}
-            <span className="text-sm font-light text-[#4ade80] ml-0.5">
-              %
-            </span>
-          </div>
-
-          <span
-            title={volMeta.tooltip}
-            className={`font-mono-num text-[13px] truncate ${
-              volMeta.isMuted
-                ? "text-[var(--ink-muted)]"
-                : "text-[var(--ink-secondary)] font-medium"
-            }`}
-          >
-            {volMeta.value}
-          </span>
-        </div>
-      </div>
-
-      {/* 3. Sleek Proportional Bar + Emerald/Rose Binary Pills + Unified Footer */}
-      <div className="space-y-3">
-        <div
-          className="h-1.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden"
-          aria-hidden="true"
-        >
-          <div
-            className="h-full rounded-full bg-[var(--yes)]"
-            style={{ width: `${yesPctWhole}%` }}
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            title={`Buy Yes at ${yesCents}¢ (${yesMult} payout)`}
-            onClick={() => onOpenArena(market.id, "YES")}
-            className="btn-crisp h-10 rounded-full bg-[var(--yes-muted)] hover:bg-[#22c55e]/25 border border-[var(--yes-border)] text-[var(--yes-text)] px-3.5 text-sm font-medium inline-flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
-          >
-            <span>Yes</span>
-            <span className="font-mono-num text-[13px]">{yesMult}</span>
-          </button>
-
-          <button
-            type="button"
-            title={`Buy No at ${noCents}¢ (${noMult} payout)`}
-            onClick={() => onOpenArena(market.id, "NO")}
-            className="btn-crisp h-10 rounded-full bg-[var(--no-muted)] hover:bg-[#f43f5e]/24 border border-[var(--no-border)] text-[var(--no-text)] px-3.5 text-sm font-medium inline-flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
-          >
-            <span>No</span>
-            <span className="font-mono-num text-[13px]">{noMult}</span>
-          </button>
-        </div>
-
-        {market.isOnchain && market.onchainMarketPda && (
-          <div className="pt-2.5 border-t border-[var(--border-hairline)] flex items-center justify-between gap-2 text-[13px] font-mono-num text-[var(--ink-muted)]">
-            <span className="whitespace-nowrap">Solana pm-AMM</span>
-            <a
-              href={solscanAccountUrl(
-                market.onchainMarketPda,
-                market.onchainNetwork ?? network
-              )}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={`View ${market.onchainMarketPda} on Solscan`}
-              className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--accent-primary)] transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
-            >
-              <span>Solscan</span>
-              <ExternalLink
-                className="w-3.5 h-3.5"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-            </a>
-          </div>
-        )}
-      </div>
-    </article>
   );
 }

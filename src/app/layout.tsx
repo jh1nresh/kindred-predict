@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Space_Grotesk } from "next/font/google";
 import { KindredWalletProvider } from "@/components/KindredWalletProvider";
+import { buildRootMetadata } from "@/lib/seo/metadata";
+import { buildKindredJsonLdGraph } from "@/lib/seo/structured-data";
 import "./globals.css";
 
 const inter = Inter({
@@ -19,11 +21,8 @@ const spaceGrotesk = Space_Grotesk({
   adjustFontFallback: true,
 });
 
-export const metadata: Metadata = {
-  title: "Kindred | Solana Binary pm-AMM Prediction Terminal",
-  description:
-    "Continuous-time binary prediction markets, zero-liquidation range corridors, and yield-backed pm-AMM liquidity vaults on Solana.",
-};
+export const metadata: Metadata = buildRootMetadata();
+const KINDRED_JSON_LD = JSON.stringify(buildKindredJsonLdGraph());
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -44,6 +43,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <link rel="preconnect" href="https://i.ytimg.com" />
         <link rel="preconnect" href="https://coin-images.coingecko.com" />
         <link rel="preconnect" href="https://a.espncdn.com" />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: KINDRED_JSON_LD }}
+        />
       </head>
       <body className="min-h-full flex flex-col bg-[var(--bg-void)] text-[var(--ink-primary)] selection:bg-[var(--yes-muted)] selection:text-[var(--yes-text)]">
         <a
