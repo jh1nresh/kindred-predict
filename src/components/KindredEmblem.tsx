@@ -1,17 +1,15 @@
 import React, { useId } from "react";
 
 /**
- * Y2K Cyber-Chrome × Kindred Duality Emblem
- * Inspired by League of Legends' Mark of the Kindred (interlocking Lamb & Wolf
- * eternal spiral), reimagined in liquid Y2K chrome & OP-1 OLED phosphor tones
- * to represent binary YES / NO equilibrium on a continuous pm-AMM curve.
+ * Minimalist Y2K Chrome × Kindred Duality Emblem
+ * Distilled interlocking Lamb (brushed chrome + calm circle) and Wolf
+ * (cyber-cyan/emerald + sharp diamond) dual-spiral inside a sleek OLED bevel.
  */
 export function KindredEmblem({ className = "w-7 h-7" }: { className?: string }) {
   const uid = useId().replace(/:/g, "");
-  const chromeBevelId = `k-bevel-${uid}`;
-  const lambChromeId = `k-lamb-${uid}`;
-  const wolfCyanId = `k-wolf-${uid}`;
-  const orbitGlintId = `k-orbit-${uid}`;
+  const bevelId = `k-bv-${uid}`;
+  const lambId = `k-lm-${uid}`;
+  const wolfId = `k-wf-${uid}`;
 
   return (
     <svg
@@ -22,33 +20,23 @@ export function KindredEmblem({ className = "w-7 h-7" }: { className?: string })
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id={chromeBevelId} x1="4" y1="3" x2="40" y2="41" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#ffffff" />
-          <stop offset="36%" stopColor="#cbd5e1" />
-          <stop offset="70%" stopColor="#475569" />
-          <stop offset="100%" stopColor="#e2e8f0" />
+        <linearGradient id={bevelId} x1="5" y1="4" x2="39" y2="40" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.9" />
+          <stop offset="45%" stopColor="#94a3b8" stopOpacity="0.55" />
+          <stop offset="100%" stopColor="#dce6f2" stopOpacity="0.82" />
         </linearGradient>
-        {/* Lamb: luminous liquid brushed chrome */}
-        <linearGradient id={lambChromeId} x1="8" y1="8" x2="34" y2="29" gradientUnits="userSpaceOnUse">
+        <linearGradient id={lambId} x1="10" y1="9" x2="33" y2="27" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#ffffff" />
-          <stop offset="52%" stopColor="#dce6f2" />
+          <stop offset="60%" stopColor="#dce6f2" />
           <stop offset="100%" stopColor="#93c5fd" />
         </linearGradient>
-        {/* Wolf: cyber-cyan to phosphor emerald chrome */}
-        <linearGradient id={wolfCyanId} x1="36" y1="16" x2="10" y2="36" gradientUnits="userSpaceOnUse">
+        <linearGradient id={wolfId} x1="34" y1="17" x2="11" y2="35" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#38bdf8" />
           <stop offset="55%" stopColor="#34d399" />
           <stop offset="100%" stopColor="#4ade80" />
         </linearGradient>
-        {/* Subtle Y2K orbital chrome highlight */}
-        <linearGradient id={orbitGlintId} x1="4" y1="32" x2="40" y2="12" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.65" />
-          <stop offset="50%" stopColor="#ffffff" stopOpacity="0.22" />
-          <stop offset="100%" stopColor="#4ade80" stopOpacity="0.7" />
-        </linearGradient>
       </defs>
 
-      {/* Recessed OLED hardware chassis with Y2K liquid-chrome bevel */}
       <rect
         x="3.5"
         y="3.5"
@@ -56,53 +44,23 @@ export function KindredEmblem({ className = "w-7 h-7" }: { className?: string })
         height="37"
         rx="11.5"
         fill="#07090d"
-        stroke={`url(#${chromeBevelId})`}
-        strokeWidth="1.5"
+        stroke={`url(#${bevelId})`}
+        strokeWidth="1.25"
       />
 
-      {/* Thin Y2K diagonal orbital hairline behind the dual spiral */}
-      <ellipse
-        cx="22"
-        cy="22"
-        rx="18.2"
-        ry="6.4"
-        transform="rotate(-28 22 22)"
-        stroke={`url(#${orbitGlintId})`}
-        strokeWidth="1.15"
+      {/* Lamb: brushed liquid-chrome swirl + calm obsidian circle */}
+      <path
+        d="M33.4 14.4C29.4 9.0 19.6 8.0 13.8 12.2C9.0 15.6 8.3 22.1 11.4 26.8C13.6 29.1 17.6 28.1 19.6 24.5C20.9 22.1 21.5 18.8 24.2 16.6C26.7 14.6 30.2 14.2 33.4 14.4Z"
+        fill={`url(#${lambId})`}
       />
+      <circle cx="15.2" cy="18.2" r="1.8" fill="#07090d" />
 
-      {/* Lamb Swirl (Upper-Left): smooth luminous brushed-chrome crescent tapering into a razor cyber-tail */}
+      {/* Wolf: cyber-cyan/emerald swirl + sharp obsidian diamond */}
       <path
-        d="M34.8 14.2C30.6 7.8 19.6 6.6 13.0 11.2C7.6 15.0 6.8 22.4 10.2 27.6C12.6 30.2 17.2 29.0 19.4 25.0C20.8 22.4 21.4 18.8 24.4 16.4C27.2 14.2 31.2 13.8 34.8 14.2Z"
-        fill={`url(#${lambChromeId})`}
+        d="M10.6 29.6C14.6 35.0 24.4 36.0 30.2 31.8C35.0 28.4 35.7 21.9 32.6 17.2C30.4 14.9 26.4 15.9 24.4 19.5C23.1 21.9 22.5 25.2 19.8 27.4C17.3 29.4 13.8 29.8 10.6 29.6Z"
+        fill={`url(#${wolfId})`}
       />
-      {/* Lamb Mask Eye: calm curved obsidian slit */}
-      <path
-        d="M12.2 18.9C13.6 17.0 16.2 16.5 17.8 17.8C16.4 19.7 13.8 20.1 12.2 18.9Z"
-        fill="#07090d"
-      />
-
-      {/* Wolf Swirl (Lower-Right): interlocking cyber-cyan/emerald crescent chasing Lamb in eternal duality */}
-      <path
-        d="M9.2 29.8C13.4 36.2 24.4 37.4 31.0 32.8C36.4 29.0 37.2 21.6 33.8 16.4C31.4 13.8 26.8 15.0 24.6 19.0C23.2 21.6 22.6 25.2 19.6 27.6C16.8 29.8 12.8 30.2 9.2 29.8Z"
-        fill={`url(#${wolfCyanId})`}
-      />
-      {/* Wolf Mask Eye: angular obsidian slit with glowing white-chrome spark */}
-      <path
-        d="M26.2 26.2L29.1 23.7L31.9 25.0L28.9 27.3L26.2 26.2Z"
-        fill="#07090d"
-      />
-      <circle cx="29.1" cy="25.5" r="0.95" fill="#ffffff" />
-
-      {/* Central Y2K 4-point cyber-star spark in the negative-space S-channel */}
-      <path
-        d="M22 19.3L22.7 21.3L24.7 22L22.7 22.7L22 24.7L21.3 22.7L19.3 22L21.3 21.3L22 19.3Z"
-        fill="#ffffff"
-      />
-
-      {/* Y2K orbital satellite glints */}
-      <circle cx="36.2" cy="14.2" r="1.35" fill="#4ade80" />
-      <circle cx="7.8" cy="29.8" r="1.25" fill="#38bdf8" />
+      <path d="M28.8 23.7L30.9 25.8L28.8 27.9L26.7 25.8Z" fill="#07090d" />
     </svg>
   );
 }
