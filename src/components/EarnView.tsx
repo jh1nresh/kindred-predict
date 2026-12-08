@@ -43,12 +43,17 @@ import {
   Op1WaterfallSurface,
   Op1YieldSchematic,
 } from "./Op1Primitives";
+import {
+  RangeTicketPanel,
+  type RangeTicketPanelProps,
+} from "./RangeTicketPanel";
 
 export interface EarnViewProps {
   markets: KindredMarket[];
   onOpenArena: (marketId: string, side?: "YES" | "NO") => void;
   onBrowseMarkets?: () => void;
   onRefreshMarkets?: () => void;
+  onExecutedRange?: RangeTicketPanelProps["onExecutedRange"];
 }
 
 interface PoolDepositStatus {
@@ -101,6 +106,7 @@ export function EarnView({
   onOpenArena,
   onBrowseMarkets,
   onRefreshMarkets,
+  onExecutedRange,
 }: EarnViewProps) {
   const {
     authenticated,
@@ -350,8 +356,9 @@ export function EarnView({
           </div>
           <p className="text-sm text-[var(--ink-secondary)] mt-1">
             Provide direct on-chain liquidity to active{" "}
-            <span translate="no">$PREDICT</span> pm-AMM pools or model the V2{" "}
-            <span translate="no">kLP</span> yield-backed vault architecture.
+            <span translate="no">$PREDICT</span> pm-AMM pools, model the V2{" "}
+            <span translate="no">kLP</span> yield-backed vault, or trade
+            zero-liquidation structured range corridors.
           </p>
         </div>
 
@@ -1246,6 +1253,13 @@ export function EarnView({
           </div>
         )}
       </section>
+
+      {/* Structured Yield Products — Zero-Liquidation Binary Range Corridors */}
+      <RangeTicketPanel
+        markets={markets}
+        onOpenArena={onOpenArena}
+        onExecutedRange={onExecutedRange}
+      />
     </div>
   );
 }

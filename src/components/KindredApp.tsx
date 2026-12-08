@@ -1449,6 +1449,7 @@ export function KindredApp() {
             onOpenArena={handleOpenArena}
             onBrowseMarkets={handleGoMarkets}
             onRefreshMarkets={() => void handleManualRefresh()}
+            onExecutedRange={handleExecutedRange}
           />
         ) : !activeMarket && activeTab === "portfolio" ? (
           <PortfolioView
@@ -2741,6 +2742,7 @@ function TrendingSpotlight({
   const [railTab, setRailTab] = useState<"channels" | "bet">("channels");
   const [quickSide, setQuickSide] = useState<"YES" | "NO">("YES");
   const [quickStake, setQuickStake] = useState<number>(25);
+  const [quickStakeInput, setQuickStakeInput] = useState<string>("25");
   const [quickSubmitting, setQuickSubmitting] = useState<boolean>(false);
   const [quickFeedback, setQuickFeedback] = useState<{
     marketId: string;
@@ -3525,9 +3527,51 @@ function TrendingSpotlight({
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[13px] text-[var(--ink-muted)]">
-                  <span>Quick stake</span>
+                  <label htmlFor="hero-quick-stake-input">Quick stake</label>
                   <span className="font-mono-num text-[var(--ink-primary)]">
                     ${quickStake} USDC
+                  </span>
+                </div>
+                <div className="relative">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono-num text-sm text-[var(--ink-muted)]"
+                  >
+                    $
+                  </span>
+                  <input
+                    id="hero-quick-stake-input"
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={quickStakeInput}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (!/^\d*(?:\.\d{0,2})?$/.test(raw)) return;
+                      setQuickStakeInput(raw);
+                      const parsed = Number.parseFloat(raw);
+                      if (Number.isFinite(parsed) && parsed > 0) {
+                        setQuickStake(Math.min(100_000, parsed));
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = Number.parseFloat(quickStakeInput);
+                      const clamped =
+                        Number.isFinite(parsed) && parsed >= 0.5
+                          ? Math.min(100_000, Math.round(parsed * 100) / 100)
+                          : quickStake;
+                      setQuickStake(clamped);
+                      setQuickStakeInput(String(clamped));
+                    }}
+                    placeholder="25"
+                    aria-label="Custom stake in USDC"
+                    className="w-full h-9 rounded-lg bg-[#090b0f] border border-[var(--border-hairline)] focus:border-[var(--accent-primary)]/70 pl-7 pr-14 font-mono-num text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/60 focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/25 transition-colors duration-150"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono-num text-[13px] text-[var(--ink-muted)]"
+                  >
+                    USDC
                   </span>
                 </div>
                 <div className="grid grid-cols-4 gap-1.5">
@@ -3536,7 +3580,10 @@ function TrendingSpotlight({
                       key={amt}
                       type="button"
                       aria-pressed={quickStake === amt}
-                      onClick={() => setQuickStake(amt)}
+                      onClick={() => {
+                        setQuickStake(amt);
+                        setQuickStakeInput(String(amt));
+                      }}
                       className={`btn-crisp h-9 rounded-lg border font-mono-num text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 ${
                         quickStake === amt
                           ? "bg-[var(--cta-bg)] border-[var(--cta-bg)] text-[var(--cta-ink)]"
