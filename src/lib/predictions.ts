@@ -77,33 +77,63 @@ export function computeStreakStats(calls: FreePredictionCall[]): StreakStats {
   let openCount = 0;
   let wonCount = 0;
   let lostCount = 0;
-  const settled: FreePredictionCall[] = [];
+  let bestStreak = 0;
+  let running = 0;
+  let prevTs = Number.NEGATIVE_INFINITY;
+  let needsSort = false;
 
-  for (const call of calls) {
+  for (let i = 0; i < calls.length; i += 1) {
+    const call = calls[i];
     if (call.status === "open") {
       openCount += 1;
-    } else if (call.status === "won") {
+      continue;
+    }
+    if (call.status !== "won" && call.status !== "lost") {
+      continue;
+    }
+
+    const ts = safeNumber(call.resolvedAtMs, safeNumber(call.createdAtMs, 0));
+    if (ts < prevTs) {
+      needsSort = true;
+    } else {
+      prevTs = ts;
+    }
+
+    if (call.status === "won") {
       wonCount += 1;
-      settled.push(call);
-    } else if (call.status === "lost") {
+      if (!needsSort) {
+        running += 1;
+        if (running > bestStreak) bestStreak = running;
+      }
+    } else {
       lostCount += 1;
-      settled.push(call);
+      if (!needsSort) {
+        running = 0;
+      }
     }
   }
 
-  settled.sort(
-    (a, b) =>
-      (a.resolvedAtMs ?? a.createdAtMs) - (b.resolvedAtMs ?? b.createdAtMs)
-  );
-
-  let bestStreak = 0;
-  let running = 0;
-  for (const call of settled) {
-    if (call.status === "won") {
-      running += 1;
-      if (running > bestStreak) bestStreak = running;
-    } else {
-      running = 0;
+  if (needsSort) {
+    const settled: { won: boolean; ts: number }[] = [];
+    for (let i = 0; i < calls.length; i += 1) {
+      const call = calls[i];
+      if (call.status === "won" || call.status === "lost") {
+        settled.push({
+          won: call.status === "won",
+          ts: safeNumber(call.resolvedAtMs, safeNumber(call.createdAtMs, 0)),
+        });
+      }
+    }
+    settled.sort((a, b) => a.ts - b.ts);
+    bestStreak = 0;
+    running = 0;
+    for (let i = 0; i < settled.length; i += 1) {
+      if (settled[i].won) {
+        running += 1;
+        if (running > bestStreak) bestStreak = running;
+      } else {
+        running = 0;
+      }
     }
   }
 
@@ -157,11 +187,18 @@ export function reconcileFreeCalls(
       yesWon = true;
     } else if (terminalNo) {
       yesWon = false;
-    } else if (market && market.liveFeed.kind === "tokens") {
+    } else if (
+      market &&
+      !market.isOnchain &&
+      market.liveFeed.kind === "tokens" &&
+      market.liveFeed.assetA.symbol !== "YES"
+    ) {
+      // Token-vs-token sprint (e.g. SOL vs ETH): compare return spread directly
       yesWon =
         safeNumber(market.liveFeed.assetA.changePct, 0) >=
         safeNumber(market.liveFeed.assetB.changePct, 0);
     } else {
+      // On-chain binary $PREDICT pools and sports/esports/poker settle on live YES probability
       yesWon = liveYes >= 0.5;
     }
 
@@ -187,10 +224,17 @@ export function buildPredictionShareUrl(params: {
   stakeUsdc?: number;
   origin?: string;
 }): string {
-  const base = (params.origin || "https://kindred.jeezlabs.io").replace(
-    /\/+$/,
-    ""
-  );
+  let base = "https://kindred.jeezlabs.io";
+  if (typeof params.origin === "string" && params.origin.trim() !== "") {
+    try {
+      const parsed = new URL(params.origin.trim());
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        base = parsed.origin;
+      }
+    } catch {
+      // Keep canonical fallback origin on malformed URLs
+    }
+  }
   const qs = new URLSearchParams({
     market: params.marketId,
     side: params.side,

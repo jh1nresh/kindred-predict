@@ -832,7 +832,7 @@ async function fetchSingleEspnLeague(
   return markets;
 }
 
-export async function fetchEspnMarkets(): Promise<{ ok: boolean; markets: KindredMarket[] }> {
+async function fetchEspnMarkets(): Promise<{ ok: boolean; markets: KindredMarket[] }> {
   const results = await Promise.allSettled(ESPN_LEAGUES.map((cfg) => fetchSingleEspnLeague(cfg)));
   const combined: KindredMarket[] = [];
   let anyOk = false;
@@ -1969,7 +1969,7 @@ function buildCuratedWsopAndEsports(): { wsop: KindredMarket; esports: KindredMa
   return { wsop, esports: [lol, buildCuratedCs2Market()] };
 }
 
-export async function fetchEsportsAndWsop(): Promise<{
+async function fetchEsportsAndWsop(): Promise<{
   ok: boolean;
   wsop: KindredMarket;
   esports: KindredMarket[];

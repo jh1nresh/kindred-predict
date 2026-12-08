@@ -222,15 +222,14 @@ const GENERIC_TEAM_WORDS = new Set([
   "black",
 ]);
 
+const NON_ASCII_RE = /[^\x00-\x7f]/;
+const NORMALIZE_PUNCT_RE = /[^a-z0-9]+/g;
+
 function normalizeText(raw: string): string {
-  return raw
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[.'’`_-]+/g, " ")
-    .replace(/[^a-z0-9\s]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const base = NON_ASCII_RE.test(raw)
+    ? raw.normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    : raw;
+  return base.toLowerCase().replace(NORMALIZE_PUNCT_RE, " ").trim();
 }
 
 function cleanOutcomeHint(raw?: string): string {
@@ -247,8 +246,12 @@ function cleanOutcomeHint(raw?: string): string {
 
 interface TeamProfile {
   exactAliases: Set<string>;
+  paddedAliases: { padded: string; score: number }[];
   codeToken?: string;
 }
+
+const NON_TEAM_OUTCOMES = new Set(["yes", "no", "over", "under", "draw", "tie"]);
+const CLUB_SUFFIX_RE = /\b(?:fc|sc|cf|ac)\b/g;
 
 function buildTeamProfile(fullName: string, hint?: string, code?: string): TeamProfile {
   const exactAliases = new Set<string>();
@@ -304,39 +307,45 @@ function buildTeamProfile(fullName: string, hint?: string, code?: string): TeamP
     }
   }
 
+  const paddedAliases: { padded: string; score: number }[] = [];
+  for (const alias of exactAliases) {
+    if (alias.length >= 4) {
+      paddedAliases.push({
+        padded: ` ${alias} `,
+        score: alias.includes(" ") ? 85 : 75,
+      });
+    }
+  }
+
   const codeNorm = code ? normalizeText(code) : "";
   return {
     exactAliases,
+    paddedAliases,
     codeToken: codeNorm.length >= 2 ? codeNorm : undefined,
   };
 }
 
-function scoreOutcomeMatch(outcomeLabel: string, profile: TeamProfile): number {
-  const norm = normalizeText(outcomeLabel);
-  if (!norm || norm === "yes" || norm === "no" || norm === "over" || norm === "under" || norm === "draw" || norm === "tie") {
-    return 0;
-  }
-
+function scoreNormalizedOutcome(
+  norm: string,
+  strippedNorm: string,
+  paddedNorm: string,
+  profile: TeamProfile
+): number {
   if (profile.exactAliases.has(norm)) {
     return 100;
   }
-
-  const words = norm.split(" ").filter(Boolean);
-  const stripped = words.filter((w) => w !== "fc" && w !== "sc" && w !== "cf" && w !== "ac");
-  const strippedNorm = stripped.join(" ");
   if (strippedNorm && profile.exactAliases.has(strippedNorm)) {
     return 95;
   }
 
-  // Multi-word outcome where one of our exact aliases matches a complete phrase boundary
-  // e.g. outcome "Portland Trail Blazers" vs alias "trail blazers" or "blazers"
+  // Exact word/phrase boundary match without RegExp compilation (norm is single-space separated [a-z0-9 ])
   let best = 0;
-  for (const alias of profile.exactAliases) {
-    if (alias.length < 4) continue;
-    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const boundaryRe = new RegExp(`(?:^|\\s)${escaped}(?:$|\\s)`);
-    if (boundaryRe.test(norm)) {
-      best = Math.max(best, alias.includes(" ") ? 85 : 75);
+  const aliases = profile.paddedAliases;
+  for (let i = 0; i < aliases.length; i += 1) {
+    const entry = aliases[i];
+    if (entry.score > best && paddedNorm.includes(entry.padded)) {
+      best = entry.score;
+      if (best === 85) break;
     }
   }
 
@@ -528,14 +537,30 @@ export function matchPolymarketRef(
     const [o0, o1] = parsed.outcomes;
     const [p0, p1] = parsed.prices;
 
+    const norm0 = normalizeText(o0);
+    if (!norm0 || NON_TEAM_OUTCOMES.has(norm0)) continue;
+    const norm1 = normalizeText(o1);
+    if (!norm1 || NON_TEAM_OUTCOMES.has(norm1)) continue;
+
+  const stripped0 = CLUB_SUFFIX_RE.test(norm0)
+      ? norm0.replace(CLUB_SUFFIX_RE, "").replace(/\s+/g, " ").trim()
+      : norm0;
+    CLUB_SUFFIX_RE.lastIndex = 0;
+    const stripped1 = CLUB_SUFFIX_RE.test(norm1)
+      ? norm1.replace(CLUB_SUFFIX_RE, "").replace(/\s+/g, " ").trim()
+      : norm1;
+    CLUB_SUFFIX_RE.lastIndex = 0;
+    const padded0 = ` ${norm0} `;
+    const padded1 = ` ${norm1} `;
+
     // Orientation A: Kindred YES team at index 0, NO team at index 1
-    const aYes = scoreOutcomeMatch(o0, yesProfile);
-    const aNo = scoreOutcomeMatch(o1, noProfile);
+    const aYes = scoreNormalizedOutcome(norm0, stripped0, padded0, yesProfile);
+    const aNo = aYes > 0 ? scoreNormalizedOutcome(norm1, stripped1, padded1, noProfile) : 0;
     const scoreA = aYes > 0 && aNo > 0 ? aYes + aNo : 0;
 
     // Orientation B: Kindred YES team at index 1, NO team at index 0 (common Polymarket Away vs. Home)
-    const bYes = scoreOutcomeMatch(o1, yesProfile);
-    const bNo = scoreOutcomeMatch(o0, noProfile);
+    const bYes = scoreNormalizedOutcome(norm1, stripped1, padded1, yesProfile);
+    const bNo = bYes > 0 ? scoreNormalizedOutcome(norm0, stripped0, padded0, noProfile) : 0;
     const scoreB = bYes > 0 && bNo > 0 ? bYes + bNo : 0;
 
     if (scoreA === 0 && scoreB === 0) continue;

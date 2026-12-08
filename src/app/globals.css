@@ -1,16 +1,17 @@
 @import "tailwindcss";
 
 :root {
-  /* Kindred Deep Obsidian Venue — Crisp Jet-Obsidian Canvas, Zero Grey Haze */
+  /* Kindred Obsidian Terminal — Institutional Solana DeFi Canvas */
   --bg-void: #090b0f;
   --bg-surface: #11141b;
   --bg-elevated: #171b24;
   --bg-subtle: #1c222d;
   --bg-hover: #212836;
 
-  /* Razor-Sharp Dark Venue Borders */
+  /* Razor-Sharp 1px Hairline Borders & Subtle Inner Sheen */
   --border-hairline: #1e2430;
   --border-strong: #2e3748;
+  --surface-sheen: rgba(255, 255, 255, 0.035);
 
   /* High-Contrast Typography Ink Ramp (WCAG AAA/AA on #090b0f & #11141b) */
   --ink-primary: #ffffff;
@@ -22,7 +23,7 @@
   --cta-hover: #e5ebf1;
   --cta-ink: #090b0f;
 
-  /* Punchy Semantic Binary Trading Tokens */
+  /* Semantic Binary pm-AMM Trading Tokens */
   --yes: #22c55e;
   --yes-hover: #16a34a;
   --yes-muted: rgba(34, 197, 94, 0.16);
@@ -35,12 +36,43 @@
   --no-border: rgba(251, 113, 133, 0.36);
   --no-text: #fb7185;
 
-  /* Electric Sky / Emerald Accents */
+  /* Electric Sky / Protocol Accents */
   --accent-primary: #38bdf8;
   --accent-primary-soft: rgba(56, 189, 248, 0.16);
   --kindred-lamb: #22c55e;
   --kindred-lamb-soft: rgba(34, 197, 94, 0.16);
   --kindred-wolf: #94a3b8;
+
+  /* Earn / kLP Yield Vault Tokens */
+  --yield-surface: #0f1716;
+  --yield-badge: #122620;
+  --yield-bg: rgba(16, 185, 129, 0.12);
+  --yield-border: rgba(52, 211, 153, 0.3);
+  --yield-border-solid: #1e3a32;
+  --yield-text: #34d399;
+  --yield-caution-bg: #1f1a11;
+  --yield-caution-muted: rgba(245, 158, 11, 0.14);
+  --yield-caution-border: rgba(251, 191, 36, 0.32);
+  --yield-caution-text: #fbbf24;
+
+  /* Zero-Liquidation Range Corridor Tokens */
+  --range-surface: #0e1722;
+  --range-accent: #38bdf8;
+  --range-muted: rgba(56, 189, 248, 0.14);
+  --range-border: rgba(56, 189, 248, 0.34);
+  --range-border-solid: #1e3a54;
+  --range-text: #7dd3fc;
+  --range-floor-bg: #171b24;
+  --range-win-bg: rgba(34, 197, 94, 0.16);
+
+  /* Any-Token Jupiter Zap Currency Pill Tokens */
+  --zap-surface: #151423;
+  --zap-accent: #a78bfa;
+  --zap-muted: rgba(167, 139, 250, 0.14);
+  --zap-border: rgba(167, 139, 250, 0.34);
+  --zap-border-solid: #2e2a4a;
+  --zap-text: #c4b5fd;
+  --zap-route-bg: #111b22;
 
   /* Compatibility Aliases */
   --hw-shell: #11141b;
@@ -157,14 +189,18 @@ a,
   background-color: var(--bg-surface);
   color: var(--ink-primary);
   border: 1px solid var(--border-hairline);
-  box-shadow: 0 12px 36px rgba(4, 8, 12, 0.42);
+  box-shadow:
+    inset 0 1px 0 var(--surface-sheen),
+    0 12px 36px rgba(4, 8, 12, 0.42);
 }
 
 .hw-card {
   background-color: var(--bg-surface);
   color: var(--ink-primary);
   border: 1px solid var(--border-hairline);
-  box-shadow: 0 2px 8px rgba(4, 8, 12, 0.24);
+  box-shadow:
+    inset 0 1px 0 var(--surface-sheen),
+    0 2px 8px rgba(4, 8, 12, 0.24);
   transition:
     transform 150ms var(--ease-out),
     border-color 150ms var(--ease-out),
@@ -174,14 +210,57 @@ a,
 
 .hw-card:hover {
   border-color: var(--border-strong);
-  background-color: #1c262c;
+  background-color: var(--bg-elevated);
   transform: translateY(-2px);
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 10px 28px rgba(4, 8, 14, 0.42);
+}
+
+/* Institutional Financial-Terminal Surface Primitives */
+.terminal-panel {
+  background-color: var(--bg-surface);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-hairline);
+  box-shadow: inset 0 1px 0 var(--surface-sheen);
+}
+
+.yield-card {
+  background-color: var(--yield-surface);
+  color: var(--ink-primary);
+  border: 1px solid var(--yield-border);
+  box-shadow:
+    inset 0 1px 0 rgba(52, 211, 153, 0.08),
+    0 10px 28px rgba(4, 10, 8, 0.36);
+}
+
+.corridor-badge {
+  background-color: var(--range-surface);
+  color: var(--range-text);
+  border: 1px solid var(--range-border);
+  font-variant-numeric: tabular-nums;
+}
+
+.zap-pill {
+  background-color: var(--zap-surface);
+  color: var(--zap-text);
+  border: 1px solid var(--zap-border);
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 140ms var(--ease-out),
+    border-color 140ms var(--ease-out),
+    color 140ms var(--ease-out);
+}
+
+.zap-pill:hover {
+  background-color: var(--zap-muted);
+  border-color: var(--zap-accent);
+  color: var(--ink-primary);
 }
 
 .hw-led-lit {
   background-color: var(--yes);
-  box-shadow: 0 0 6px rgba(5, 150, 105, 0.32);
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.4);
 }
 
 button:focus-visible,
@@ -293,12 +372,12 @@ tr[tabindex="0"]:focus-visible {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd2df;
+  background: var(--border-strong);
   border-radius: 3px;
 }
 
 @media (hover: hover) and (pointer: fine) {
   ::-webkit-scrollbar-thumb:hover {
-    background: #94a3b8;
+    background: var(--ink-muted);
   }
 }

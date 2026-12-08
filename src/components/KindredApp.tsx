@@ -9,7 +9,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
-import { ArrowLeft, ArrowUpRight, CheckCircle2, ChevronDown, ExternalLink, Flame, Loader2, Play, Radio, RefreshCw, Search, TrendingUp, Zap } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CheckCircle2, ChevronDown, ExternalLink, Flame, Layers, Loader2, Play, Radio, RefreshCw, Search, TrendingUp, Zap } from "lucide-react";
 import {
   KindredMarket,
 } from "@/data/markets";
@@ -55,6 +55,11 @@ import {
   solscanTxUrl,
   type SolanaNetwork,
 } from "@/lib/solana-config";
+import {
+  detectRangePairs,
+  type RangePair,
+  type RangeTicketQuote,
+} from "@/lib/range-ticket";
 import { parseStreamEmbedUrl } from "@/lib/streams";
 import type { EspnSummaryResponse, LiveMarketsResponse } from "@/lib/live-feeds";
 import { TopNav } from "./TopNav";
@@ -63,6 +68,8 @@ import { ArenaCharts } from "./ArenaCharts";
 import { TradeTicket, UserPosition } from "./TradeTicket";
 import { CreateMarketModal } from "./CreateMarketModal";
 import { PortfolioView } from "./PortfolioView";
+import { EarnView } from "./EarnView";
+import { RangeTicketPanel } from "./RangeTicketPanel";
 import { ShareSlipButton } from "./ShareSlipButton";
 import { AssetBadge, MarketAvatar, TeamBadge } from "./MarketAvatar";
 import { useKindredWallet } from "./KindredWalletProvider";
@@ -70,13 +77,10 @@ import { useKindredWallet } from "./KindredWalletProvider";
 type FilterKey =
   | "all"
   | "trending"
+  | "range"
   | "onchain"
   | "micro"
   | "live_sports"
-  | "NBA"
-  | "NHL"
-  | "NFL"
-  | "tokens"
   | "poker"
   | "esports"
   | "vault";
@@ -107,21 +111,6 @@ interface OnchainMarketsApiResponse {
   count?: number;
   ok?: boolean;
   updatedAt?: string;
-}
-
-function matchesLeagueFilter(
-  market: KindredMarket,
-  league: "NBA" | "NHL" | "NFL"
-): boolean {
-  if (market.league === league) return true;
-  if (market.categoryLabel.toUpperCase().includes(league)) return true;
-  if (
-    market.liveFeed.kind === "sports" &&
-    market.liveFeed.league.toUpperCase().includes(league)
-  ) {
-    return true;
-  }
-  return false;
 }
 
 function mergeIncomingMarkets(
@@ -342,185 +331,126 @@ function getServerCuratorMode(): boolean {
   return false;
 }
 
-const POSITIONS_STORAGE_KEY = "kindred_positions_v1";
-const EMPTY_POSITIONS: UserPosition[] = [];
-const positionListeners = new Set<() => void>();
-let cachedPositionsRaw: string | null = null;
-let cachedPositionsParsed: UserPosition[] = EMPTY_POSITIONS;
+function createLocalListStore<T>(
+  storageKey: string,
+  isItem: (value: unknown) => value is T
+) {
+  const empty: T[] = [];
+  const listeners = new Set<() => void>();
+  let cachedRaw: string | null = null;
+  let cachedParsed: T[] = empty;
 
-function subscribePositions(callback: () => void) {
-  positionListeners.add(callback);
-  if (typeof window !== "undefined") {
-    window.addEventListener("storage", callback);
-  }
-  return () => {
-    positionListeners.delete(callback);
+  const subscribe = (callback: () => void) => {
+    listeners.add(callback);
     if (typeof window !== "undefined") {
-      window.removeEventListener("storage", callback);
+      window.addEventListener("storage", callback);
+    }
+    return () => {
+      listeners.delete(callback);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("storage", callback);
+      }
+    };
+  };
+
+  const getClient = (): T[] => {
+    if (typeof window === "undefined") return empty;
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw === cachedRaw) return cachedParsed;
+      cachedRaw = raw;
+      if (!raw) {
+        cachedParsed = empty;
+        return empty;
+      }
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) {
+        cachedParsed = empty;
+        return empty;
+      }
+      cachedParsed = parsed.filter(isItem);
+      return cachedParsed;
+    } catch {
+      return empty;
     }
   };
+
+  const write = (next: T[]) => {
+    cachedParsed = next;
+    if (typeof window !== "undefined") {
+      try {
+        if (next.length === 0) {
+          cachedRaw = null;
+          window.localStorage.removeItem(storageKey);
+        } else {
+          const serialized = JSON.stringify(next);
+          cachedRaw = serialized;
+          window.localStorage.setItem(storageKey, serialized);
+        }
+      } catch {
+        // Keep in-memory update when storage is unavailable
+      }
+    }
+    listeners.forEach((listener) => listener());
+  };
+
+  return { subscribe, getClient, getServer: () => empty, write };
 }
 
-function getClientPositions(): UserPosition[] {
-  if (typeof window === "undefined") return EMPTY_POSITIONS;
-  try {
-    const raw = window.localStorage.getItem(POSITIONS_STORAGE_KEY);
-    if (raw === cachedPositionsRaw) return cachedPositionsParsed;
-    cachedPositionsRaw = raw;
-    if (!raw) {
-      cachedPositionsParsed = EMPTY_POSITIONS;
-      return EMPTY_POSITIONS;
-    }
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      cachedPositionsParsed = EMPTY_POSITIONS;
-      return EMPTY_POSITIONS;
-    }
-    const valid = parsed.filter(
-      (p): p is UserPosition =>
-        Boolean(p) &&
-        typeof p.marketId === "string" &&
-        typeof p.question === "string" &&
-        (p.side === "YES" || p.side === "NO") &&
-        typeof p.shares === "number" &&
-        Number.isFinite(p.shares) &&
-        typeof p.costUsdc === "number" &&
-        Number.isFinite(p.costUsdc) &&
-        typeof p.avgPrice === "number" &&
-        Number.isFinite(p.avgPrice)
+const positionsStore = createLocalListStore<UserPosition>(
+  "kindred_positions_v1",
+  (p): p is UserPosition => {
+    const rec = p as Record<string, unknown> | null;
+    return (
+      Boolean(rec) &&
+      typeof rec?.marketId === "string" &&
+      typeof rec?.question === "string" &&
+      (rec?.side === "YES" || rec?.side === "NO") &&
+      typeof rec?.shares === "number" &&
+      Number.isFinite(rec.shares) &&
+      typeof rec?.costUsdc === "number" &&
+      Number.isFinite(rec.costUsdc) &&
+      typeof rec?.avgPrice === "number" &&
+      Number.isFinite(rec.avgPrice)
     );
-    cachedPositionsParsed = valid;
-    return valid;
-  } catch {
-    return EMPTY_POSITIONS;
   }
-}
-
-function getServerPositions(): UserPosition[] {
-  return EMPTY_POSITIONS;
-}
+);
 
 function appendStoredPosition(position: UserPosition) {
-  const prev = getClientPositions();
-  const next = [position, ...prev];
-  cachedPositionsParsed = next;
-  if (typeof window !== "undefined") {
-    try {
-      const serialized = JSON.stringify(next);
-      cachedPositionsRaw = serialized;
-      window.localStorage.setItem(POSITIONS_STORAGE_KEY, serialized);
-    } catch {
-      // Keep in-memory update even if storage is unavailable
-    }
-  }
-  positionListeners.forEach((listener) => listener());
+  positionsStore.write([position, ...positionsStore.getClient()]);
 }
 
 function clearStoredPaperPositions() {
-  const prev = getClientPositions();
-  const next = prev.filter((p) => Boolean(p.isOnchain));
-  cachedPositionsParsed = next;
-  if (typeof window !== "undefined") {
-    try {
-      if (next.length === 0) {
-        cachedPositionsRaw = null;
-        window.localStorage.removeItem(POSITIONS_STORAGE_KEY);
-      } else {
-        const serialized = JSON.stringify(next);
-        cachedPositionsRaw = serialized;
-        window.localStorage.setItem(POSITIONS_STORAGE_KEY, serialized);
-      }
-    } catch {
-      // Keep in-memory update even if storage is unavailable
-    }
-  }
-  positionListeners.forEach((listener) => listener());
+  positionsStore.write(
+    positionsStore.getClient().filter((p) => Boolean(p.isOnchain))
+  );
 }
 
-const EMPTY_FREE_CALLS: FreePredictionCall[] = [];
-const freeCallListeners = new Set<() => void>();
-let cachedFreeCallsRaw: string | null = null;
-let cachedFreeCallsParsed: FreePredictionCall[] = EMPTY_FREE_CALLS;
-
-function subscribeFreeCalls(callback: () => void) {
-  freeCallListeners.add(callback);
-  if (typeof window !== "undefined") {
-    window.addEventListener("storage", callback);
-  }
-  return () => {
-    freeCallListeners.delete(callback);
-    if (typeof window !== "undefined") {
-      window.removeEventListener("storage", callback);
-    }
-  };
-}
-
-function getClientFreeCalls(): FreePredictionCall[] {
-  if (typeof window === "undefined") return EMPTY_FREE_CALLS;
-  try {
-    const raw = window.localStorage.getItem(FREE_CALLS_STORAGE_KEY);
-    if (raw === cachedFreeCallsRaw) return cachedFreeCallsParsed;
-    cachedFreeCallsRaw = raw;
-    if (!raw) {
-      cachedFreeCallsParsed = EMPTY_FREE_CALLS;
-      return EMPTY_FREE_CALLS;
-    }
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      cachedFreeCallsParsed = EMPTY_FREE_CALLS;
-      return EMPTY_FREE_CALLS;
-    }
-    const valid = parsed.filter(
-      (c): c is FreePredictionCall =>
-        Boolean(c) &&
-        typeof c.id === "string" &&
-        typeof c.marketId === "string" &&
-        typeof c.question === "string" &&
-        (c.side === "YES" || c.side === "NO") &&
-        typeof c.entryProb === "number" &&
-        Number.isFinite(c.entryProb) &&
-        typeof c.createdAtMs === "number" &&
-        typeof c.expiresAtMs === "number" &&
-        (c.status === "open" || c.status === "won" || c.status === "lost")
+const freeCallsStore = createLocalListStore<FreePredictionCall>(
+  FREE_CALLS_STORAGE_KEY,
+  (c): c is FreePredictionCall => {
+    const rec = c as Record<string, unknown> | null;
+    return (
+      Boolean(rec) &&
+      typeof rec?.id === "string" &&
+      typeof rec?.marketId === "string" &&
+      typeof rec?.question === "string" &&
+      (rec?.side === "YES" || rec?.side === "NO") &&
+      typeof rec?.entryProb === "number" &&
+      Number.isFinite(rec.entryProb) &&
+      typeof rec?.createdAtMs === "number" &&
+      typeof rec?.expiresAtMs === "number" &&
+      (rec?.status === "open" || rec?.status === "won" || rec?.status === "lost")
     );
-    cachedFreeCallsParsed = valid;
-    return valid;
-  } catch {
-    return EMPTY_FREE_CALLS;
   }
-}
-
-function getServerFreeCalls(): FreePredictionCall[] {
-  return EMPTY_FREE_CALLS;
-}
-
-function writeFreeCalls(next: FreePredictionCall[]) {
-  cachedFreeCallsParsed = next;
-  if (typeof window !== "undefined") {
-    try {
-      if (next.length === 0) {
-        cachedFreeCallsRaw = null;
-        window.localStorage.removeItem(FREE_CALLS_STORAGE_KEY);
-      } else {
-        const serialized = JSON.stringify(next);
-        cachedFreeCallsRaw = serialized;
-        window.localStorage.setItem(FREE_CALLS_STORAGE_KEY, serialized);
-      }
-    } catch {
-      // Keep in-memory state when storage is unavailable
-    }
-  }
-  freeCallListeners.forEach((listener) => listener());
-}
+);
 
 function appendFreeCall(call: FreePredictionCall) {
-  const prev = getClientFreeCalls();
-  // Keep latest 50 calls to stay lightweight
-  writeFreeCalls([call, ...prev].slice(0, 50));
+  freeCallsStore.write([call, ...freeCallsStore.getClient()].slice(0, 50));
 }
 
 function clearStoredFreeCalls() {
-  writeFreeCalls([]);
+  freeCallsStore.write([]);
 }
 
 function getClientDeepLinkMarketId(): string | null {
@@ -561,7 +491,7 @@ export function KindredApp() {
     items: OnchainOutcomeHolding[];
   } | null>(null);
   const [customMarkets, setCustomMarkets] = useState<KindredMarket[]>([]);
-  const [activeTab, setActiveTab] = useState<"markets" | "portfolio">("markets");
+  const [activeTab, setActiveTab] = useState<"markets" | "earn" | "portfolio">("markets");
   const [activeMarketId, setActiveMarketId] = useState<string | null>(null);
   const [dismissedDeepLink, setDismissedDeepLink] = useState<boolean>(false);
   const [selectedSideOverride, setSelectedSideOverride] = useState<"YES" | "NO" | null>(null);
@@ -594,14 +524,14 @@ export function KindredApp() {
   const effectiveInitialStake = initialStakeOverride ?? deepLinkStake ?? undefined;
   const setSelectedSide = (side: "YES" | "NO") => setSelectedSideOverride(side);
   const storedPositions = useSyncExternalStore(
-    subscribePositions,
-    getClientPositions,
-    getServerPositions
+    positionsStore.subscribe,
+    positionsStore.getClient,
+    positionsStore.getServer
   );
   const freeCalls = useSyncExternalStore(
-    subscribeFreeCalls,
-    getClientFreeCalls,
-    getServerFreeCalls
+    freeCallsStore.subscribe,
+    freeCallsStore.getClient,
+    freeCallsStore.getServer
   );
   const streakStats = useMemo(() => computeStreakStats(freeCalls), [freeCalls]);
   const devFixture = useSyncExternalStore(
@@ -986,7 +916,6 @@ export function KindredApp() {
         onchainTvlUsdc: 0,
         onchainCount: 0,
         dex24hVolUsdc: 0,
-        polyRefVolUsdc: 0,
       };
     }
     const onchainList = displayMarkets.filter((m) => m.isOnchain);
@@ -1003,7 +932,6 @@ export function KindredApp() {
     // Sum unique Major-3 CoinGecko Solana DEX 24h pool volumes without double-counting shared assets (e.g. SOL)
     const uniqueAssetDexVol = new Map<string, number>();
     let fallbackDexMax = 0;
-    let polyRefVolUsdc = 0;
 
     for (const m of displayMarkets) {
       if (m.dataSource === "coingecko" && m.liveFeed.kind === "tokens") {
@@ -1021,9 +949,6 @@ export function KindredApp() {
           fallbackDexMax = m.volumeUsdc;
         }
       }
-      if (!m.isOnchain && m.externalRef?.volumeUsd && m.externalRef.volumeUsd > 0) {
-        polyRefVolUsdc += m.externalRef.volumeUsd;
-      }
     }
 
     const dex24hVolUsdc =
@@ -1035,17 +960,18 @@ export function KindredApp() {
       onchainTvlUsdc,
       onchainCount: onchainList.length,
       dex24hVolUsdc,
-      polyRefVolUsdc,
     };
   }, [effectiveActiveMarketId, displayMarkets]);
+
+  const rangePairs = useMemo(
+    () => detectRangePairs(displayMarkets, { onchainOnly: true }),
+    [displayMarkets]
+  );
 
   const availableCategoryCounts = useMemo(() => {
     let trending = 0;
     let micro = 0;
     let liveSports = 0;
-    let liveNba = 0;
-    let liveNhl = 0;
-    let liveNfl = 0;
     let poker = 0;
     let esports = 0;
     let vault = 0;
@@ -1061,9 +987,6 @@ export function KindredApp() {
       if (isMicroMarket(m)) micro += 1;
       if (m.category === "sports" && m.status === "live") {
         liveSports += 1;
-        if (matchesLeagueFilter(m, "NBA")) liveNba += 1;
-        if (matchesLeagueFilter(m, "NHL")) liveNhl += 1;
-        if (matchesLeagueFilter(m, "NFL")) liveNfl += 1;
       }
       if (m.category === "poker") poker += 1;
       if (m.category === "esports") esports += 1;
@@ -1071,24 +994,20 @@ export function KindredApp() {
     }
     return {
       trending,
+      range: rangePairs.length,
       micro,
       liveSports,
-      liveNba,
-      liveNhl,
-      liveNfl,
       poker,
       esports,
       vault,
     };
-  }, [displayMarkets]);
+  }, [displayMarkets, rangePairs.length]);
 
   const effectiveFilter: FilterKey = useMemo(() => {
     if (filter === "trending" && availableCategoryCounts.trending === 0) return "all";
+    if (filter === "range" && availableCategoryCounts.range === 0) return "all";
     if (filter === "micro" && availableCategoryCounts.micro === 0) return "all";
     if (filter === "live_sports" && availableCategoryCounts.liveSports === 0) return "all";
-    if (filter === "NBA" && availableCategoryCounts.liveNba === 0) return "all";
-    if (filter === "NHL" && availableCategoryCounts.liveNhl === 0) return "all";
-    if (filter === "NFL" && availableCategoryCounts.liveNfl === 0) return "all";
     if (filter === "poker" && availableCategoryCounts.poker === 0) return "all";
     if (filter === "esports" && availableCategoryCounts.esports === 0) return "all";
     if (filter === "vault" && availableCategoryCounts.vault === 0) return "all";
@@ -1096,7 +1015,7 @@ export function KindredApp() {
   }, [filter, availableCategoryCounts]);
 
   const filteredMarkets = useMemo(() => {
-    if (effectiveActiveMarketId) return [];
+    if (effectiveActiveMarketId || effectiveFilter === "range") return [];
     const q = searchQuery.trim().toLowerCase();
     return displayMarkets.filter((m) => {
       if (effectiveFilter === "all" || effectiveFilter === "trending") {
@@ -1125,30 +1044,6 @@ export function KindredApp() {
         return false;
       }
       if (effectiveFilter === "vault" && m.status !== "vault") return false;
-      if (
-        effectiveFilter === "NBA" &&
-        !(m.status === "live" && matchesLeagueFilter(m, "NBA"))
-      ) {
-        return false;
-      }
-      if (
-        effectiveFilter === "NHL" &&
-        !(m.status === "live" && matchesLeagueFilter(m, "NHL"))
-      ) {
-        return false;
-      }
-      if (
-        effectiveFilter === "NFL" &&
-        !(m.status === "live" && matchesLeagueFilter(m, "NFL"))
-      ) {
-        return false;
-      }
-      if (
-        effectiveFilter === "tokens" &&
-        (m.category !== "tokens" || Boolean(m.isOnchain))
-      ) {
-        return false;
-      }
       if (
         (effectiveFilter === "poker" || effectiveFilter === "esports") &&
         m.category !== effectiveFilter
@@ -1310,10 +1205,10 @@ export function KindredApp() {
     if (freeCalls.length === 0 || displayMarkets.length === 0) return;
     const byId = new Map(displayMarkets.map((m) => [m.id, m]));
     const checkNow = () => {
-      const latest = getClientFreeCalls();
+      const latest = freeCallsStore.getClient();
       const updated = reconcileFreeCalls(latest, byId, Date.now());
       if (updated !== latest) {
-        writeFreeCalls(updated);
+        freeCallsStore.write(updated);
       }
     };
     checkNow();
@@ -1369,10 +1264,57 @@ export function KindredApp() {
     setActiveTab("markets");
   };
 
+  const handleGoEarn = () => {
+    setDismissedDeepLink(true);
+    setActiveMarketId(null);
+    setActiveTab("earn");
+  };
+
   const handleGoPortfolio = () => {
     setDismissedDeepLink(true);
     setActiveMarketId(null);
     setActiveTab("portfolio");
+  };
+
+  const handleExecutedRange = ({
+    pair,
+    quote,
+    txSignature,
+  }: {
+    pair: RangePair;
+    quote: RangeTicketQuote;
+    txSignature: string;
+  }) => {
+    const legNetwork = pair.network ?? network;
+    tradedMarketIdsRef.current.add(pair.lowMarket.id);
+    tradedMarketIdsRef.current.add(pair.highMarket.id);
+
+    appendStoredPosition({
+      id: `${txSignature}-low`,
+      marketId: pair.lowMarket.id,
+      question: pair.lowMarket.question,
+      side: "YES",
+      shares: quote.lowLegQuote.sharesOut,
+      costUsdc: quote.legLowUsdc,
+      avgPrice: quote.lowLegQuote.avgPrice,
+      isOnchain: true,
+      txSignature,
+      network: legNetwork,
+    });
+    appendStoredPosition({
+      id: `${txSignature}-high`,
+      marketId: pair.highMarket.id,
+      question: pair.highMarket.question,
+      side: "NO",
+      shares: quote.highLegQuote.sharesOut,
+      costUsdc: quote.legHighUsdc,
+      avgPrice: quote.highLegQuote.avgPrice,
+      isOnchain: true,
+      txSignature,
+      network: legNetwork,
+    });
+
+    void fetchOnchainMarkets(network);
   };
 
   const handleExecuteTradeForMarket = (
@@ -1468,17 +1410,20 @@ export function KindredApp() {
     setSelectedSide("YES");
   };
 
-  const topNavActiveView = activeMarket
+  const topNavActiveView: "lobby" | "earn" | "portfolio" | "arena" = activeMarket
     ? "arena"
-    : activeTab === "portfolio"
-      ? "portfolio"
-      : "lobby";
+    : activeTab === "earn"
+      ? "earn"
+      : activeTab === "portfolio"
+        ? "portfolio"
+        : "lobby";
 
   return (
     <div className="min-h-dvh flex flex-col">
       <TopNav
         activeView={topNavActiveView}
         onGoMarkets={handleGoMarkets}
+        onGoEarn={handleGoEarn}
         onGoPortfolio={handleGoPortfolio}
         positionCount={positions.length}
         searchQuery={searchQuery}
@@ -1491,7 +1436,14 @@ export function KindredApp() {
         id="main-content"
         className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6"
       >
-        {!activeMarket && activeTab === "portfolio" ? (
+        {!activeMarket && activeTab === "earn" ? (
+          <EarnView
+            markets={displayMarkets}
+            onOpenArena={handleOpenArena}
+            onBrowseMarkets={handleGoMarkets}
+            onRefreshMarkets={() => void handleManualRefresh()}
+          />
+        ) : !activeMarket && activeTab === "portfolio" ? (
           <PortfolioView
             positions={positions}
             freeCalls={freeCalls}
@@ -1528,25 +1480,35 @@ export function KindredApp() {
                 className="inline-flex items-center gap-0.5 p-1 rounded-full bg-[var(--bg-elevated)] overflow-x-auto max-w-full scroll-strip"
               >
                 {[
-                  { id: "all", label: "All", count: 0, isTrending: false },
+                  { id: "all", label: "All", count: 0, icon: null as "flame" | "range" | null },
                   ...(availableCategoryCounts.trending > 0
                     ? [
                         {
                           id: "trending",
                           label: "Trending",
                           count: availableCategoryCounts.trending,
-                          isTrending: true,
+                          icon: "flame" as const,
                         },
                       ]
                     : []),
-                  { id: "onchain", label: "On-chain", count: onchainCount, isTrending: false },
+                  ...(availableCategoryCounts.range > 0
+                    ? [
+                        {
+                          id: "range",
+                          label: "Range",
+                          count: availableCategoryCounts.range,
+                          icon: "range" as const,
+                        },
+                      ]
+                    : []),
+                  { id: "onchain", label: "On-chain", count: onchainCount, icon: null },
                   ...(availableCategoryCounts.micro > 0
                     ? [
                         {
                           id: "micro",
                           label: "5m–15m Micro",
                           count: availableCategoryCounts.micro,
-                          isTrending: false,
+                          icon: null,
                         },
                       ]
                     : []),
@@ -1556,7 +1518,7 @@ export function KindredApp() {
                           id: "live_sports",
                           label: "Live sports",
                           count: availableCategoryCounts.liveSports,
-                          isTrending: false,
+                          icon: null,
                         },
                       ]
                     : []),
@@ -1566,7 +1528,7 @@ export function KindredApp() {
                           id: "poker",
                           label: "WSOP Poker",
                           count: availableCategoryCounts.poker,
-                          isTrending: false,
+                          icon: null,
                         },
                       ]
                     : []),
@@ -1576,7 +1538,7 @@ export function KindredApp() {
                           id: "esports",
                           label: "Esports",
                           count: availableCategoryCounts.esports,
-                          isTrending: false,
+                          icon: null,
                         },
                       ]
                     : []),
@@ -1586,7 +1548,7 @@ export function KindredApp() {
                           id: "vault",
                           label: "Upcoming",
                           count: availableCategoryCounts.vault,
-                          isTrending: false,
+                          icon: null,
                         },
                       ]
                     : []),
@@ -1601,15 +1563,28 @@ export function KindredApp() {
                       onClick={() => setFilter(item.id as FilterKey)}
                       className={`btn-crisp h-9 sm:h-8 px-3.5 rounded-full text-sm font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40 ${
                         isActive
-                          ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs"
+                          ? item.icon === "range"
+                            ? "corridor-badge shadow-xs"
+                            : "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs"
                           : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                       }`}
                     >
-                      {item.isTrending && (
+                      {item.icon === "flame" && (
                         <Flame
                           className={`w-3.5 h-3.5 ${
                             isActive
                               ? "text-[var(--yes-text)]"
+                              : "text-[var(--ink-muted)]"
+                          }`}
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      )}
+                      {item.icon === "range" && (
+                        <Layers
+                          className={`w-3.5 h-3.5 ${
+                            isActive
+                              ? "text-[var(--range-text)]"
                               : "text-[var(--ink-muted)]"
                           }`}
                           strokeWidth={1.75}
@@ -1621,7 +1596,9 @@ export function KindredApp() {
                         <span
                           className={`font-mono-num text-[13px] ${
                             isActive
-                              ? "text-[var(--ink-secondary)]"
+                              ? item.icon === "range"
+                                ? "text-[var(--range-text)]"
+                                : "text-[var(--ink-secondary)]"
                               : "text-[var(--ink-muted)]"
                           }`}
                         >
@@ -1721,7 +1698,7 @@ export function KindredApp() {
             </div>
 
             {effectiveFilter === "trending" && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--ink-secondary)] bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-2xl px-4 py-3">
+              <div className="terminal-panel flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--ink-secondary)] rounded-2xl px-4 py-3">
                 <div className="inline-flex items-center gap-2">
                   <Flame className="w-4 h-4 text-[var(--yes-text)] shrink-0" strokeWidth={1.75} aria-hidden="true" />
                   <span>
@@ -1735,7 +1712,7 @@ export function KindredApp() {
             )}
 
             {effectiveFilter === "vault" && (
-              <p className="text-sm text-[var(--ink-secondary)] bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-2xl px-4 py-3 leading-relaxed">
+              <p className="terminal-panel text-sm text-[var(--ink-secondary)] rounded-2xl px-4 py-3 leading-relaxed">
                 Live continuous-score sports automatically promote to the main Lobby once tip-off begins, where dynamic{" "}
                 <span className="whitespace-nowrap">pm-AMM</span> liquidity decay shines.
               </p>
@@ -1751,9 +1728,21 @@ export function KindredApp() {
                 />
               )}
 
+            {/* Zero-Liquidation Binary Range Corridors (Dedicated Range tab OR right below Micro strip on All view) */}
+            {((effectiveFilter === "range" && rangePairs.length > 0) ||
+              (effectiveFilter === "all" &&
+                !searchQuery.trim() &&
+                rangePairs.length > 0)) && (
+              <RangeTicketPanel
+                markets={displayMarkets}
+                onOpenArena={handleOpenArena}
+                onExecutedRange={handleExecutedRange}
+              />
+            )}
+
             {/* Scannable 3-Column Gallery Grid (Binary + Multi-Option Event Cards) */}
-            {lobbyItems.length === 0 ? (
-              <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] py-16 px-6 text-center flex flex-col items-center justify-center gap-2.5">
+            {effectiveFilter === "range" ? null : lobbyItems.length === 0 ? (
+              <section className="terminal-panel rounded-2xl py-16 px-6 text-center flex flex-col items-center justify-center gap-2.5">
                 <div className="text-base font-semibold text-[var(--ink-primary)]">
                   {!hasLoadedFeeds
                     ? "Loading live markets…"
@@ -1893,7 +1882,7 @@ export function KindredApp() {
             </div>
 
             {/* Clean Architectural Market Header (Starts Directly with H1, Metadata Below) */}
-            <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <section className="terminal-panel rounded-2xl px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div className="flex items-start gap-3.5 min-w-0 flex-1">
                 <MarketAvatar market={activeMarket} size="lg" />
                 <div className="min-w-0 flex-1 space-y-1.5">
@@ -3889,7 +3878,7 @@ function MultiOptionEventCard({
       : formatCompactUsd(event.totalVolumeUsdc);
 
   return (
-    <article className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-hairline)] hover:border-[var(--border-strong)] p-5 flex flex-col gap-3.5 transition-colors duration-150">
+    <article className="terminal-panel rounded-2xl hover:border-[var(--border-strong)] p-5 flex flex-col gap-3.5 transition-colors duration-150">
       {/* Asset Avatar + Title + Quiet Metadata */}
       <div className="flex items-start gap-3 min-w-0">
         <AssetBadge asset={event.asset} size="md" />
@@ -4045,7 +4034,7 @@ function MarketCard({
   const contextLine = getLiveContextLine(market);
 
   return (
-    <article className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-hairline)] hover:border-[var(--border-strong)] p-5 flex flex-col justify-between gap-4 transition-colors duration-150">
+    <article className="terminal-panel rounded-2xl hover:border-[var(--border-strong)] p-5 flex flex-col justify-between gap-4 transition-colors duration-150">
       {/* 1. Asset/Team Avatar + Title + Quiet Metadata */}
       <div className="space-y-3 min-w-0">
         <div className="flex items-start gap-3 min-w-0">

@@ -20,9 +20,9 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: "Kindred | Live Binary pm-AMM Prediction Exchange",
+  title: "Kindred | Solana Binary pm-AMM Prediction Terminal",
   description:
-    "Continuous-time binary prediction markets on Solana powered by dynamic Gaussian pm-AMM liquidity pools.",
+    "Continuous-time binary prediction markets, zero-liquidation range corridors, and yield-backed pm-AMM liquidity vaults on Solana.",
 };
 
 export const viewport: Viewport = {

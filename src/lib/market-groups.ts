@@ -260,19 +260,38 @@ export function evaluateOnchainCuration(
   return { keep: true, reason: "continuous diffusion asset or protocol metric" };
 }
 
+const PARSED_PRICE_CACHE_LIMIT = 512;
+const parsedPriceCache = new Map<string, ParsedPriceMarket | null>();
+
 export function parsePriceTargetQuestion(
   question: string
 ): ParsedPriceMarket | null {
   if (typeof question !== "string") return null;
-  const match = question.trim().match(PRICE_QUESTION_RE);
-  if (!match) return null;
+  const cached = parsedPriceCache.get(question);
+  if (cached !== undefined) return cached;
+
+  const trimmed = question.trim();
+  const match = trimmed.match(PRICE_QUESTION_RE);
+  if (!match) {
+    if (parsedPriceCache.size >= PARSED_PRICE_CACHE_LIMIT) {
+      parsedPriceCache.clear();
+    }
+    parsedPriceCache.set(question, null);
+    return null;
+  }
   const rawAsset = match[1];
   const operator = normalizeOperator(match[2]);
   const strikeRaw = match[3];
   const dateRaw = match[4];
 
   const strikeValue = Number.parseFloat(strikeRaw.replace(/,/g, ""));
-  if (!Number.isFinite(strikeValue) || strikeValue <= 0) return null;
+  if (!Number.isFinite(strikeValue) || strikeValue <= 0) {
+    if (parsedPriceCache.size >= PARSED_PRICE_CACHE_LIMIT) {
+      parsedPriceCache.clear();
+    }
+    parsedPriceCache.set(question, null);
+    return null;
+  }
 
   const isTitleCaseWord = rawAsset.length >= 4 && /^[A-Z][a-z]+$/.test(rawAsset);
   const asset =
@@ -280,13 +299,18 @@ export function parsePriceTargetQuestion(
       ? rawAsset.toUpperCase()
       : rawAsset[0].toUpperCase() + rawAsset.slice(1).toLowerCase();
 
-  return {
+  const result: ParsedPriceMarket = {
     asset,
     operator,
     strikeText: `$${strikeRaw}`,
     strikeValue,
     dateLabel: normalizeDateLabel(dateRaw),
   };
+  if (parsedPriceCache.size >= PARSED_PRICE_CACHE_LIMIT) {
+    parsedPriceCache.clear();
+  }
+  parsedPriceCache.set(question, result);
+  return result;
 }
 
 function getEffectiveVolume(market: KindredMarket): number {
@@ -378,29 +402,42 @@ export function groupMarketsForLobby(
     const uniqueOps = new Set(bucket.entries.map((e) => e.parsed.operator));
     const singleStrike = uniqueStrikes.size === 1 && uniqueOps.size === 1;
 
-    const rows: MultiOptionRow[] = bucket.entries
-      .map(({ market: m, parsed }) => {
-        const shortLabel = singleStrike
+    const sortedEntries = bucket.entries.toSorted((a, b) => {
+      const aTime =
+        a.market.onchainEndTs !== undefined &&
+        Number.isFinite(a.market.onchainEndTs)
+          ? a.market.onchainEndTs
+          : safeNumber(a.market.remainingSec, 0);
+      const bTime =
+        b.market.onchainEndTs !== undefined &&
+        Number.isFinite(b.market.onchainEndTs)
+          ? b.market.onchainEndTs
+          : safeNumber(b.market.remainingSec, 0);
+      return aTime - bTime || a.parsed.strikeValue - b.parsed.strikeValue;
+    });
+
+    let totalVolumeUsdc = 0;
+    let soonestRemainingSec = Number.POSITIVE_INFINITY;
+    const rows: MultiOptionRow[] = new Array(sortedEntries.length);
+
+    for (let i = 0; i < sortedEntries.length; i += 1) {
+      const { market: m, parsed } = sortedEntries[i];
+      const timeKey =
+        m.onchainEndTs !== undefined && Number.isFinite(m.onchainEndTs)
+          ? m.onchainEndTs
+          : safeNumber(m.remainingSec, 0);
+      totalVolumeUsdc += getEffectiveVolume(m);
+      const rem = Math.max(0, safeNumber(m.remainingSec, 0));
+      if (rem < soonestRemainingSec) soonestRemainingSec = rem;
+      rows[i] = {
+        market: m,
+        shortLabel: singleStrike
           ? parsed.dateLabel
-          : `${parsed.operator} ${parsed.strikeText} · ${parsed.dateLabel}`;
-        const timeKey =
-          m.onchainEndTs !== undefined && Number.isFinite(m.onchainEndTs)
-            ? m.onchainEndTs
-            : safeNumber(m.remainingSec, 0);
-        const sortKey = timeKey * 1e6 + parsed.strikeValue;
-        return {
-          row: {
-            market: m,
-            shortLabel,
-            strikeValue: parsed.strikeValue,
-            sortKey,
-          },
-          timeKey,
-          strikeValue: parsed.strikeValue,
-        };
-      })
-      .sort((a, b) => a.timeKey - b.timeKey || a.strikeValue - b.strikeValue)
-      .map((entry) => entry.row);
+          : `${parsed.operator} ${parsed.strikeText} · ${parsed.dateLabel}`,
+        strikeValue: parsed.strikeValue,
+        sortKey: timeKey * 1e6 + parsed.strikeValue,
+      };
+    }
 
     const first = bucket.entries[0].parsed;
     const title = singleStrike
@@ -410,15 +447,6 @@ export function groupMarketsForLobby(
     const subtitle = singleStrike
       ? `${rows.length} expiry dates`
       : `${rows.length} price & date pools`;
-
-    const totalVolumeUsdc = rows.reduce(
-      (sum, r) => sum + getEffectiveVolume(r.market),
-      0
-    );
-    const soonestRemainingSec = rows.reduce(
-      (min, r) => Math.min(min, Math.max(0, safeNumber(r.market.remainingSec, 0))),
-      Number.POSITIVE_INFINITY
-    );
 
     output.push({
       kind: "group",
@@ -516,13 +544,18 @@ export function getItemTrendingScore(item: LobbyMarketItem): number {
 export function rankTrendingLobbyItems(
   items: LobbyMarketItem[]
 ): LobbyMarketItem[] {
-  return items.toSorted((a, b) => {
-    const scoreDiff = getItemTrendingScore(b) - getItemTrendingScore(a);
+  if (items.length <= 1) return items.slice();
+  const scored = items.map((item) => ({
+    item,
+    score: getItemTrendingScore(item),
+    vol: Math.max(0, safeNumber(item.totalVolumeUsdc, 0)),
+  }));
+  scored.sort((a, b) => {
+    const scoreDiff = b.score - a.score;
     if (Math.abs(scoreDiff) > 1e-6) return scoreDiff;
-    const volDiff =
-      Math.max(0, safeNumber(b.totalVolumeUsdc, 0)) -
-      Math.max(0, safeNumber(a.totalVolumeUsdc, 0));
+    const volDiff = b.vol - a.vol;
     if (Math.abs(volDiff) > 1e-6) return volDiff;
-    return a.id.localeCompare(b.id);
+    return a.item.id.localeCompare(b.item.id);
   });
+  return scored.map((entry) => entry.item);
 }

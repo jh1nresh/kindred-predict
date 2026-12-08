@@ -11,5 +11,5 @@ Trade live Solana `$PREDICT` `pm-AMM` prediction markets in Chrome's native Side
 ## Load Unpacked in Chrome (30 seconds)
 1. Open `chrome://extensions` in Chrome.
 2. Enable **Developer mode** (top right).
-3. Click **Load unpacked** and select `/Users/jhinresh/projects/kindred/extension`.
+3. Click **Load unpacked** and select `./extension`.
 4. Pin **Kindred Side-Panel** and click its icon on any YouTube / Kick / ESPN / NBA / Twitch tab.

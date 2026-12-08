@@ -84,6 +84,44 @@ const GUARDS = {
     regex: /\buseState\s*(?:<[^>]*>)?\s*\([^)]*Date\.now\s*\(/,
     clientOnly: true,
   },
+  noDeFiOrRpcSecretsInClient: {
+    description:
+      "No Jupiter, Kamino, Helius, or server RPC secret env vars in 'use client' files",
+    regex: /\b(?:JUPITER_API_KEY|KAMINO_API_KEY|HELIUS_API_KEY|SOLANA_RPC_URL|RPC_SECRET|ALCHEMY_API_KEY)\b/,
+    clientOnly: true,
+  },
+  noNextPublicSecretPrefix: {
+    description: "No NEXT_PUBLIC_ prefix on server-only API keys or wallet secrets in src/",
+    regex:
+      /\bNEXT_PUBLIC_(?:COINGECKO_API_KEY|PANDASCORE_API_KEY|JUPITER_API_KEY|KAMINO_API_KEY|HELIUS_API_KEY|PRIVY_APP_SECRET|SOLANA_PRIVATE_KEY|WALLET_PRIVATE_KEY|ANCHOR_WALLET)\b/,
+  },
+  noHardcodedApiSecrets: {
+    description: "No hardcoded CoinGecko, Jupiter, Privy, or Bearer API secrets in src/",
+    regex:
+      /["'`]CG-[A-Za-z0-9_-]{12,}["'`]|["'`]privy_app_secret_[A-Za-z0-9_-]{8,}["'`]|["'`]sk_(?:live|test)_[A-Za-z0-9_-]{12,}["'`]|(?:JUPITER_API_KEY|COINGECKO_API_KEY|PANDASCORE_API_KEY|PRIVY_APP_SECRET)\s*[:=]\s*["'`][A-Za-z0-9_-]{12,}["'`]|Authorization["']?\s*:\s*["']Bearer\s+[A-Za-z0-9._-]{20,}["']/,
+  },
+  noHydrationUnsafeHooksInClient: {
+    description:
+      "No new Date() or Math.random() inside initial useState/useRef, or Date.now() in initial useRef in 'use client' files",
+    regex:
+      /\buse(?:State|Ref)\s*(?:<[^>]*>)?\s*\([^)]*(?:new\s+Date\s*\(\s*\)|Math\.random\s*\()|\buseRef\s*(?:<[^>]*>)?\s*\([^)]*Date\.now\s*\(/,
+    clientOnly: true,
+  },
+  noFabricatedYieldOrMockMetricIdentifiers: {
+    description:
+      "No MOCK/FAKE/FALLBACK/DEFAULT/SIMULATED APY, APR, yield, TVL, volume, PnL, or balance identifiers in src/",
+    regex:
+      /\b(?:MOCK|FAKE|FALLBACK|DEFAULT|SIMULATED|HARDCODED)_(?:APY|APR|YIELD|TVL|VOLUME|PNL|BALANCE)\b|\b(?:mock|fake|fallback|simulated|hardcoded)(?:Apy|Apr|Yield|Tvl|Volume|Pnl)\b/,
+  },
+  noHardcodedApyDisplayLiterals: {
+    description: "No hardcoded static percentage APY/APR display literals in src/components/",
+    regex: /["'>]\s*~?\d+(?:\.\d+)?%\s*(?:APY|APR)\b/,
+    componentsOnly: true,
+  },
+  noLocalHomePathsInCode: {
+    description: "No machine-specific /Users/ or /home/ filesystem paths in src/",
+    regex: /["'`]\/(?:Users|home)\/[A-Za-z0-9._-]+\//,
+  },
 };
 
 function checkLayoutContract(content) {
@@ -125,6 +163,131 @@ function checkGlobalsContract(content) {
   return errors;
 }
 
+function parseDesignFrontmatterHexColors(designContent) {
+  const match = designContent.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!match) return {};
+  const lines = match[1].split(/\r?\n/);
+  const colors = {};
+  let inColors = false;
+  for (const line of lines) {
+    if (/^colors:\s*$/.test(line)) {
+      inColors = true;
+      continue;
+    }
+    if (inColors && /^\S/.test(line)) {
+      break;
+    }
+    if (inColors) {
+      const entry = line.match(/^\s{2}([a-z0-9-]+)\s*:\s*["']?(#[0-9a-fA-F]{6})["']?/);
+      if (entry) {
+        colors[entry[1]] = entry[2].toLowerCase();
+      }
+    }
+  }
+  return colors;
+}
+
+function checkTypographyAndDesignSyncContract(layoutContent, globalsContent, designContent) {
+  const errors = [];
+  if (!/import\s*\{[^}]*\bInter\b[^}]*\bSpace_Grotesk\b[^}]*\}\s*from\s*["']next\/font\/google["']/.test(layoutContent)) {
+    errors.push("layout.tsx must load strict 2-font pair Inter and Space_Grotesk from next/font/google");
+  }
+  if (!/display\s*:\s*["']swap["']/.test(layoutContent)) {
+    errors.push("layout.tsx fonts must specify display: 'swap'");
+  }
+  if (!/adjustFontFallback\s*:\s*true/.test(layoutContent)) {
+    errors.push("layout.tsx fonts must enable adjustFontFallback: true");
+  }
+  if (/weight\s*:\s*\[[^\]]*["'][789]00["']/.test(layoutContent)) {
+    errors.push("layout.tsx must not load font weights 700+");
+  }
+  if (!/font-variant-numeric\s*:\s*tabular-nums/.test(globalsContent)) {
+    errors.push("globals.css must declare font-variant-numeric: tabular-nums");
+  }
+
+  const globalsLower = globalsContent.toLowerCase();
+  const designColors = parseDesignFrontmatterHexColors(designContent);
+  const designKeys = Object.keys(designColors);
+  if (designKeys.length === 0) {
+    errors.push("DESIGN.md frontmatter missing colors block");
+  } else {
+    for (const [token, hex] of Object.entries(designColors)) {
+      if (!globalsLower.includes(hex)) {
+        errors.push(`globals.css missing DESIGN.md token color ${token} (${hex})`);
+      }
+    }
+  }
+  return errors;
+}
+
+function checkProtocolAndNext16Contract({
+  solanaConfigContent,
+  marketsDataContent,
+  nextConfigContent,
+  apiRouteContents,
+}) {
+  const errors = [];
+  const canonicalProgramId = "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y";
+  if (!solanaConfigContent.includes(canonicalProgramId)) {
+    errors.push(`solana-config.ts missing canonical PM_AMM_PROGRAM_ID ${canonicalProgramId}`);
+  }
+  if (!marketsDataContent.includes(canonicalProgramId)) {
+    errors.push(`markets.ts missing canonical PREDICT_PROGRAM_ID ${canonicalProgramId}`);
+  }
+  if (!/PM_AMM_MIN_DURATION_SECS\s*=\s*300\b/.test(solanaConfigContent)) {
+    errors.push("solana-config.ts must enforce PM_AMM_MIN_DURATION_SECS = 300");
+  }
+  if (!/PM_AMM_SWAP_FEE_BPS\s*=\s*200\b/.test(solanaConfigContent)) {
+    errors.push("solana-config.ts must enforce PM_AMM_SWAP_FEE_BPS = 200");
+  }
+
+  if (/cacheComponents\s*:\s*true/.test(nextConfigContent)) {
+    for (const [routePath, content] of Object.entries(apiRouteContents)) {
+      if (!/\bawait\s+connection\s*\(\s*\)/.test(content)) {
+        errors.push(`${routePath} must call await connection() when cacheComponents: true`);
+      }
+    }
+  }
+  return errors;
+}
+
+function checkEnvExampleAndExtensionHygiene({ envExampleContent, extensionFiles }) {
+  const errors = [];
+  if (GUARDS.noNextPublicSecretPrefix.regex.test(envExampleContent)) {
+    errors.push(".env.example must never prefix server secrets with NEXT_PUBLIC_");
+  }
+  for (const line of envExampleContent.split(/\r?\n/)) {
+    const m = line.match(/^(COINGECKO_API_KEY|PANDASCORE_API_KEY|JUPITER_API_KEY|PRIVY_APP_SECRET)\s*=\s*(.+)$/);
+    if (m && m[2].trim().length > 0) {
+      errors.push(`.env.example must leave ${m[1]} blank (found non-empty value)`);
+    }
+  }
+
+  let sawDeepLinkBuilder = false;
+  for (const file of extensionFiles) {
+    if (GUARDS.noHardcodedApiSecrets.regex.test(file.content)) {
+      errors.push(`${file.relPath} contains hardcoded API secret`);
+    }
+    if (GUARDS.noNextPublicSecretPrefix.regex.test(file.content)) {
+      errors.push(`${file.relPath} contains NEXT_PUBLIC_ server secret`);
+    }
+    if (GUARDS.noLocalHomePathsInCode.regex.test(file.content)) {
+      errors.push(`${file.relPath} contains hardcoded local home path`);
+    }
+    if (
+      file.relPath.endsWith("sidepanel.js") &&
+      /params\.set\(\s*["']market["']/.test(file.content) &&
+      /params\.set\(\s*["']side["']/.test(file.content)
+    ) {
+      sawDeepLinkBuilder = true;
+    }
+  }
+  if (!sawDeepLinkBuilder) {
+    errors.push("extension/sidepanel.js missing /?market=<id>&side=YES|NO deep-link builder");
+  }
+  return errors;
+}
+
 const sourceFiles = walkFiles(SRC_DIR, new Set([".ts", ".tsx", ".css"])).map((fullPath) => ({
   relPath: path.relative(REPO_ROOT, fullPath),
   content: fs.readFileSync(fullPath, "utf8"),
@@ -135,6 +298,9 @@ for (const [name, guard] of Object.entries(GUARDS)) {
     const violations = [];
     for (const file of sourceFiles) {
       if (guard.clientOnly && !isClientModule(file.content)) continue;
+      if (guard.componentsOnly && !file.relPath.startsWith(`src${path.sep}components${path.sep}`)) {
+        continue;
+      }
       violations.push(...findPatternViolations(file.content, file.relPath, guard.regex));
     }
     assert.deepEqual(violations, [], `Guard ${name} failed:\n${violations.join("\n")}`);
@@ -151,6 +317,59 @@ test("repo guard: globals.css stability, motion & coarse-pointer contracts", () 
   assert.deepEqual(checkGlobalsContract(globalsContent), []);
 });
 
+test("repo guard: DESIGN.md typography & Obsidian palette sync with layout.tsx and globals.css", () => {
+  const layoutContent = fs.readFileSync(path.join(SRC_DIR, "app", "layout.tsx"), "utf8");
+  const globalsContent = fs.readFileSync(path.join(SRC_DIR, "app", "globals.css"), "utf8");
+  const designContent = fs.readFileSync(path.join(REPO_ROOT, "DESIGN.md"), "utf8");
+  assert.deepEqual(
+    checkTypographyAndDesignSyncContract(layoutContent, globalsContent, designContent),
+    []
+  );
+});
+
+test("repo guard: canonical pm-AMM protocol constants & Next.js 16 cacheComponents dynamic API contract", () => {
+  const solanaConfigContent = fs.readFileSync(
+    path.join(SRC_DIR, "lib", "solana-config.ts"),
+    "utf8"
+  );
+  const marketsDataContent = fs.readFileSync(path.join(SRC_DIR, "data", "markets.ts"), "utf8");
+  const nextConfigContent = fs.readFileSync(path.join(REPO_ROOT, "next.config.ts"), "utf8");
+  const apiRouteContents = {
+    "src/app/api/markets/route.ts": fs.readFileSync(
+      path.join(SRC_DIR, "app", "api", "markets", "route.ts"),
+      "utf8"
+    ),
+    "src/app/api/onchain/markets/route.ts": fs.readFileSync(
+      path.join(SRC_DIR, "app", "api", "onchain", "markets", "route.ts"),
+      "utf8"
+    ),
+  };
+  assert.deepEqual(
+    checkProtocolAndNext16Contract({
+      solanaConfigContent,
+      marketsDataContent,
+      nextConfigContent,
+      apiRouteContents,
+    }),
+    []
+  );
+});
+
+test("repo guard: .env.example secret hygiene & Chrome extension code contracts", () => {
+  const envExampleContent = fs.readFileSync(path.join(REPO_ROOT, ".env.example"), "utf8");
+  const extensionDir = path.join(REPO_ROOT, "extension");
+  const extensionFiles = walkFiles(extensionDir, new Set([".js", ".html", ".css", ".json"])).map(
+    (fullPath) => ({
+      relPath: path.relative(REPO_ROOT, fullPath),
+      content: fs.readFileSync(fullPath, "utf8"),
+    })
+  );
+  assert.deepEqual(
+    checkEnvExampleAndExtensionHygiene({ envExampleContent, extensionFiles }),
+    []
+  );
+});
+
 test("repo guard self-test: every guard demonstrably catches synthetic violations", () => {
   const syntheticViolations = {
     noPureBlack: `const bg = "bg-[#000]"; const bg2 = "#000000";`,
@@ -163,7 +382,20 @@ test("repo guard self-test: every guard demonstrably catches synthetic violation
     noServerSecretsInClient: `"use client";\nconst k = process.env.COINGECKO_API_KEY;\nconst p = process.env.PANDASCORE_API_KEY;`,
     noPrivyOrSolanaSecretsInClient: `"use client";\nconst s = process.env.PRIVY_APP_SECRET;\nconst pk = process.env.SOLANA_PRIVATE_KEY;`,
     noDateNowInInitialUseState: `"use client";\nconst [now] = useState<number>(Date.now());`,
+    noDeFiOrRpcSecretsInClient: `"use client";\nconst j = process.env.JUPITER_API_KEY;\nconst r = process.env.SOLANA_RPC_URL;`,
+    noNextPublicSecretPrefix: `const bad = process.env.NEXT_PUBLIC_COINGECKO_API_KEY;`,
+    noHardcodedApiSecrets: `const key = "CG-AbCdEf1234567890"; const hdr = { Authorization: "Bearer superSecretToken1234567890" };`,
+    noHydrationUnsafeHooksInClient: `"use client";\nconst [d] = useState(new Date());\nconst r = useRef(Date.now());`,
+    noFabricatedYieldOrMockMetricIdentifiers: `const FALLBACK_APY = 8.4; const mockVolume = 100000;`,
+    noHardcodedApyDisplayLiterals: `<span>12.4% APY</span>`,
+    noLocalHomePathsInCode: `const dir = "/Users/dev/projects/kindred";`,
   };
+
+  assert.deepEqual(
+    Object.keys(syntheticViolations).sort(),
+    Object.keys(GUARDS).sort(),
+    "Every guard in GUARDS must have a matching synthetic violation self-test"
+  );
 
   for (const [name, sample] of Object.entries(syntheticViolations)) {
     const guard = GUARDS[name];
@@ -182,6 +414,35 @@ test("repo guard self-test: every guard demonstrably catches synthetic violation
   assert.ok(
     checkGlobalsContract(`body { color: white; }`).length >= 4,
     "globals contract must reject missing stability/motion rules"
+  );
+  assert.ok(
+    checkTypographyAndDesignSyncContract(
+      `import { Roboto } from "next/font/google"; const f = Roboto({ weight: ["700"] });`,
+      `body { color: #ffffff; }`,
+      `---\ncolors:\n  neutral: "#090B0F"\n---`
+    ).length >= 5,
+    "typography & design sync contract must reject wrong font, weight 700, missing tabular-nums, and drifted hex tokens"
+  );
+  assert.ok(
+    checkProtocolAndNext16Contract({
+      solanaConfigContent: `export const PM_AMM_MIN_DURATION_SECS = 60;`,
+      marketsDataContent: `export const PREDICT_PROGRAM_ID = "wrong";`,
+      nextConfigContent: `const c = { cacheComponents: true };`,
+      apiRouteContents: { "src/app/api/markets/route.ts": `export async function GET() {}` },
+    }).length >= 5,
+    "protocol & Next.js 16 contract must reject drifted program ID, duration/fee constants, and missing await connection()"
+  );
+  assert.ok(
+    checkEnvExampleAndExtensionHygiene({
+      envExampleContent: `NEXT_PUBLIC_COINGECKO_API_KEY=foo\nJUPITER_API_KEY=CG-SecretValue123456`,
+      extensionFiles: [
+        {
+          relPath: "extension/sidepanel.js",
+          content: `const p = "/Users/dev/x"; const k = "CG-AbCdEf1234567890";`,
+        },
+      ],
+    }).length >= 4,
+    "env & extension hygiene contract must reject leaked secrets, home paths, and missing deep-link builder"
   );
 });
 
@@ -205,4 +466,14 @@ test("repo guard: PortfolioView and wallet usdcBalance never fall back to fake d
     false,
     "PortfolioView must never read fake demoUsdcBalance"
   );
+
+  const earnViewPath = path.join(SRC_DIR, "components", "EarnView.tsx");
+  if (fs.existsSync(earnViewPath)) {
+    const earnContent = fs.readFileSync(earnViewPath, "utf8");
+    assert.equal(
+      /demoUsdcBalance|DEFAULT_DEMO_USDC_BALANCE/.test(earnContent),
+      false,
+      "EarnView must never read fake demoUsdcBalance"
+    );
+  }
 });

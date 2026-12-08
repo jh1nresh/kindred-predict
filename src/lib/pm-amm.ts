@@ -369,6 +369,104 @@ export function quoteBuyOutcome(params: {
 }
 
 /**
+ * Exact O(1) closed-form inverse of `quoteBuyOutcome`:
+ * computes the exact USDC collateral required to receive `targetShares` outcome shares
+ * on the Gaussian pm-AMM curve without iterative bisection.
+ *
+ * Algebraic identity:
+ *   dz = targetShares / L
+ *   delta = gY(u0 + dz) - gY(u0), where u0 = +z0 (YES) or -z0 (NO) and gY(u) = phi(u) + u*Phi(u)
+ *   netIn = L * delta, usdcIn = netIn / (1 - feeBps / 10_000)
+ */
+export function quoteBuyExactShares(params: {
+  side: "YES" | "NO";
+  targetShares: number;
+  currentYesProb: number;
+  activeL: number;
+  feeBps?: number;
+}): PmAmmQuote {
+  const { side, targetShares, currentYesProb, activeL, feeBps = 35 } = params;
+  const safeCurrentProb = Number.isFinite(currentYesProb) ? currentYesProb : 0.5;
+  const pYes = Math.min(0.999, Math.max(0.001, safeCurrentProb));
+  const spotPriceBefore = side === "YES" ? pYes : 1 - pYes;
+  const safeFeeBps = Number.isFinite(feeBps) ? Math.min(9999, Math.max(0, feeBps)) : 35;
+
+  if (!Number.isFinite(targetShares) || targetShares <= 0) {
+    return {
+      side,
+      usdcIn: 0,
+      feeUsdc: 0,
+      sharesOut: 0,
+      avgPrice: spotPriceBefore,
+      spotPriceBefore,
+      spotPriceAfter: spotPriceBefore,
+      priceImpactPct: 0,
+      maxPayoutUsdc: 0,
+      potentialProfitUsdc: 0,
+      roiPct: 0,
+      newYesProb: pYes,
+    };
+  }
+
+  const safeActiveL = Number.isFinite(activeL) ? activeL : 0;
+  const L = Math.max(50, safeActiveL);
+  const z0 = normalInvCdf(pYes);
+  const dz = targetShares / L;
+  const u0 = side === "YES" ? z0 : -z0;
+  const u1 = u0 + dz;
+
+  const exp0 = Math.exp(-0.5 * u0 * u0);
+  const phi0 = INV_SQRT_2PI * exp0;
+  const Phi0 = cdfFromZAndExp(u0, exp0);
+
+  let delta: number;
+  let Phi1: number;
+  if (dz < 1e-5) {
+    // 3rd-order Taylor expansion avoids float64 cancellation when dz << gY(u0)
+    const dz2 = dz * dz;
+    delta = Phi0 * dz + 0.5 * phi0 * dz2 - ((u0 * phi0) / 6) * dz2 * dz;
+    Phi1 = Math.min(1, Math.max(0, Phi0 + phi0 * dz - 0.5 * u0 * phi0 * dz2));
+  } else if (u1 >= 12) {
+    delta = u1 - (phi0 + u0 * Phi0);
+    Phi1 = 1;
+  } else {
+    const exp1 = Math.exp(-0.5 * u1 * u1);
+    Phi1 = cdfFromZAndExp(u1, exp1);
+    delta = INV_SQRT_2PI * exp1 + u1 * Phi1 - (phi0 + u0 * Phi0);
+  }
+
+  delta = Math.min(dz, Math.max(0, delta));
+  const netIn = L * delta;
+  const netFactor = 1 - safeFeeBps / 10_000;
+  const usdcIn = netIn / netFactor;
+  const feeUsdc = usdcIn - netIn;
+
+  const rawYesAfter = side === "YES" ? Phi1 : 1 - Phi1;
+  const newYesProb = Math.min(0.9999, Math.max(0.0001, rawYesAfter));
+  const spotPriceAfter = side === "YES" ? newYesProb : 1 - newYesProb;
+  const avgPrice = Math.min(1, Math.max(spotPriceBefore, netIn / targetShares));
+  const priceImpactPct = Math.max(0, (spotPriceAfter - spotPriceBefore) * 100);
+  const maxPayoutUsdc = targetShares;
+  const potentialProfitUsdc = Math.max(0, maxPayoutUsdc - usdcIn);
+  const roiPct = usdcIn > 0 ? (potentialProfitUsdc / usdcIn) * 100 : 0;
+
+  return {
+    side,
+    usdcIn,
+    feeUsdc,
+    sharesOut: targetShares,
+    avgPrice,
+    spotPriceBefore,
+    spotPriceAfter,
+    priceImpactPct,
+    maxPayoutUsdc,
+    potentialProfitUsdc,
+    roiPct,
+    newYesProb,
+  };
+}
+
+/**
  * Calibrate suggested initial pm-AMM liquidity L_0 and fee (bps) from CoinGecko realized volatility.
  */
 export function calibrateFromVolatility(
