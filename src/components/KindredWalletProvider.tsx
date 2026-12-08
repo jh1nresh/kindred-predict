@@ -175,7 +175,7 @@ function PrivyWalletBridge({ children }: { children: React.ReactNode }) {
   const { signAndSendTransaction: privySignAndSend } =
     useSignAndSendTransaction();
 
-  const [network, setNetwork] = useState<SolanaNetwork>("devnet");
+  const [network, setNetwork] = useState<SolanaNetwork>("mainnet");
   const [balanceState, setBalanceState] = useState<{
     key: string;
     sol: number;
@@ -415,7 +415,7 @@ function BrowserAndDemoWalletProvider({
 }: {
   children: React.ReactNode;
 }) {
-  const [network, setNetwork] = useState<SolanaNetwork>("devnet");
+  const [network, setNetwork] = useState<SolanaNetwork>("mainnet");
   const [address, setAddress] = useState<string | null>(null);
   const [demoSignedIn, setDemoSignedIn] = useState<boolean>(false);
   const [balanceState, setBalanceState] = useState<{

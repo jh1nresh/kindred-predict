@@ -45,6 +45,12 @@ interface ParsedPriceMarket {
 const PRICE_QUESTION_RE =
   /^([A-Za-z][A-Za-z0-9]{1,7})\s*(>=|<=|≥|≤|>|<)\s*\$?([\d,]+(?:\.\d+)?)\s+(?:on|by|at)\s+(.+?)\??$/i;
 
+const NATURAL_PRICE_QUESTION_RE =
+  /^(?:Will\s+)?([A-Za-z][A-Za-z0-9]{1,7})\s+(?:(?:be|close|settle|trade|finish)\s+)?(above|over|below|under)\s+\$([\d,]+(?:\.\d+)?)\s+(?:(?:at\s+\d{1,2}:\d{2}\s*(?:UTC|GMT|ET)\s+)?(?:on|by)|at)\s+(.+?)\??$/i;
+
+const DAY_MONTH_YEAR_RE =
+  /^(\d{1,2})\s+(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)(?:\s*,?\s*20\d{2})?$/i;
+
 const SHORT_MONTHS = [
   "Jan",
   "Feb",
@@ -119,15 +125,19 @@ const MONTH_REF_RE =
 const ISO_DATE_IN_TEXT_RE = /\b(20\d{2})-(\d{2})-(\d{2})\b/g;
 
 function normalizeOperator(raw: string): ParsedPriceMarket["operator"] {
-  if (raw === "≥") return ">=";
-  if (raw === "≤") return "<=";
+  const lower = raw.toLowerCase();
+  if (lower === "≥") return ">=";
+  if (lower === "≤") return "<=";
+  if (lower === "above" || lower === "over") return ">";
+  if (lower === "below" || lower === "under") return "<";
   return raw as ParsedPriceMarket["operator"];
 }
 
 function normalizeDateLabel(raw: string): string {
   const trimmed = raw.trim();
-  // Strip trailing "20:00 UTC" / "00:00 UTC" / "UTC" for compact multi-option row readability
+  // Strip leading or trailing "20:00 UTC" / "00:00 UTC" / "UTC" for compact multi-option row readability
   const compact = trimmed
+    .replace(/^\d{1,2}:\d{2}\s*(?:UTC|GMT|ET)?\s+(?:on\s+)?/i, "")
     .replace(/\s+\d{1,2}:\d{2}\s*(?:UTC|GMT|ET)?$/i, "")
     .replace(/\s+UTC$/i, "")
     .trim();
@@ -139,6 +149,15 @@ function normalizeDateLabel(raw: string): string {
     const dayNum = Number.parseInt(isoMatch[3], 10);
     if (monthNum >= 1 && monthNum <= 12 && dayNum >= 1 && dayNum <= 31) {
       return `${SHORT_MONTHS[monthNum - 1]} ${dayNum}`;
+    }
+  }
+
+  const dmyMatch = candidate.match(DAY_MONTH_YEAR_RE);
+  if (dmyMatch) {
+    const dayNum = Number.parseInt(dmyMatch[1], 10);
+    const monthIdx = MONTH_INDEX_MAP[dmyMatch[2].toLowerCase()];
+    if (monthIdx !== undefined && dayNum >= 1 && dayNum <= 31) {
+      return `${SHORT_MONTHS[monthIdx]} ${dayNum}`;
     }
   }
 
@@ -271,7 +290,9 @@ export function parsePriceTargetQuestion(
   if (cached !== undefined) return cached;
 
   const trimmed = question.trim();
-  const match = trimmed.match(PRICE_QUESTION_RE);
+  const match =
+    trimmed.match(PRICE_QUESTION_RE) ??
+    trimmed.match(NATURAL_PRICE_QUESTION_RE);
   if (!match) {
     if (parsedPriceCache.size >= PARSED_PRICE_CACHE_LIMIT) {
       parsedPriceCache.clear();

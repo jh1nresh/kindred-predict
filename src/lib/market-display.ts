@@ -180,7 +180,11 @@ export function getLiveContextLine(market: KindredMarket): string {
   if (market.isOnchain) {
     const vaultUsdc = market.onchainCollateralVaultUsdc ?? market.volumeUsdc;
     const feePct = (safeNumber(market.feeBps, 200) / 100).toFixed(2);
-    return `Vault ${formatCompactUsd(vaultUsdc)} · ${feePct}% fee`;
+    const vaultLabel =
+      vaultUsdc > 0 && vaultUsdc < 100
+        ? formatUsdPrecise(vaultUsdc)
+        : formatCompactUsd(vaultUsdc);
+    return `Vault ${vaultLabel} · ${feePct}% fee`;
   }
   const feed = market.liveFeed;
   if (feed.kind === "sports") {

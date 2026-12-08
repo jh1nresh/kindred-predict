@@ -264,7 +264,7 @@ export function TopNav({
               type="button"
               onClick={onGoMarkets}
               aria-current={activeView === "lobby" ? "page" : undefined}
-              className={`rounded-full px-2.5 sm:px-3.5 py-1 text-[13px] sm:text-sm font-medium border transition-[background-color,border-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
+              className={`rounded-full px-2 sm:px-3.5 py-1 text-xs sm:text-sm font-medium border transition-[background-color,border-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
                 activeView === "lobby"
                   ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
                   : "border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -276,7 +276,7 @@ export function TopNav({
               type="button"
               onClick={() => onGoEarn?.()}
               aria-current={activeView === "earn" ? "page" : undefined}
-              className={`rounded-full px-2.5 sm:px-3.5 py-1 text-[13px] sm:text-sm font-medium inline-flex items-center gap-1.5 border transition-[background-color,border-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
+              className={`rounded-full px-2 sm:px-3.5 py-1 text-xs sm:text-sm font-medium inline-flex items-center gap-1 sm:gap-1.5 border transition-[background-color,border-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
                 activeView === "earn"
                   ? "bg-[var(--yield-surface)] border-[var(--yield-border)] text-[var(--yield-text)]"
                   : "border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -292,7 +292,7 @@ export function TopNav({
               type="button"
               onClick={onGoPortfolio}
               aria-current={activeView === "portfolio" ? "page" : undefined}
-              className={`rounded-full px-2.5 sm:px-3.5 py-1 text-[13px] sm:text-sm font-medium inline-flex items-center gap-1.5 border transition-[background-color,border-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
+              className={`rounded-full px-2 sm:px-3.5 py-1 text-xs sm:text-sm font-medium inline-flex items-center gap-1 sm:gap-1.5 border transition-[background-color,border-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
                 activeView === "portfolio"
                   ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
                   : "border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -374,7 +374,7 @@ export function TopNav({
             )}
           </div>
 
-          {/* Connected Devnet / Mainnet Segmented Toggle */}
+          {/* Connected Mainnet / Devnet Segmented Toggle */}
           <div
             role="group"
             aria-label="Solana network"
@@ -382,25 +382,8 @@ export function TopNav({
           >
             <button
               type="button"
-              aria-pressed={network === "devnet"}
-              onClick={() => handleSwitchNetwork("devnet")}
-              className={`h-full px-2.5 rounded-full text-[13px] font-mono-num font-medium inline-flex items-center gap-1.5 border transition-[background-color,border-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
-                network === "devnet"
-                  ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
-                  : "border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-              }`}
-            >
-              {network === "devnet" && (
-                <span
-                  aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)] shrink-0"
-                />
-              )}
-              <span>Devnet</span>
-            </button>
-            <button
-              type="button"
               aria-pressed={network === "mainnet"}
+              title="Solana Mainnet — live $PREDICT pools & Jupiter Any-Token Zap"
               onClick={() => handleSwitchNetwork("mainnet")}
               className={`h-full px-2.5 rounded-full text-[13px] font-mono-num font-medium inline-flex items-center gap-1.5 border transition-[background-color,border-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
                 network === "mainnet"
@@ -415,6 +398,25 @@ export function TopNav({
                 />
               )}
               <span>Mainnet</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={network === "devnet"}
+              title="Solana Devnet — free mUSDC faucet & live kLP Anchor Vault"
+              onClick={() => handleSwitchNetwork("devnet")}
+              className={`h-full px-2.5 rounded-full text-[13px] font-mono-num font-medium inline-flex items-center gap-1.5 border transition-[background-color,border-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
+                network === "devnet"
+                  ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]"
+                  : "border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              }`}
+            >
+              {network === "devnet" && (
+                <span
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)] shrink-0"
+                />
+              )}
+              <span>Devnet</span>
             </button>
           </div>
 
@@ -452,7 +454,7 @@ export function TopNav({
                     ? "Sign in with Privy or Solana wallet"
                     : "Connect Solana wallet"
               }
-              className="btn-crisp y2k-chrome-btn h-9 max-w-44 sm:max-w-60 px-3.5 sm:px-4 rounded-full text-[var(--cta-ink)] text-sm font-semibold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-void)]"
+              className="btn-crisp y2k-chrome-btn h-9 max-w-36 sm:max-w-60 px-3 sm:px-4 rounded-full text-[var(--cta-ink)] text-xs sm:text-sm font-semibold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-void)]"
             >
               {authenticated ? (
                 <>
@@ -477,8 +479,13 @@ export function TopNav({
                     aria-hidden="true"
                   />
                 </>
+              ) : privyEnabled ? (
+                <span>Sign in</span>
               ) : (
-                <span>{privyEnabled ? "Sign in" : "Connect wallet"}</span>
+                <>
+                  <span className="sm:hidden">Connect</span>
+                  <span className="hidden sm:inline">Connect wallet</span>
+                </>
               )}
             </button>
 
@@ -643,19 +650,8 @@ export function TopNav({
                   >
                     <button
                       type="button"
-                      aria-pressed={network === "devnet"}
-                      onClick={() => handleSwitchNetwork("devnet")}
-                      className={`h-full px-2.5 rounded-md text-[13px] font-mono-num font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
-                        network === "devnet"
-                          ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs"
-                          : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
-                      }`}
-                    >
-                      Devnet
-                    </button>
-                    <button
-                      type="button"
                       aria-pressed={network === "mainnet"}
+                      title="Solana Mainnet — live $PREDICT pools & Jupiter Any-Token Zap"
                       onClick={() => handleSwitchNetwork("mainnet")}
                       className={`h-full px-2.5 rounded-md text-[13px] font-mono-num font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
                         network === "mainnet"
@@ -664,6 +660,19 @@ export function TopNav({
                       }`}
                     >
                       Mainnet
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={network === "devnet"}
+                      title="Solana Devnet — free mUSDC faucet & live kLP Anchor Vault"
+                      onClick={() => handleSwitchNetwork("devnet")}
+                      className={`h-full px-2.5 rounded-md text-[13px] font-mono-num font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 ${
+                        network === "devnet"
+                          ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs"
+                          : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
+                      }`}
+                    >
+                      Devnet
                     </button>
                   </div>
                 </div>

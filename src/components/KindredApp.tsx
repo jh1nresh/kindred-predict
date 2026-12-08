@@ -304,7 +304,7 @@ export function KindredApp() {
   const [onchainState, setOnchainState] = useState<{
     network: SolanaNetwork;
     items: KindredMarket[];
-  }>({ network: "devnet", items: [] });
+  }>({ network: "mainnet", items: [] });
   const [onchainHoldingsState, setOnchainHoldingsState] = useState<{
     key: string;
     items: OnchainOutcomeHolding[];
