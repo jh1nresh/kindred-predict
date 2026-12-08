@@ -34,6 +34,13 @@ colors:
   zap-accent: "#A78BFA"
   zap-text: "#C4B5FD"
   zap-border: "#2E2A4A"
+  op1-screen: "#07090D"
+  op1-border: "#222A3A"
+  op1-grid: "#1B2230"
+  op1-cobalt: "#60A5FA"
+  op1-cobalt-soft: "#6C8CFF"
+  op1-chalk: "#F4F7FA"
+  y2k-chrome: "#DCE6F2"
 typography:
   display-lg:
     fontFamily: Space Grotesk
@@ -81,6 +88,13 @@ typography:
     fontSize: 0.8125rem
     fontWeight: 500
     lineHeight: 1.35
+    fontFeature: '"tnum" 1'
+  op1-numeral:
+    fontFamily: Space Grotesk
+    fontSize: 2rem
+    fontWeight: 300
+    lineHeight: 1
+    letterSpacing: -0.04em
     fontFeature: '"tnum" 1'
 rounded:
   xs: 6px
@@ -230,6 +244,36 @@ components:
   divider-zap:
     backgroundColor: "{colors.zap-border}"
     height: 1px
+  op1-screen:
+    backgroundColor: "{colors.op1-screen}"
+    textColor: "{colors.op1-chalk}"
+    typography: "{typography.op1-numeral}"
+    rounded: "{rounded.md}"
+    padding: "{spacing.md}"
+  op1-tag-cobalt:
+    backgroundColor: "{colors.op1-screen}"
+    textColor: "{colors.op1-cobalt}"
+    typography: "{typography.metric-sm}"
+    rounded: "{rounded.xs}"
+    padding: "{spacing.xs}"
+  op1-tag-periwinkle:
+    backgroundColor: "{colors.op1-screen}"
+    textColor: "{colors.op1-cobalt-soft}"
+    typography: "{typography.metric-sm}"
+    rounded: "{rounded.xs}"
+    padding: "{spacing.xs}"
+  divider-op1-bezel:
+    backgroundColor: "{colors.op1-border}"
+    height: 1px
+  divider-op1-grid:
+    backgroundColor: "{colors.op1-grid}"
+    height: 1px
+  y2k-chrome-cta:
+    backgroundColor: "{colors.y2k-chrome}"
+    textColor: "{colors.neutral}"
+    typography: "{typography.label}"
+    rounded: "{rounded.pill}"
+    height: 36px
 ---
 
 ## Overview
@@ -252,6 +296,7 @@ All color pairs maintain WCAG AA (`>= 4.5:1`) or AAA contrast against their dark
 - **Earn / `kLP` Yield Tokens:** `#0F1716` (`yield-surface`), `#122620` (`yield-badge`), `#34D399` (`yield-text`), `#1E3A32` (`yield-border`), plus `#1F1A11` / `#FBBF24` (`yield-caution-bg` / `yield-caution-text`) for honest LVR and V2 preview disclosures.
 - **Range Corridor Tokens:** `#0E1722` (`range-surface`), `#7DD3FC` (`range-text`), `#1E3A54` (`range-border`) for `[K_low, K_high]` zero-liquidation spread badges and payoff indicators.
 - **Jupiter Zap Tokens:** `#151423` (`zap-surface`), `#A78BFA` (`zap-accent`), `#C4B5FD` (`zap-text`), `#2E2A4A` (`zap-border`) for SPL currency selector pills (`USDC`, `SOL`, `JitoSOL`, `JUP`, `BONK`, `WIF`, and connected wallet SPL tokens).
+- **OP-1 OLED Instrument Tokens:** `#07090D` (`op1-screen`) recessed matte OLED display wells, `#222A3A` (`op1-border`) crisp bezel hairlines, `#1B2230` (`op1-grid`) wireframe/unlit-LED grids, and the 4 OP-1 encoder phosphor channels: cobalt (`#60A5FA` / `#6C8CFF`), phosphor emerald (`#22C55E` / `#4ADE80`), chalk white (`#F4F7FA`), and coral-red (`#F43F5E` / `#FB7185`).
 
 ## Typography
 
@@ -259,6 +304,7 @@ Strict 2-font institutional system loaded via `next/font/google` with zero weigh
 
 - **Display & Identity (`Space Grotesk`, `500`/`600`):** Brand wordmark, arena/lobby headlines, and hero percentage figures with tight `-0.025em` tracking.
 - **UI & Tabular Financial Data (`Inter`, `400`/`500`/`600`):** All body copy, order tickets, APY tables, strike ranges, and live balances using `.font-mono-num` (`font-variant-numeric: tabular-nums`) so numbers never jitter during live updates.
+- **OP-1 OLED Readout Numerals (`.op1-numeral`, `300`):** Tall ultra-light geometric tabular figures (`-0.04em` tracking, `line-height: 1`) paired with rotary encoder arcs and oscilloscope displays.
 - **Size Floor:** No text smaller than `13px` (`0.8125rem`) above the fold. Sentence-case labels only — never `uppercase` or `tracking-wider`.
 
 ## Layout
@@ -298,6 +344,7 @@ Motion is restrained, non-layout, and interruptible using `--ease-out: cubic-bez
 - **Earn / `kLP` Yield Vault Cards (`.yield-card`):** Obsidian-emerald container (`#0F1716`, `1px` emerald hairline) pairing live DeFiLlama `jlUSDC` / `kUSDC` yield badges (`#122620` / `#34D399`) with transparent LVR caution callouts (`#1F1A11` / `#FBBF24`) and direct on-chain `$PREDICT` pool deposit rows.
 - **Range Corridor Badges (`.corridor-badge`):** Deep sky-obsidian tags (`#0E1722` / `#7DD3FC`) highlighting `[K_low, K_high]` strike corridors, `Zero liquidation` status, and `$1 floor / $2 corridor win` payoff bars.
 - **Jupiter Zap Currency Pills (`.zap-pill`):** Deep violet-obsidian selector pills (`#151423` / `#C4B5FD`) inside the Buy ticket enabling atomic SPL-to-USDC swap quotes and execution across preset and wallet-held tokens.
+- **OP-1 OLED Instrument Primitives (`Op1Primitives.tsx`, `.op1-screen`, `.op1-box-tag`):** Recessed matte `#07090D` OLED wells housing crisp `1.5px` vector instrumentation — segmented LED meters (`Op1LedMeter`), 4-color rotary encoder dials (`Op1RotaryDial`), `1px` rectangular hardware tags (`Op1BoxTag`), 3D isometric `pm-AMM` liquidity decay waterfalls (`Op1WaterfallSurface`), USDC-to-`pm-AMM` yield schematics (`Op1YieldSchematic`), and dual-reel sprint tape clocks (`Op1TapeReelClock`).
 
 ## Do's and Don'ts
 

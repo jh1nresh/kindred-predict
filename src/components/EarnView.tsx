@@ -36,6 +36,13 @@ import {
 import { shortenAddress, solscanTxUrl } from "@/lib/solana-config";
 import { useKindredWallet } from "./KindredWalletProvider";
 import { MarketAvatar } from "./MarketAvatar";
+import {
+  Op1BoxTag,
+  Op1LedMeter,
+  Op1RotaryDial,
+  Op1WaterfallSurface,
+  Op1YieldSchematic,
+} from "./Op1Primitives";
 
 export interface EarnViewProps {
   markets: KindredMarket[];
@@ -302,6 +309,32 @@ export function EarnView({
       ? formatUsdPrecise(metrics.totalOnchainVaultTvlUsdc)
       : formatCompactUsd(metrics.totalOnchainVaultTvlUsdc);
 
+  const totalInitialLUsdc = useMemo(
+    () =>
+      metrics.pools.reduce((sum, row) => sum + Math.max(0, row.initialLUsdc), 0),
+    [metrics.pools]
+  );
+
+  const aggregateDecayFrac =
+    totalInitialLUsdc > 0
+      ? Math.min(1, Math.max(0, metrics.totalActiveLUsdc / totalInitialLUsdc))
+      : 0;
+
+  const tvlDialLevel =
+    totalInitialLUsdc > 0
+      ? aggregateDecayFrac
+      : metrics.totalOnchainVaultTvlUsdc > 0
+        ? 0.5
+        : 0.12;
+  const primaryApyDialLevel =
+    metrics.primaryBaseApyPct !== null
+      ? Math.min(1, Math.max(0.08, metrics.primaryBaseApyPct / 15))
+      : 0.1;
+  const activePoolDialLevel = Math.min(
+    1,
+    Math.max(0.08, metrics.activePoolCount / 12)
+  );
+
   return (
     <div className="space-y-6">
       {/* Header Row */}
@@ -311,13 +344,9 @@ export function EarnView({
             <h1 className="font-display text-2xl font-semibold text-[var(--ink-primary)] leading-tight text-balance">
               Earn &amp; Liquidity
             </h1>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--yield-badge)] border border-[var(--yield-border)] text-[var(--yield-text)]">
-              <span
-                aria-hidden="true"
-                className="w-1.5 h-1.5 rounded-full bg-[var(--yes)]"
-              />
-              <span>Direct LP Live · kLP V2 Preview</span>
-            </span>
+            <Op1BoxTag tone="emerald" dot>
+              Direct LP Live · kLP V2 Preview
+            </Op1BoxTag>
           </div>
           <p className="text-sm text-[var(--ink-secondary)] mt-1">
             Provide direct on-chain liquidity to active{" "}
@@ -366,81 +395,108 @@ export function EarnView({
         </div>
       </div>
 
-      {/* 4-Stat Institutional Summary Strip */}
+      {/* 4-Channel OP-1 OLED Encoder KPI Strip */}
       <section
         aria-label="Earn vault summary"
-        className="rounded-xl border border-[var(--border-hairline)] bg-[var(--border-hairline)] grid grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden"
+        className="rounded-xl border border-[var(--op1-border)] bg-[var(--op1-border)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden"
       >
-        {/* Stat 1: Live On-chain Vault TVL */}
-        <div className="bg-[var(--bg-surface)] px-5 py-4 min-w-0">
-          <div className="text-[13px] text-[var(--ink-muted)] truncate">
-            Live On-chain Vault TVL
-          </div>
-          <div className="font-mono-num text-2xl font-medium text-[var(--ink-primary)] mt-1 leading-none truncate">
-            {formattedTvl}
-          </div>
-          <div className="font-mono-num text-[13px] text-[var(--ink-muted)] mt-1.5 truncate">
-            Active depth L(t) {formatCompactUsd(metrics.totalActiveLUsdc)}
-          </div>
+        {/* Encoder 1 (Cobalt): Live On-chain Vault TVL */}
+        <div className="bg-[var(--op1-screen)] px-5 py-4 min-w-0 flex flex-col justify-between gap-2.5">
+          <Op1RotaryDial
+            index={1}
+            tone="cobalt"
+            compact
+            value01={tvlDialLevel}
+            displayValue={formattedTvl}
+            label="Live On-chain Vault TVL"
+            sublabel={`Active depth L(t) ${formatCompactUsd(metrics.totalActiveLUsdc)}`}
+          />
+          <Op1LedMeter
+            orientation="horizontal"
+            segments={14}
+            level={tvlDialLevel}
+            tone="cobalt"
+            ariaLabel={`Active depth ratio ${Math.round(aggregateDecayFrac * 100)}%`}
+          />
         </div>
 
-        {/* Stat 2: Jupiter Lend jlUSDC Base Yield */}
-        <div className="bg-[var(--bg-surface)] px-5 py-4 min-w-0">
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[13px] text-[var(--ink-muted)] truncate">
-              Jupiter Lend <span translate="no">jlUSDC</span> Yield
-            </span>
-            {metrics.primaryAdapter.live && (
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--yield-text)] shrink-0">
-                <span
-                  aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full bg-[var(--yes)]"
-                />
-                <span>Live</span>
+        {/* Encoder 2 (Emerald): Jupiter Lend jlUSDC Base Yield */}
+        <div className="bg-[var(--op1-screen)] px-5 py-4 min-w-0 flex flex-col justify-between gap-2.5">
+          <Op1RotaryDial
+            index={2}
+            tone="emerald"
+            compact
+            value01={primaryApyDialLevel}
+            displayValue={
+              loadingYields && !yieldsPayload
+                ? "…"
+                : formatApy(metrics.primaryBaseApyPct)
+            }
+            label="Jupiter Lend jlUSDC Yield"
+            sublabel={
+              metrics.primaryAdapter.live
+                ? `DeFiLlama live · Kamino ${formatApy(metrics.secondaryBaseApyPct)}`
+                : loadingYields
+                  ? "Fetching DeFiLlama Solana rates…"
+                  : "Upstream rate unavailable"
+            }
+          />
+          <Op1LedMeter
+            orientation="horizontal"
+            segments={14}
+            level={metrics.primaryAdapter.live ? primaryApyDialLevel : 0}
+            tone="emerald"
+            labelBottom={metrics.primaryAdapter.live ? "Live" : "Offline"}
+            ariaLabel={`Jupiter Lend jlUSDC yield ${formatApy(metrics.primaryBaseApyPct)}`}
+          />
+        </div>
+
+        {/* Encoder 3 (Chalk White): Yield Adapter Stack */}
+        <div className="bg-[var(--op1-screen)] px-5 py-4 min-w-0 flex flex-col justify-between gap-2.5">
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <div className="flex items-center justify-between gap-2 h-8">
+              <span className="truncate text-xs font-medium text-[var(--ink-secondary)]">
+                Yield Adapter Stack
               </span>
-            )}
+              <Op1BoxTag tone="chalk">70 / 30</Op1BoxTag>
+            </div>
+            <div className="op1-numeral font-light text-2xl sm:text-3xl text-[#f4f7fa] truncate">
+              <span translate="no">jlUSDC</span> + <span translate="no">kUSDC</span>
+            </div>
+            <span className="font-mono-num truncate text-xs text-[var(--ink-muted)]">
+              {metrics.blendedBaseApyPct !== null
+                ? `70/30 blended ${formatApy(metrics.blendedBaseApyPct)} APY`
+                : "70% Jupiter Lend · 30% Kamino"}
+            </span>
           </div>
-          <div className="font-mono-num text-2xl font-medium text-[var(--yield-text)] mt-1 leading-none truncate">
-            {loadingYields && !yieldsPayload
-              ? "…"
-              : formatApy(metrics.primaryBaseApyPct)}
-          </div>
-          <div className="font-mono-num text-[13px] text-[var(--ink-muted)] mt-1.5 truncate">
-            {metrics.primaryAdapter.live
-              ? `DeFiLlama live · Kamino ${formatApy(metrics.secondaryBaseApyPct)}`
-              : loadingYields
-                ? "Fetching DeFiLlama Solana rates…"
-                : "Upstream rate unavailable"}
-          </div>
+          <Op1LedMeter
+            orientation="horizontal"
+            segments={14}
+            level={0.7}
+            tone="chalk"
+            labelBottom="70/30"
+            ariaLabel="70% Jupiter Lend jlUSDC and 30% Kamino kUSDC adapter split"
+          />
         </div>
 
-        {/* Stat 3: Yield Adapter Stack */}
-        <div className="bg-[var(--bg-surface)] px-5 py-4 min-w-0">
-          <div className="text-[13px] text-[var(--ink-muted)] truncate">
-            Yield Adapter Stack
-          </div>
-          <div className="font-mono-num text-xl font-medium text-[var(--ink-primary)] mt-1 leading-tight truncate">
-            <span translate="no">jlUSDC</span> + <span translate="no">kUSDC</span>
-          </div>
-          <div className="font-mono-num text-[13px] text-[var(--ink-muted)] mt-1.5 truncate">
-            {metrics.blendedBaseApyPct !== null
-              ? `70/30 blended ${formatApy(metrics.blendedBaseApyPct)} APY`
-              : "70% Jupiter Lend · 30% Kamino"}
-          </div>
-        </div>
-
-        {/* Stat 4: Active $PREDICT Pools */}
-        <div className="bg-[var(--bg-surface)] px-5 py-4 min-w-0">
-          <div className="text-[13px] text-[var(--ink-muted)] truncate">
-            Active <span translate="no">$PREDICT</span> Pools
-          </div>
-          <div className="font-mono-num text-2xl font-medium text-[var(--accent-primary)] mt-1 leading-none truncate">
-            {metrics.activePoolCount}
-          </div>
-          <div className="font-mono-num text-[13px] text-[var(--ink-muted)] mt-1.5 truncate">
-            Avg fee {(metrics.avgSwapFeeBps / 100).toFixed(2)}% ·{" "}
-            {metrics.volatilityCalibration.riskTier} vol tier
-          </div>
+        {/* Encoder 4 (Coral): Active $PREDICT Pools */}
+        <div className="bg-[var(--op1-screen)] px-5 py-4 min-w-0 flex flex-col justify-between gap-2.5">
+          <Op1RotaryDial
+            index={4}
+            tone="coral"
+            compact
+            value01={activePoolDialLevel}
+            displayValue={String(metrics.activePoolCount).padStart(2, "0")}
+            label="Active $PREDICT Pools"
+            sublabel={`Avg fee ${(metrics.avgSwapFeeBps / 100).toFixed(2)}% · ${metrics.volatilityCalibration.riskTier} vol tier`}
+          />
+          <Op1LedMeter
+            orientation="horizontal"
+            segments={14}
+            level={activePoolDialLevel}
+            tone="spectrum"
+            ariaLabel={`${metrics.activePoolCount} active $PREDICT pools`}
+          />
         </div>
       </section>
 
@@ -462,9 +518,9 @@ export function EarnView({
                 <h2 className="font-display text-base font-semibold text-[var(--ink-primary)]">
                   Unified <span translate="no">kLP</span> Yield Vault
                 </h2>
-                <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-[var(--yield-badge)] border border-[var(--yield-border)] text-[var(--yield-text)] whitespace-nowrap">
+                <Op1BoxTag tone="emerald">
                   V2 Vault Contract · Preview
-                </span>
+                </Op1BoxTag>
               </div>
               <p className="text-[13px] text-[var(--ink-secondary)] mt-0.5">
                 Routes idle vault USDC into Solana money-market adapters while
@@ -474,9 +530,26 @@ export function EarnView({
             </div>
           </div>
 
-          <div className="font-mono-num text-xs text-[var(--ink-muted)] bg-[var(--bg-void)] border border-[var(--border-hairline)] rounded-lg px-3 py-1.5 whitespace-nowrap">
+          <div className="font-mono-num text-xs text-[var(--ink-muted)] bg-[var(--op1-screen)] border border-[var(--op1-border)] rounded-lg px-3 py-1.5 whitespace-nowrap">
             Your <span translate="no">kLP</span> deposit: $0.00 (V2 preview)
           </div>
+        </div>
+
+        {/* OP-1 OLED Instrument Deck: 3D pm-AMM Liquidity Waterfall + Live Yield Signal Path */}
+        <div className="px-5 pt-5 grid grid-cols-1 xl:grid-cols-2 gap-4">
+          <Op1WaterfallSurface
+            initialL={totalInitialLUsdc}
+            activeL={metrics.totalActiveLUsdc}
+            decayFrac={aggregateDecayFrac}
+            feeBps={metrics.avgSwapFeeBps}
+            poolCount={metrics.activePoolCount}
+          />
+          <Op1YieldSchematic
+            idlePct={klpSim.idleAllocationPct}
+            activePct={klpSim.activeAmmAllocationPct}
+            primaryApyPct={metrics.primaryBaseApyPct}
+            secondaryApyPct={metrics.secondaryBaseApyPct}
+          />
         </div>
 
         <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -580,8 +653,8 @@ export function EarnView({
               </div>
             </div>
 
-            {/* Idle vs Active AMM Slider + Visual Split Bar */}
-            <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] p-4 space-y-3">
+            {/* Idle vs Active AMM Slider + OP-1 Segmented LED Reserve/Sleeve Meter */}
+            <div className="op1-screen rounded-lg p-4 space-y-3">
               <div className="flex items-center justify-between gap-2 text-[13px]">
                 <label
                   htmlFor="klp-idle-slider"
@@ -590,7 +663,7 @@ export function EarnView({
                   Idle Lending Reserve vs. Active{" "}
                   <span translate="no">pm-AMM</span> Sleeve
                 </label>
-                <span className="font-mono-num text-[var(--ink-primary)] font-medium">
+                <span className="font-mono-num text-[#f4f7fa] font-medium">
                   {klpSim.idleAllocationPct.toFixed(0)}% Idle ·{" "}
                   {klpSim.activeAmmAllocationPct.toFixed(0)}% Active AMM
                 </span>
@@ -607,33 +680,32 @@ export function EarnView({
                 className="w-full accent-[#22c55e] cursor-pointer"
               />
 
-              {/* Stacked Bar */}
-              <div className="h-2.5 w-full rounded-full overflow-hidden bg-[var(--bg-elevated)] flex">
-                <div
-                  style={{ width: `${klpSim.idleAllocationPct}%` }}
-                  className="h-full bg-[var(--yes)]"
-                />
-                <div
-                  style={{ width: `${klpSim.activeAmmAllocationPct}%` }}
-                  className="h-full bg-[var(--accent-primary)]"
-                />
-              </div>
+              {/* Segmented OP-1 LED Reserve / Sleeve Split Meter */}
+              <Op1LedMeter
+                orientation="horizontal"
+                segments={24}
+                level={klpSim.idleAllocationPct / 100}
+                tone="emerald"
+                labelTop={`${klpSim.idleAllocationPct.toFixed(0)}%`}
+                labelBottom={`${klpSim.activeAmmAllocationPct.toFixed(0)}%`}
+                ariaLabel={`Reserve split: ${klpSim.idleAllocationPct.toFixed(0)}% idle yield adapters and ${klpSim.activeAmmAllocationPct.toFixed(0)}% active pm-AMM depth`}
+              />
 
               <div className="flex flex-wrap items-center justify-between gap-2 font-mono-num text-xs">
-                <span className="inline-flex items-center gap-1.5 text-[var(--yield-text)]">
+                <span className="inline-flex items-center gap-1.5 text-[#4ade80]">
                   <span
                     aria-hidden="true"
-                    className="w-2 h-2 rounded-full bg-[var(--yes)]"
+                    className="w-2 h-2 rounded-full bg-[#4ade80]"
                   />
                   <span>
                     Idle Yield Adapters:{" "}
                     {formatUsdPrecise(klpSim.idleCapitalUsdc)}
                   </span>
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-[var(--range-text)]">
+                <span className="inline-flex items-center gap-1.5 text-[#60a5fa]">
                   <span
                     aria-hidden="true"
-                    className="w-2 h-2 rounded-full bg-[var(--accent-primary)]"
+                    className="w-2 h-2 rounded-full bg-[#60a5fa]"
                   />
                   <span>
                     Active pm-AMM Depth:{" "}
@@ -644,47 +716,47 @@ export function EarnView({
             </div>
 
             {/* Output Metrics Strip */}
-            <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--border-hairline)] grid grid-cols-1 sm:grid-cols-3 gap-px overflow-hidden">
-              <div className="bg-[var(--bg-surface)] p-3.5 min-w-0">
+            <div className="rounded-lg border border-[var(--op1-border)] bg-[var(--op1-border)] grid grid-cols-1 sm:grid-cols-3 gap-px overflow-hidden">
+              <div className="bg-[var(--op1-screen)] p-3.5 min-w-0">
                 <div className="text-xs text-[var(--ink-muted)] truncate">
                   Idle Base Yield (Live API)
                 </div>
-                <div className="font-mono-num text-lg font-semibold text-[var(--yield-text)] mt-1">
+                <div className="op1-numeral font-light text-2xl text-[#4ade80] mt-1.5">
                   {klpSim.effectiveBaseApyOnTotalPct !== null
                     ? `${klpSim.effectiveBaseApyOnTotalPct.toFixed(2)}%`
                     : "—"}
                 </div>
-                <div className="font-mono-num text-xs text-[var(--ink-secondary)] mt-0.5 truncate">
+                <div className="font-mono-num text-xs text-[var(--ink-secondary)] mt-1.5 truncate">
                   {klpSim.projectedBaseYieldUsdcPerYear !== null
                     ? `${formatUsdPrecise(klpSim.projectedBaseYieldUsdcPerYear)} / yr`
                     : "Live rate unavailable"}
                 </div>
               </div>
 
-              <div className="bg-[var(--bg-surface)] p-3.5 min-w-0">
+              <div className="bg-[var(--op1-screen)] p-3.5 min-w-0">
                 <div className="text-xs text-[var(--ink-muted)] truncate">
                   Gross pm-AMM Fees (Illustrative)
                 </div>
-                <div className="font-mono-num text-lg font-semibold text-[var(--ink-primary)] mt-1">
+                <div className="op1-numeral font-light text-2xl text-[#f4f7fa] mt-1.5">
                   {klpSim.illustrativeGrossFeeApyOnTotalPct.toFixed(2)}%
                 </div>
-                <div className="font-mono-num text-xs text-[var(--ink-secondary)] mt-0.5 truncate">
+                <div className="font-mono-num text-xs text-[var(--ink-secondary)] mt-1.5 truncate">
                   {formatUsdPrecise(klpSim.illustrativeGrossFeeUsdcPerYear)} / yr
                   before LVR
                 </div>
               </div>
 
-              <div className="bg-[var(--bg-surface)] p-3.5 min-w-0">
+              <div className="bg-[var(--op1-screen)] p-3.5 min-w-0">
                 <div className="text-xs text-[var(--ink-muted)] truncate">
                   Vol-Calibrated Target
                 </div>
-                <div className="font-mono-num text-lg font-semibold text-[var(--accent-primary)] mt-1">
+                <div className="op1-numeral font-light text-2xl text-[#60a5fa] mt-1.5">
                   {(
                     metrics.volatilityCalibration.recommendedFeeBps / 100
                   ).toFixed(2)}
-                  % fee
+                  %
                 </div>
-                <div className="font-mono-num text-xs text-[var(--ink-secondary)] mt-0.5 truncate">
+                <div className="font-mono-num text-xs text-[var(--ink-secondary)] mt-1.5 truncate">
                   σ {metrics.volatilityCalibration.referenceVolPct.toFixed(0)}% ·
                   L₀ {formatCompactUsd(metrics.volatilityCalibration.recommendedL0)}
                 </div>
@@ -812,10 +884,10 @@ export function EarnView({
             <h2 className="font-display text-base font-semibold text-[var(--ink-primary)]">
               Live On-Chain <span translate="no">$PREDICT</span> Direct LP Pools
             </h2>
-            <span className="font-mono-num text-xs text-[var(--ink-muted)]">
-              {metrics.pools.length} active{" "}
+            <Op1BoxTag tone="emerald" dot>
+              {metrics.pools.length}{" "}
               {metrics.pools.length === 1 ? "pool" : "pools"}
-            </span>
+            </Op1BoxTag>
           </div>
 
           <div className="flex items-center gap-3 font-mono-num text-xs text-[var(--ink-muted)]">

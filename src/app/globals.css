@@ -74,6 +74,17 @@
   --zap-text: #c4b5fd;
   --zap-route-bg: #111b22;
 
+  /* Teenage Engineering OP-1 OLED & Y2K Cyber-Chrome Tokens */
+  --op1-screen: #07090d;
+  --op1-border: #222a3a;
+  --op1-grid: #1b2230;
+  --op1-cobalt: #60a5fa;
+  --op1-cobalt-soft: #6c8cff;
+  --op1-emerald: #4ade80;
+  --op1-chalk: #f4f7fa;
+  --op1-coral: #fb7185;
+  --y2k-chrome: #dce6f2;
+
   /* Compatibility Aliases */
   --hw-shell: #11141b;
   --hw-shell-elevated: #171b24;
@@ -122,6 +133,10 @@ html {
 
 body {
   background-color: var(--bg-void);
+  background-image:
+    radial-gradient(ellipse 75% 32% at 50% 0%, rgba(56, 189, 248, 0.085), transparent 72%),
+    radial-gradient(rgba(125, 211, 252, 0.055) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
   color: var(--ink-primary);
   font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -185,6 +200,100 @@ a,
   font-variant-numeric: tabular-nums;
 }
 
+/* Teenage Engineering OP-1 OLED & Y2K Cyber-Chrome Hardware Primitives */
+.y2k-header-bar {
+  box-shadow:
+    inset 0 -1px 0 rgba(125, 211, 252, 0.14),
+    0 8px 28px rgba(4, 8, 16, 0.45);
+}
+
+.y2k-chrome-text {
+  display: inline-block;
+  padding-inline: 0.04em 0.18em;
+  background-image: linear-gradient(
+    180deg,
+    #ffffff 0%,
+    var(--y2k-chrome) 54%,
+    #8fb6dc 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.y2k-chrome-btn {
+  background-image: linear-gradient(
+    180deg,
+    #ffffff 0%,
+    #e6eff8 62%,
+    #c6d6e8 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    inset 0 -1px 0 rgba(100, 116, 139, 0.35),
+    0 0 18px rgba(56, 189, 248, 0.18);
+}
+
+.y2k-chrome-btn:hover:not(:disabled) {
+  background-image: linear-gradient(
+    180deg,
+    #ffffff 0%,
+    #eef6ff 60%,
+    #d4e5f7 100%
+  );
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 0 24px rgba(56, 189, 248, 0.32);
+}
+
+.op1-screen {
+  background-color: var(--op1-screen);
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(125, 211, 252, 0.026) 0px,
+      rgba(125, 211, 252, 0.026) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    radial-gradient(
+      ellipse 90% 45% at 50% 0%,
+      rgba(96, 165, 250, 0.06),
+      transparent 70%
+    );
+  color: var(--op1-chalk);
+  border: 1px solid var(--op1-border);
+  box-shadow:
+    inset 0 1px 0 rgba(220, 230, 242, 0.12),
+    inset 0 0 0 1px rgba(7, 9, 13, 0.72),
+    0 6px 20px rgba(4, 8, 16, 0.32);
+}
+
+.op1-numeral {
+  font-family: var(--font-space-grotesk), var(--font-inter), system-ui, sans-serif;
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+
+.op1-box-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  background-color: var(--op1-screen);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  padding: 0.25rem 0.45rem;
+}
+
 .hw-tile {
   background-color: var(--bg-surface);
   color: var(--ink-primary);
@@ -217,12 +326,14 @@ a,
     0 10px 28px rgba(4, 8, 14, 0.42);
 }
 
-/* Institutional Financial-Terminal Surface Primitives */
+/* Institutional Financial-Terminal & Y2K Titanium Surface Primitives */
 .terminal-panel {
   background-color: var(--bg-surface);
   color: var(--ink-primary);
   border: 1px solid var(--border-hairline);
-  box-shadow: inset 0 1px 0 var(--surface-sheen);
+  box-shadow:
+    inset 0 1px 0 rgba(220, 230, 242, 0.09),
+    0 8px 24px rgba(4, 8, 16, 0.26);
 }
 
 .yield-card {

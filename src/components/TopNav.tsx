@@ -229,27 +229,35 @@ export function TopNav({
   };
 
   return (
-    <header className="sticky top-0 z-40 safe-top bg-[var(--bg-void)]/92 backdrop-blur-md border-b border-[var(--border-hairline)]">
+    <header className="sticky top-0 z-40 safe-top bg-[var(--bg-void)]/90 backdrop-blur-md border-b border-[var(--border-hairline)] y2k-header-bar">
       <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2.5 sm:gap-4">
-        {/* Left: Emblem + Wordmark + Segmented Terminal Navigation */}
+        {/* Left: Y2K Chrome-Orbital Emblem + Wordmark + Segmented Terminal Navigation */}
         <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
           <button
             type="button"
             onClick={onGoMarkets}
             aria-label="Kindred home"
-            className="flex items-center gap-2 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-void)]"
+            className="group flex items-center gap-2 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/50 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-void)]"
           >
-            <KindredEmblem className="w-7 h-7" />
-            <span
-              translate="no"
-              className="hidden sm:inline font-display text-lg font-semibold tracking-tight text-[var(--ink-primary)] leading-none"
-            >
-              Kindred
+            <KindredEmblem className="w-8 h-8 transition-transform duration-150 group-hover:scale-105" />
+            <span className="hidden sm:inline-flex items-baseline gap-1.5 leading-none">
+              <span
+                translate="no"
+                className="font-display text-lg font-semibold italic tracking-tight y2k-chrome-text"
+              >
+                Kindred
+              </span>
+              <span
+                translate="no"
+                className="op1-box-tag text-[11px] text-[var(--range-text)] border-[var(--range-border)]"
+              >
+                2K·PM
+              </span>
             </span>
           </button>
 
           <nav
-            className="flex items-center gap-0.5 p-1 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] shrink-0"
+            className="flex items-center gap-0.5 p-1 rounded-full bg-[var(--op1-screen)] border border-[var(--border-strong)] shadow-[inset_0_1px_0_rgba(220,230,242,0.1)] shrink-0"
             aria-label="Primary"
           >
             <button
@@ -444,7 +452,7 @@ export function TopNav({
                     ? "Sign in with Privy or Solana wallet"
                     : "Connect Solana wallet"
               }
-              className="btn-crisp h-9 max-w-44 sm:max-w-60 px-3.5 sm:px-4 rounded-full bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-[var(--cta-ink)] text-sm font-semibold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-void)]"
+              className="btn-crisp y2k-chrome-btn h-9 max-w-44 sm:max-w-60 px-3.5 sm:px-4 rounded-full text-[var(--cta-ink)] text-sm font-semibold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-void)]"
             >
               {authenticated ? (
                 <>

@@ -9,7 +9,6 @@ import {
   ExternalLink,
   Layers,
   Loader2,
-  ShieldCheck,
 } from "lucide-react";
 import type { KindredMarket } from "@/data/markets";
 import {
@@ -31,6 +30,12 @@ import {
 import { solscanTxUrl } from "@/lib/solana-config";
 import { useKindredWallet } from "./KindredWalletProvider";
 import { AssetBadge } from "./MarketAvatar";
+import {
+  Op1BoxTag,
+  Op1CursorNode,
+  Op1LedMeter,
+  Op1RotaryDial,
+} from "./Op1Primitives";
 
 export interface RangeTicketPanelProps {
   markets: KindredMarket[];
@@ -209,6 +214,26 @@ export function RangeTicketPanel({
     quote.rangeWinPayoutUsdc > 0
       ? formatUsdPrecise(quote.rangeWinPayoutUsdc)
       : "$2 / unit";
+  const netRiskLabel =
+    quote.maxNetRiskUsdc > 0
+      ? formatUsdPrecise(quote.maxNetRiskUsdc)
+      : "$0.00";
+  const payoffScaleLevel = Math.min(
+    1,
+    Math.max(0.5, 0.5 + quote.impliedRangeProb * 0.5)
+  );
+  const floorDialLevel =
+    quote.rangeWinPayoutUsdc > 0
+      ? quote.guaranteedFloorUsdc / quote.rangeWinPayoutUsdc
+      : 0.5;
+  const riskDialLevel =
+    quote.guaranteedFloorUsdc > 0
+      ? Math.min(1, quote.maxNetRiskUsdc / quote.guaranteedFloorUsdc)
+      : 0;
+  const winDialLevel = Math.min(
+    1,
+    Math.max(0.25, 0.4 + quote.impliedRangeProb * 0.6)
+  );
 
   return (
     <section
@@ -227,10 +252,10 @@ export function RangeTicketPanel({
           <h2 className="font-display text-base font-semibold text-[var(--ink-primary)]">
             Binary Range Corridor
           </h2>
-          <span className="corridor-badge inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium whitespace-nowrap">
-            <ShieldCheck className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-            <span>Zero liquidation</span>
-          </span>
+          <Op1BoxTag tone="emerald" dot>
+            Zero Liq
+          </Op1BoxTag>
+          <Op1BoxTag tone="cobalt">2-Leg Atomic</Op1BoxTag>
           <span className="font-mono-num text-xs text-[var(--ink-muted)] whitespace-nowrap">
             {pairs.length} active {pairs.length === 1 ? "corridor" : "corridors"}
           </span>
@@ -298,195 +323,282 @@ export function RangeTicketPanel({
               </div>
             </div>
 
-            <div className="text-right font-mono-num">
+            <div className="text-right">
               <div className="text-xs text-[var(--ink-muted)]">
                 Implied corridor prob
               </div>
-              <div className="text-base font-semibold text-[var(--range-text)]">
+              <div className="op1-numeral font-light text-2xl sm:text-3xl text-[#4ade80] mt-0.5">
                 {(quote.impliedRangeProb * 100).toFixed(1)}%
               </div>
             </div>
           </div>
 
-          {/* Crisp SVG Step-Function Corridor Payoff Diagram */}
-          <div className="rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)] p-4 space-y-3">
-            <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
-              <span>Settlement Payoff Profile (Zero Path Dependency)</span>
-              <span className="font-mono-num text-[var(--ink-secondary)]">
+          {/* Recessed OP-1 OLED Stepped Oscilloscope Corridor Payoff */}
+          <div className="op1-screen rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[var(--ink-secondary)]">
+                  Settlement Payoff Profile
+                </span>
+                <Op1BoxTag tone="emerald">Zero Liq</Op1BoxTag>
+                <Op1BoxTag tone="cobalt">2-Leg Atomic</Op1BoxTag>
+              </div>
+              <span className="font-mono-num text-[var(--ink-muted)]">
                 Floor {floorLabel} · Win {winLabel}
               </span>
             </div>
 
-            <svg
-              viewBox="0 0 600 132"
-              role="img"
-              aria-label={`Corridor payoff diagram: below ${activePair.strikeLowText} pays $1 floor, between ${activePair.strikeLowText} and ${activePair.strikeHighText} pays $2 win, above ${activePair.strikeHighText} pays $1 floor`}
-              className="w-full h-32 block"
-            >
-              {/* Subtle horizontal reference gridlines */}
-              <line
-                x1="16"
-                y1="28"
-                x2="584"
-                y2="28"
-                stroke="#1e2430"
-                strokeDasharray="4 4"
-                strokeWidth="1"
-              />
-              <line
-                x1="16"
-                y1="72"
-                x2="584"
-                y2="72"
-                stroke="#1e2430"
-                strokeDasharray="4 4"
-                strokeWidth="1"
-              />
-              <line
-                x1="16"
-                y1="108"
-                x2="584"
-                y2="108"
-                stroke="#2e3748"
-                strokeWidth="1"
+            <div className="flex items-stretch gap-3">
+              {/* Left Vertical OP-1 LED Payoff Scale */}
+              <Op1LedMeter
+                orientation="vertical"
+                segments={14}
+                level={payoffScaleLevel}
+                tone="emerald"
+                labelTop="$2"
+                labelBottom="$1"
+                className="shrink-0 py-1"
+                ariaLabel={`Payoff scale: ${floorLabel} guaranteed floor to ${winLabel} corridor win`}
               />
 
-              {/* Left Zone (< K_low): $1 Floor */}
-              <rect
-                x="16"
-                y="72"
-                width="174"
-                height="36"
-                rx="4"
-                fill="#171b24"
-                stroke="#2e3748"
-                strokeWidth="1"
+              {/* Pure SVG OP-1 Stepped Oscilloscope Waveform */}
+              <svg
+                viewBox="0 0 600 156"
+                role="img"
+                aria-label={`Corridor payoff oscilloscope: below ${activePair.strikeLowText} pays $1 floor, between ${activePair.strikeLowText} and ${activePair.strikeHighText} pays $2 win, above ${activePair.strikeHighText} pays $1 floor`}
+                className="w-full h-40 block flex-1 min-w-0"
+              >
+                {/* Recessed OLED reference gridlines */}
+                <line
+                  x1="12"
+                  y1="28"
+                  x2="588"
+                  y2="28"
+                  stroke="#1b2230"
+                  strokeDasharray="3 4"
+                  strokeWidth="1"
+                />
+                <line
+                  x1="12"
+                  y1="88"
+                  x2="588"
+                  y2="88"
+                  stroke="#1b2230"
+                  strokeDasharray="3 4"
+                  strokeWidth="1"
+                />
+                <line
+                  x1="12"
+                  y1="124"
+                  x2="588"
+                  y2="124"
+                  stroke="#222a3a"
+                  strokeWidth="1"
+                />
+
+                {/* Vertical dashed strike drop-lines at K1 and K2 */}
+                <line
+                  x1="186"
+                  y1="28"
+                  x2="186"
+                  y2="124"
+                  stroke="#222a3a"
+                  strokeDasharray="3 3"
+                  strokeWidth="1"
+                />
+                <line
+                  x1="414"
+                  y1="28"
+                  x2="414"
+                  y2="124"
+                  stroke="#222a3a"
+                  strokeDasharray="3 3"
+                  strokeWidth="1"
+                />
+
+                {/* Subtle phosphor emerald active corridor glow column */}
+                <rect
+                  x="186"
+                  y="28"
+                  width="228"
+                  height="96"
+                  fill="rgba(34, 197, 94, 0.08)"
+                />
+
+                {/* Left Cobalt Floor Wing (< K1) */}
+                <path
+                  d="M 14 114 L 30 114 L 30 88 L 186 88"
+                  fill="none"
+                  stroke="#60a5fa"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+
+                {/* Right Cobalt Floor Wing (> K2) */}
+                <path
+                  d="M 414 88 L 570 88 L 570 114 L 586 114"
+                  fill="none"
+                  stroke="#60a5fa"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+
+                {/* Phosphor Emerald Elevated Corridor Peak ([K1 .. K2]) */}
+                <path
+                  d="M 186 88 L 186 28 L 414 28 L 414 88"
+                  fill="none"
+                  stroke="#4ade80"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+
+                {/* OP-1 baseline calibration ticks beneath active corridor */}
+                {[214, 242, 270, 300, 330, 358, 386].map((tx, idx) => (
+                  <line
+                    key={tx}
+                    x1={tx}
+                    y1={124}
+                    x2={tx}
+                    y2={idx === 3 ? 116 : 119}
+                    stroke="#22c55e"
+                    strokeOpacity={0.7}
+                    strokeWidth="1.2"
+                  />
+                ))}
+
+                {/* Floor shoulder anchor dots */}
+                <circle cx="186" cy="88" r="2.2" fill="#60a5fa" />
+                <circle cx="414" cy="88" r="2.2" fill="#60a5fa" />
+
+                {/* Ringed OP-1 Oscilloscope Cursor Nodes at K1 (emerald) & K2 (chalk) */}
+                <Op1CursorNode cx={186} cy={28} tone="emerald" radius={6} />
+                <Op1CursorNode cx={414} cy={28} tone="chalk" radius={6} />
+
+                {/* Left Wing Floor Callout */}
+                <text
+                  x="108"
+                  y="108"
+                  textAnchor="middle"
+                  fill="#60a5fa"
+                  fontSize="11"
+                  fontFamily="var(--font-inter), system-ui, sans-serif"
+                >
+                  &lt; {activePair.strikeLowText} · $1 floor
+                </text>
+
+                {/* Center Corridor Win Callout */}
+                <text
+                  x="300"
+                  y="56"
+                  textAnchor="middle"
+                  fill="#4ade80"
+                  fontSize="13"
+                  fontWeight="500"
+                  fontFamily="var(--font-inter), system-ui, sans-serif"
+                >
+                  $2.00 Corridor Win
+                </text>
+                <text
+                  x="300"
+                  y="75"
+                  textAnchor="middle"
+                  fill="#f4f7fa"
+                  fontSize="11"
+                  fontFamily="var(--font-inter), system-ui, sans-serif"
+                >
+                  {activePair.strikeLowText} – {activePair.strikeHighText}
+                </text>
+                <text
+                  x="300"
+                  y="95"
+                  textAnchor="middle"
+                  fill="#8b97a8"
+                  fontSize="10.5"
+                  fontFamily="var(--font-inter), system-ui, sans-serif"
+                >
+                  Payout {winLabel} · Zero path risk
+                </text>
+
+                {/* Right Wing Floor Callout */}
+                <text
+                  x="492"
+                  y="108"
+                  textAnchor="middle"
+                  fill="#60a5fa"
+                  fontSize="11"
+                  fontFamily="var(--font-inter), system-ui, sans-serif"
+                >
+                  &gt; {activePair.strikeHighText} · $1 floor
+                </text>
+
+                {/* Strike Axis Ticks */}
+                <text
+                  x="186"
+                  y="144"
+                  textAnchor="middle"
+                  fill="#4ade80"
+                  fontSize="11"
+                  fontWeight="500"
+                  fontFamily="var(--font-inter), system-ui, sans-serif"
+                >
+                  K₁ {activePair.strikeLowText}
+                </text>
+                <text
+                  x="414"
+                  y="144"
+                  textAnchor="middle"
+                  fill="#f4f7fa"
+                  fontSize="11"
+                  fontWeight="500"
+                  fontFamily="var(--font-inter), system-ui, sans-serif"
+                >
+                  K₂ {activePair.strikeHighText}
+                </text>
+              </svg>
+            </div>
+          </div>
+
+          {/* 3-Channel OP-1 Rotary Readout Strip: Floor · Net Risk · Max Win */}
+          <div className="rounded-xl border border-[var(--op1-border)] bg-[var(--op1-border)] grid grid-cols-1 sm:grid-cols-3 gap-px overflow-hidden">
+            <div className="bg-[var(--op1-screen)] p-3.5 min-w-0">
+              <Op1RotaryDial
+                index={1}
+                tone="cobalt"
+                compact
+                value01={floorDialLevel}
+                displayValue={floorLabel}
+                label="Floor"
+                sublabel={`< ${activePair.strikeLowText} or > ${activePair.strikeHighText}`}
               />
-              <text
-                x="103"
-                y="94"
-                textAnchor="middle"
-                fill="#8b97a8"
-                fontSize="12"
-                fontFamily="var(--font-inter), system-ui, sans-serif"
-              >
-                &lt; {activePair.strikeLowText} · $1 floor
-              </text>
-
-              {/* Center Win Corridor (K_low .. K_high): $2 Win */}
-              <rect
-                x="196"
-                y="28"
-                width="208"
-                height="80"
-                rx="6"
-                fill="rgba(34, 197, 94, 0.16)"
-                stroke="rgba(74, 222, 128, 0.55)"
-                strokeWidth="1.5"
+            </div>
+            <div className="bg-[var(--op1-screen)] p-3.5 min-w-0">
+              <Op1RotaryDial
+                index={2}
+                tone="coral"
+                compact
+                value01={riskDialLevel}
+                displayValue={netRiskLabel}
+                label="Net Risk"
+                sublabel="Exact max loss"
               />
-              <text
-                x="300"
-                y="58"
-                textAnchor="middle"
-                fill="#4ade80"
-                fontSize="13"
-                fontWeight="600"
-                fontFamily="var(--font-inter), system-ui, sans-serif"
-              >
-                $2.00 Corridor Win
-              </text>
-              <text
-                x="300"
-                y="78"
-                textAnchor="middle"
-                fill="#c7d1dc"
-                fontSize="11"
-                fontFamily="var(--font-inter), system-ui, sans-serif"
-              >
-                {activePair.strikeLowText} – {activePair.strikeHighText}
-              </text>
-              <text
-                x="300"
-                y="96"
-                textAnchor="middle"
-                fill="#7dd3fc"
-                fontSize="11"
-                fontFamily="var(--font-inter), system-ui, sans-serif"
-              >
-                Payout {winLabel}
-              </text>
-
-              {/* Right Zone (> K_high): $1 Floor */}
-              <rect
-                x="410"
-                y="72"
-                width="174"
-                height="36"
-                rx="4"
-                fill="#171b24"
-                stroke="#2e3748"
-                strokeWidth="1"
+            </div>
+            <div className="bg-[var(--op1-screen)] p-3.5 min-w-0">
+              <Op1RotaryDial
+                index={3}
+                tone="emerald"
+                compact
+                value01={winDialLevel}
+                displayValue={winLabel}
+                label="Max Win"
+                sublabel={
+                  quote.rangeMultiplier > 0
+                    ? `${quote.rangeMultiplier.toFixed(2)}× risk inside corridor`
+                    : "Inside corridor"
+                }
               />
-              <text
-                x="497"
-                y="94"
-                textAnchor="middle"
-                fill="#8b97a8"
-                fontSize="12"
-                fontFamily="var(--font-inter), system-ui, sans-serif"
-              >
-                &gt; {activePair.strikeHighText} · $1 floor
-              </text>
-
-              {/* Strike Axis Ticks */}
-              <text
-                x="196"
-                y="125"
-                textAnchor="middle"
-                fill="#7dd3fc"
-                fontSize="11"
-                fontFamily="var(--font-inter), system-ui, sans-serif"
-              >
-                K₁ {activePair.strikeLowText}
-              </text>
-              <text
-                x="404"
-                y="125"
-                textAnchor="middle"
-                fill="#7dd3fc"
-                fontSize="11"
-                fontFamily="var(--font-inter), system-ui, sans-serif"
-              >
-                K₂ {activePair.strikeHighText}
-              </text>
-            </svg>
-
-            {/* 3-Zone Legend Strip */}
-            <div className="grid grid-cols-3 gap-2 text-xs font-mono-num">
-              <div className="rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-2.5 py-2">
-                <div className="text-[var(--ink-muted)] truncate">
-                  &lt; {activePair.strikeLowText}
-                </div>
-                <div className="text-[var(--ink-primary)] font-medium mt-0.5">
-                  {floorLabel} floor
-                </div>
-              </div>
-              <div className="rounded-md bg-[var(--yes-muted)] border border-[var(--yes-border)] px-2.5 py-2">
-                <div className="text-[var(--yes-text)] truncate">
-                  Inside corridor
-                </div>
-                <div className="text-[var(--yes-text)] font-semibold mt-0.5">
-                  {winLabel} win
-                </div>
-              </div>
-              <div className="rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-2.5 py-2">
-                <div className="text-[var(--ink-muted)] truncate">
-                  &gt; {activePair.strikeHighText}
-                </div>
-                <div className="text-[var(--ink-primary)] font-medium mt-0.5">
-                  {floorLabel} floor
-                </div>
-              </div>
             </div>
           </div>
 
