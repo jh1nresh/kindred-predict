@@ -1969,6 +1969,207 @@ function buildCuratedWsopAndEsports(): { wsop: KindredMarket; esports: KindredMa
   return { wsop, esports: [lol, buildCuratedCs2Market()] };
 }
 
+interface GammaEsportsMarket {
+  id?: string;
+  slug?: string;
+  question?: string;
+  outcomes?: string;
+  outcomePrices?: string;
+  volume24hr?: number | string;
+  volume?: number | string;
+  closed?: boolean;
+  endDate?: string;
+}
+
+interface GammaEsportsEvent {
+  id?: string;
+  slug?: string;
+  title?: string;
+  endDate?: string;
+  volume24hr?: number | string;
+  markets?: GammaEsportsMarket[];
+}
+
+function inferEsportsLeague(text: string): MarketLeague {
+  const lower = text.toLowerCase();
+  if (
+    lower.includes("counter-strike") ||
+    lower.includes("cs2") ||
+    lower.includes("cs:") ||
+    lower.includes("pgl major") ||
+    lower.includes("esl")
+  ) {
+    return "CS2";
+  }
+  if (lower.includes("dota")) return "Dota 2";
+  if (lower.includes("valorant") || lower.includes("vct")) return "Valorant";
+  return "LoL";
+}
+
+function parseJsonStringArray(raw?: string): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map((x) => String(x)) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function fetchPolymarketEsportsMarkets(): Promise<KindredMarket[]> {
+  try {
+    const events = await fetchJsonWithTimeout<GammaEsportsEvent[]>(
+      "https://gamma-api.polymarket.com/events?tag_slug=esports&active=true&closed=false&limit=14&order=volume24hr&ascending=false",
+      {
+        headers: { Accept: "application/json", "User-Agent": "Kindred/1.0" },
+        next: { revalidate: 30 },
+      }
+    );
+    if (!Array.isArray(events)) return [];
+
+    const mapped: KindredMarket[] = [];
+    const nowMs = Date.now();
+
+    for (const ev of events) {
+      if (mapped.length >= 6) break;
+      const evTitle = (ev.title ?? "").trim();
+      const evSlug = (ev.slug ?? "").trim();
+      if (!evTitle || !Array.isArray(ev.markets)) continue;
+
+      let chosen: GammaEsportsMarket | null = null;
+      let chosenOutcomes: string[] = [];
+      let chosenPrices: number[] = [];
+
+      for (const m of ev.markets) {
+        if (m.closed) continue;
+        const q = (m.question ?? "").trim();
+        const lower = q.toLowerCase();
+        if (
+          !q ||
+          lower.includes("map ") ||
+          lower.includes("game ") ||
+          lower.includes("handicap") ||
+          lower.includes("total") ||
+          lower.includes("o/u") ||
+          lower.includes("both teams") ||
+          lower.includes("odd/even") ||
+          lower.includes("first blood")
+        ) {
+          continue;
+        }
+        const outcomes = parseJsonStringArray(m.outcomes);
+        const prices = parseJsonStringArray(m.outcomePrices).map((x) =>
+          Number.parseFloat(x)
+        );
+        if (
+          outcomes.length === 2 &&
+          prices.length === 2 &&
+          Number.isFinite(prices[0]) &&
+          Number.isFinite(prices[1]) &&
+          prices[0] >= 0.03 &&
+          prices[0] <= 0.97
+        ) {
+          chosen = m;
+          chosenOutcomes = outcomes;
+          chosenPrices = prices;
+          break;
+        }
+      }
+
+      if (!chosen) continue;
+
+      const league = inferEsportsLeague(`${evTitle} ${chosen.question ?? ""}`);
+      const yesProb = roundTo(clamp(chosenPrices[0], 0.03, 0.97), 3);
+      const isGenericYesNo =
+        chosenOutcomes[0].toLowerCase() === "yes" &&
+        chosenOutcomes[1].toLowerCase() === "no";
+      const teamA = isGenericYesNo ? league : chosenOutcomes[0];
+      const teamB = isGenericYesNo ? "Field" : chosenOutcomes[1];
+
+      const rawQuestion = (chosen.question ?? evTitle).trim();
+      const cleanQuestion = isGenericYesNo
+        ? rawQuestion
+        : `Will ${teamA} defeat ${teamB}? (${league})`;
+
+      const endIso = chosen.endDate ?? ev.endDate;
+      const endMs = endIso ? Date.parse(endIso) : Number.NaN;
+      const remainingSec = Number.isFinite(endMs)
+        ? Math.max(600, Math.round((endMs - nowMs) / 1000))
+        : 7200;
+      const isLiveWindow = !isGenericYesNo && remainingSec <= 86_400 * 2;
+      const polyVol24 = Number(chosen.volume24hr ?? ev.volume24hr ?? 0);
+      const polyUrl = evSlug
+        ? `https://polymarket.com/event/${encodeURIComponent(evSlug)}`
+        : undefined;
+      const id = `poly-esports-${chosen.id ?? ev.id ?? mapped.length}`;
+      const hash = deterministicHash(id);
+
+      const feed: EsportsLiveFeed = {
+        kind: "esports",
+        tournament: evTitle,
+        gameClock: isLiveWindow ? "Live match · Polymarket ref" : "Tournament outright",
+        teamA: { name: teamA, kills: 0, goldK: 0 },
+        teamB: { name: teamB, kills: 0, goldK: 0 },
+        objectiveNote: `${teamA} ${Math.round(yesProb * 100)}¢ vs ${teamB} ${Math.round((1 - yesProb) * 100)}¢ · Live Polymarket reference`,
+        events: [
+          {
+            clock: isLiveWindow ? "Live" : "Open",
+            text: evTitle,
+            deltaSide: yesProb >= 0.5 ? "YES" : "NO",
+          },
+        ],
+        streamLabel: `${league} Esports Reference`,
+      };
+
+      mapped.push({
+        id,
+        slug: chosen.slug || evSlug || id,
+        category: "esports",
+        categoryLabel: isLiveWindow ? `${league} live` : `${league} outright`,
+        status: isLiveWindow ? "live" : "vault",
+        question: cleanQuestion,
+        lambLabel: isGenericYesNo ? "Yes" : `${teamA} wins`,
+        wolfLabel: isGenericYesNo ? "No" : `${teamB} wins`,
+        yesProb,
+        change24hPct: roundTo((yesProb - 0.5) * 100, 1),
+        initialL: 320_000 + (hash % 180_000),
+        totalDurationSec: Math.max(3600, remainingSec),
+        remainingSec,
+        feeBps: 50,
+        volumeUsdc: 0,
+        tradersCount: 0,
+        viewersCount: 0,
+        history: buildSmoothHistory(`poly-es:${id}`, yesProb, [
+          "-30m",
+          "-20m",
+          "-10m",
+          "Now",
+        ]),
+        recentFills: [],
+        liveFeed: feed,
+        resolutionRule: `Reference odds synced from Polymarket Gamma (${evTitle}).`,
+        programPda: makeProgramPda(id),
+        league,
+        dataSource: "polymarket",
+        trending: isLiveWindow,
+        startsAtIso: endIso,
+        externalRef: {
+          venue: "Polymarket",
+          yesProb,
+          ...(Number.isFinite(polyVol24) && polyVol24 > 0
+            ? { volumeUsd: Math.round(polyVol24) }
+            : {}),
+          ...(polyUrl ? { url: polyUrl } : {}),
+        },
+      });
+    }
+
+    return mapped;
+  } catch {
+    return [];
+  }
+}
+
 async function fetchEsportsAndWsop(): Promise<{
   ok: boolean;
   wsop: KindredMarket;
@@ -1978,7 +2179,12 @@ async function fetchEsportsAndWsop(): Promise<{
   const apiKey = process.env.PANDASCORE_API_KEY?.trim();
 
   if (!apiKey) {
-    return { ok: false, wsop: curated.wsop, esports: [] };
+    const polyEsports = await fetchPolymarketEsportsMarkets();
+    return {
+      ok: polyEsports.length > 0,
+      wsop: curated.wsop,
+      esports: polyEsports,
+    };
   }
 
   const headers = { Authorization: `Bearer ${apiKey}` };
@@ -2080,7 +2286,12 @@ async function fetchEsportsAndWsop(): Promise<{
   }
 
   if (mapped.length === 0) {
-    return { ok: false, wsop: curated.wsop, esports: [] };
+    const polyEsports = await fetchPolymarketEsportsMarkets();
+    return {
+      ok: polyEsports.length > 0,
+      wsop: curated.wsop,
+      esports: polyEsports,
+    };
   }
 
   return { ok: true, wsop: curated.wsop, esports: mapped };

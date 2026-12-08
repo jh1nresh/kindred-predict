@@ -71,6 +71,7 @@ test("SEO + GEO robots.ts & sitemap.ts: explicitly allow search & AI bots while 
   const sm = sitemap();
   const urls = sm.map((e) => e.url);
   assert.ok(urls.includes(SITE_URL));
-  assert.ok(urls.includes(`${SITE_URL}/?tab=earn`));
+  assert.ok(urls.includes(`${SITE_URL}/earn`));
+  assert.ok(urls.includes(`${SITE_URL}/portfolio`));
   assert.ok(urls.includes(`${SITE_URL}/llms.txt`));
 });

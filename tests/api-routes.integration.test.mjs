@@ -9,6 +9,7 @@ import { GET as getSportsSummary } from "@/app/api/sports/summary/route";
 import { GET as getMarkets } from "@/app/api/markets/route";
 import { GET as getOnchainMarkets } from "@/app/api/onchain/markets/route";
 import { GET as getKlpVault } from "@/app/api/klp-vault/route";
+import { POST as postSolanaRpc } from "@/app/api/rpc/solana/route";
 import { AccountLayout, MintLayout, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import {
@@ -409,6 +410,76 @@ test("api/klp-vault: returns no-store on RPC outage without poisoning cache, the
       assert.equal(body.totalDepositsCount, 2);
       assert.equal(body.totalAllocationsCount, 1);
       assert.equal(body.e2eProofVault, null);
+    }
+  );
+});
+
+test("api/rpc/solana: enforces method allowlist, validates JSON, and fails over from 403 upstream", async () => {
+  // 1) Malformed JSON -> 400 + no-store
+  const badRes = await postSolanaRpc(
+    new NextRequest("http://localhost/api/rpc/solana?network=mainnet", {
+      method: "POST",
+      body: "{bad",
+    })
+  );
+  assert.equal(badRes.status, 400);
+  assert.equal(badRes.headers.get("cache-control"), "no-store");
+
+  // 2) Disallowed RPC method -> 403 + no-store
+  const blockedRes = await postSolanaRpc(
+    new NextRequest("http://localhost/api/rpc/solana?network=mainnet", {
+      method: "POST",
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 7,
+        method: "getProgramAccounts",
+        params: [],
+      }),
+    })
+  );
+  assert.equal(blockedRes.status, 403);
+  assert.equal(blockedRes.headers.get("cache-control"), "no-store");
+
+  // 3) Upstream 403 fails over cleanly to backup RPC -> 200 + no-store
+  let callCount = 0;
+  await withMockFetch(
+    async () => {
+      callCount += 1;
+      if (callCount === 1) {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            error: { code: 403, message: "Access forbidden" },
+          }),
+          { status: 403, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 9,
+          result: { context: { slot: 310000000 }, value: 641594898 },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    },
+    async () => {
+      const okRes = await postSolanaRpc(
+        new NextRequest("http://localhost/api/rpc/solana?network=mainnet", {
+          method: "POST",
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 9,
+            method: "getBalance",
+            params: [VALID_WALLET],
+          }),
+        })
+      );
+      assert.equal(okRes.status, 200);
+      assert.equal(okRes.headers.get("cache-control"), "no-store");
+      assert.equal(callCount, 2);
+      const body = await okRes.json();
+      assert.equal(body.result.value, 641594898);
     }
   );
 });

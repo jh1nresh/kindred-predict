@@ -157,7 +157,7 @@ export function TopNav({
   const modeLabel = getWalletModeLabel(walletMode);
   const compactUsdc =
     hasWallet && onchainUsdcBalance === null
-      ? "Syncing…"
+      ? null
       : safeUsdc >= 100_000
         ? formatCompactUsd(safeUsdc)
         : `$${Math.round(safeUsdc).toLocaleString("en-US")}`;
@@ -454,13 +454,15 @@ export function TopNav({
                     ? "Sign in with Privy or Solana wallet"
                     : "Connect Solana wallet"
               }
-              className="btn-crisp y2k-chrome-btn h-9 max-w-36 sm:max-w-60 px-3 sm:px-4 rounded-full text-[var(--cta-ink)] text-xs sm:text-sm font-semibold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-void)]"
+              className="btn-crisp y2k-chrome-btn h-9 max-w-44 sm:max-w-64 px-3 sm:px-4 rounded-full text-[var(--cta-ink)] text-xs sm:text-sm font-semibold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/45 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-void)]"
             >
               {authenticated ? (
                 <>
                   <span className="font-mono-num truncate">
                     {hasWallet
-                      ? `${compactUsdc} · ${shortAddress}`
+                      ? compactUsdc
+                        ? `${compactUsdc} · ${shortAddress}`
+                        : shortAddress
                       : "Paper mode"}
                   </span>
                   {shortAddress && (
@@ -608,7 +610,11 @@ export function TopNav({
                       <div
                         title={
                           hasWallet
-                            ? `${onchainUsdcBalance === null ? "Syncing" : formatUsdPrecise(safeUsdc)} ${usdcSymbol}`
+                            ? onchainUsdcBalance === null
+                              ? walletError
+                                ? "Balance unavailable"
+                                : "Syncing balance"
+                              : `${formatUsdPrecise(safeUsdc)} ${usdcSymbol}`
                             : "Connect a Solana wallet to view live USDC balance"
                         }
                         className="font-mono-num text-sm font-medium text-[var(--ink-primary)] mt-0.5 truncate"
@@ -616,7 +622,9 @@ export function TopNav({
                         {!hasWallet
                           ? "—"
                           : onchainUsdcBalance === null
-                            ? "Syncing…"
+                            ? walletError
+                              ? "—"
+                              : "Syncing…"
                             : formatUsdPrecise(safeUsdc)}
                       </div>
                     </div>
@@ -631,7 +639,9 @@ export function TopNav({
                         {address
                           ? solBalance !== null
                             ? `${safeNumber(solBalance, 0).toFixed(3)} SOL`
-                            : "Loading…"
+                            : walletError
+                              ? "—"
+                              : "Loading…"
                           : "N/A"}
                       </div>
                     </div>
@@ -772,9 +782,11 @@ export function TopNav({
                   <div
                     role="alert"
                     aria-live="polite"
-                    className="px-4 py-2 border-b border-[var(--border-hairline)] text-[13px] text-[var(--no-text)] break-words"
+                    className="px-4 py-2.5 border-b border-[var(--border-hairline)]"
                   >
-                    {walletError}
+                    <div className="rounded-lg bg-[var(--no-muted)] border border-[var(--no-border)] px-3 py-2 text-xs text-[var(--no-text)] leading-relaxed break-words">
+                      {walletError}
+                    </div>
                   </div>
                 )}
 

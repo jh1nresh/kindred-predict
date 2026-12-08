@@ -92,7 +92,12 @@ function encodeBase58(bytes: Uint8Array): string {
   return output;
 }
 
-function toWebSocketRpcUrl(httpUrl: string): string {
+function toWebSocketRpcUrl(httpUrl: string, network: SolanaNetwork): string {
+  if (httpUrl.includes("/api/rpc/solana")) {
+    return network === "devnet"
+      ? "wss://api.devnet.solana.com"
+      : "wss://solana-rpc.publicnode.com";
+  }
   if (httpUrl.startsWith("https://")) {
     return `wss://${httpUrl.slice("https://".length)}`;
   }
@@ -100,6 +105,24 @@ function toWebSocketRpcUrl(httpUrl: string): string {
     return `ws://${httpUrl.slice("http://".length)}`;
   }
   return httpUrl;
+}
+
+function formatWalletBalanceError(err: unknown, network: SolanaNetwork): string {
+  const raw = decodePmAmmError(err);
+  const lower = raw.toLowerCase();
+  const cluster = network === "devnet" ? "Devnet" : "Mainnet";
+  if (
+    lower.includes("403") ||
+    lower.includes("access forbidden") ||
+    lower.includes("429") ||
+    lower.includes("too many requests") ||
+    lower.includes("jsonrpc") ||
+    lower.includes("failed to get balance") ||
+    lower.includes("failed to fetch")
+  ) {
+    return `Solana ${cluster} RPC is busy. Tap Refresh to retry.`;
+  }
+  return raw.length > 110 ? `${raw.slice(0, 107)}…` : raw;
 }
 
 function isPrivyEmbeddedWallet(wallet: ConnectedStandardSolanaWallet): boolean {
@@ -222,7 +245,7 @@ function PrivyWalletBridge({ children }: { children: React.ReactNode }) {
       setWalletError(null);
     } catch (err) {
       if (reqId !== balanceReqRef.current) return;
-      setWalletError(decodePmAmmError(err));
+      setWalletError(formatWalletBalanceError(err, network));
     }
   }, [address, network]);
 
@@ -240,7 +263,7 @@ function PrivyWalletBridge({ children }: { children: React.ReactNode }) {
       })
       .catch((err: unknown) => {
         if (cancelled || reqId !== balanceReqRef.current) return;
-        setWalletError(decodePmAmmError(err));
+        setWalletError(formatWalletBalanceError(err, network));
       });
 
     return () => {
@@ -387,14 +410,14 @@ function PrivyEnabledWalletProvider({
           "solana:devnet": {
             rpc: createSolanaRpc(devnetRpc),
             rpcSubscriptions: createSolanaRpcSubscriptions(
-              toWebSocketRpcUrl(devnetRpc)
+              toWebSocketRpcUrl(devnetRpc, "devnet")
             ),
             blockExplorerUrl: "https://solscan.io",
           },
           "solana:mainnet": {
             rpc: createSolanaRpc(mainnetRpc),
             rpcSubscriptions: createSolanaRpcSubscriptions(
-              toWebSocketRpcUrl(mainnetRpc)
+              toWebSocketRpcUrl(mainnetRpc, "mainnet")
             ),
             blockExplorerUrl: "https://solscan.io",
           },
@@ -478,7 +501,7 @@ function BrowserAndDemoWalletProvider({
       setWalletError(null);
     } catch (err) {
       if (reqId !== balanceReqRef.current) return;
-      setWalletError(decodePmAmmError(err));
+      setWalletError(formatWalletBalanceError(err, network));
     }
   }, [address, network]);
 
@@ -496,7 +519,7 @@ function BrowserAndDemoWalletProvider({
       })
       .catch((err: unknown) => {
         if (cancelled || reqId !== balanceReqRef.current) return;
-        setWalletError(decodePmAmmError(err));
+        setWalletError(formatWalletBalanceError(err, network));
       });
 
     return () => {
