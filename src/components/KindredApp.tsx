@@ -61,10 +61,23 @@ import {
   type RangeTicketQuote,
 } from "@/lib/range-ticket";
 import { parseStreamEmbedUrl } from "@/lib/streams";
+import {
+  computeLiveSprintYesProb,
+  detectMarketSpotBinding,
+  formatLiveSpotPrice,
+  type LiveAssetSymbol,
+  type LiveSpotPriceMap,
+} from "@/lib/live-price-stream";
 import type { EspnSummaryResponse, LiveMarketsResponse } from "@/lib/live-feeds";
 import { TopNav } from "./TopNav";
 import { KindredEmblem } from "./KindredEmblem";
 import { LiveStage } from "./LiveStage";
+import {
+  LiveMiniSparkline,
+  LivePriceChart,
+  LiveTickerBar,
+  useLiveSpotPrices,
+} from "./LivePriceChart";
 import { ArenaCharts } from "./ArenaCharts";
 import { TradeTicket, UserPosition } from "./TradeTicket";
 import { CreateMarketModal } from "./CreateMarketModal";
@@ -676,11 +689,46 @@ export function KindredApp() {
     return combined;
   }, [customMarkets, offchainMarkets, visibleOnchainMarkets, network]);
 
+  const { prices: liveSpotPrices, wsConnected } = useLiveSpotPrices();
+
   const displayMarkets = useMemo(() => {
     if (devFixture === "worst") return WORST_CASE_MARKETS;
     if (devFixture === "empty") return [];
-    return markets;
-  }, [devFixture, markets]);
+    const hasTicks =
+      Boolean(liveSpotPrices.BTC) ||
+      Boolean(liveSpotPrices.ETH) ||
+      Boolean(liveSpotPrices.SOL) ||
+      Boolean(liveSpotPrices.GOLD);
+    if (!hasTicks) return markets;
+
+    return markets.map((m) => {
+      if (m.isOnchain || m.liveFeed.kind !== "tokens") return m;
+      const binding = detectMarketSpotBinding(m);
+      if (!binding || !binding.secondary) return m;
+      const pTick = liveSpotPrices[binding.primary];
+      const sTick = liveSpotPrices[binding.secondary];
+      if (!pTick || !sTick) return m;
+
+      const liveYesProb = computeLiveSprintYesProb(pTick, sTick, m.yesProb);
+      return {
+        ...m,
+        yesProb: liveYesProb,
+        liveFeed: {
+          ...m.liveFeed,
+          assetA: {
+            ...m.liveFeed.assetA,
+            priceUsd: pTick.price,
+            changePct: pTick.change24hPct ?? m.liveFeed.assetA.changePct,
+          },
+          assetB: {
+            ...m.liveFeed.assetB,
+            priceUsd: sTick.price,
+            changePct: sTick.change24hPct ?? m.liveFeed.assetB.changePct,
+          },
+        },
+      };
+    });
+  }, [devFixture, liveSpotPrices, markets]);
 
   const effectiveHiddenDevnetCount =
     devFixture === "worst" || devFixture === "empty" ? 0 : hiddenDevnetCount;
@@ -802,8 +850,14 @@ export function KindredApp() {
     );
     void initialFetch;
     const interval = setInterval(() => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
       void fetchAllMarkets(network);
-    }, 30_000);
+    }, 12_000);
     return () => {
       controller.abort();
       clearInterval(interval);
@@ -1446,6 +1500,7 @@ export function KindredApp() {
         {!activeMarket && activeTab === "earn" ? (
           <EarnView
             markets={displayMarkets}
+            liveSpotPrices={liveSpotPrices}
             onOpenArena={handleOpenArena}
             onBrowseMarkets={handleGoMarkets}
             onRefreshMarkets={() => void handleManualRefresh()}
@@ -1465,12 +1520,23 @@ export function KindredApp() {
           />
         ) : !activeMarket ? (
           /* ===================== COOL ARCHITECTURAL EXCHANGE LOBBY ===================== */
-          <div className="space-y-6">
+          <div className="space-y-5">
+            {/* Live Real-Time WebSocket Spot Tape (BTC · ETH · SOL · GOLD) */}
+            <LiveTickerBar
+              prices={liveSpotPrices}
+              wsConnected={wsConnected}
+              onSelectSymbol={(sym) => {
+                setSearchQuery(sym);
+                setFilter("all");
+              }}
+            />
+
             {/* Unified Obsidian Twitch Broadcast Theater + Live Quick-Bet Sidebar */}
             {heroPlaylist.length > 0 && (
               <TrendingSpotlight
                 playlist={heroPlaylist}
                 network={network}
+                liveSpotPrices={liveSpotPrices}
                 positions={positions}
                 freeCalls={freeCalls}
                 streakStats={streakStats}
@@ -1732,6 +1798,7 @@ export function KindredApp() {
                 <MicroMarketsStrip
                   markets={microMarkets}
                   freeCalls={freeCalls}
+                  liveSpotPrices={liveSpotPrices}
                   onOpenArena={handleOpenArena}
                 />
               )}
@@ -1743,6 +1810,7 @@ export function KindredApp() {
                 rangePairs.length > 0)) && (
               <RangeTicketPanel
                 markets={displayMarkets}
+                liveSpotPrices={liveSpotPrices}
                 onOpenArena={handleOpenArena}
                 onExecutedRange={handleExecutedRange}
               />
@@ -2062,9 +2130,26 @@ export function KindredApp() {
               })()}
             </section>
 
-            {/* 2-Column Split: Left (LiveStage -> ArenaCharts) | Right (356px sticky TradeTicket) */}
+            {/* 2-Column Split: Left (LivePriceChart -> LiveStage -> ArenaCharts) | Right (356px sticky TradeTicket) */}
             <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_356px] gap-4 items-start">
               <div className="space-y-4 min-w-0">
+                {(() => {
+                  const spotBinding = detectMarketSpotBinding(activeMarket);
+                  if (!spotBinding) return null;
+                  return (
+                    <LivePriceChart
+                      symbol={spotBinding.primary}
+                      tick={liveSpotPrices[spotBinding.primary]}
+                      secondarySymbol={spotBinding.secondary}
+                      secondaryTick={
+                        spotBinding.secondary
+                          ? liveSpotPrices[spotBinding.secondary]
+                          : undefined
+                      }
+                      targetPrice={spotBinding.targetPrice}
+                    />
+                  );
+                })()}
                 <LiveStage market={activeMarket} />
                 <ArenaCharts market={activeMarket} />
               </div>
@@ -2697,6 +2782,7 @@ function HeroSportsStage({
 function TrendingSpotlight({
   playlist,
   network,
+  liveSpotPrices,
   positions,
   freeCalls,
   streakStats,
@@ -2706,6 +2792,7 @@ function TrendingSpotlight({
 }: {
   playlist: LobbyMarketItem[];
   network: SolanaNetwork;
+  liveSpotPrices: LiveSpotPriceMap;
   positions: UserPosition[];
   freeCalls: FreePredictionCall[];
   streakStats: StreakStats;
@@ -3087,22 +3174,43 @@ function TrendingSpotlight({
               {stageOverlayToggle}
             </div>
 
-            <HeroProbabilityChart
-              history={activeMarket.history}
-              currentProb={prob}
-              label={`${activeMarket.lambLabel} pm-AMM curve`}
-              yesLabel={activeMarket.lambLabel}
-              noLabel={activeMarket.wolfLabel}
-              termPoints={
-                isGroup && item.rows.length >= 2
-                  ? item.rows.slice(0, 6).map((row) => ({
-                      label: formatCompactOptionLabel(row.shortLabel),
-                      prob: row.market.yesProb,
-                      active: row.market.id === activeMarket.id,
-                    }))
-                  : undefined
+            {(() => {
+              const heroSpotBinding = detectMarketSpotBinding(activeMarket);
+              if (heroSpotBinding && liveSpotPrices[heroSpotBinding.primary]) {
+                return (
+                  <LivePriceChart
+                    compact
+                    symbol={heroSpotBinding.primary}
+                    tick={liveSpotPrices[heroSpotBinding.primary]}
+                    secondarySymbol={heroSpotBinding.secondary}
+                    secondaryTick={
+                      heroSpotBinding.secondary
+                        ? liveSpotPrices[heroSpotBinding.secondary]
+                        : undefined
+                    }
+                    targetPrice={heroSpotBinding.targetPrice}
+                  />
+                );
               }
-            />
+              return (
+                <HeroProbabilityChart
+                  history={activeMarket.history}
+                  currentProb={prob}
+                  label={`${activeMarket.lambLabel} pm-AMM curve`}
+                  yesLabel={activeMarket.lambLabel}
+                  noLabel={activeMarket.wolfLabel}
+                  termPoints={
+                    isGroup && item.rows.length >= 2
+                      ? item.rows.slice(0, 6).map((row) => ({
+                          label: formatCompactOptionLabel(row.shortLabel),
+                          prob: row.market.yesProb,
+                          active: row.market.id === activeMarket.id,
+                        }))
+                      : undefined
+                  }
+                />
+              );
+            })()}
 
             {isGroup && (
               <div className="flex flex-wrap items-center gap-1.5">
@@ -3744,10 +3852,12 @@ function TrendingSpotlight({
 function MicroMarketsStrip({
   markets,
   freeCalls,
+  liveSpotPrices,
   onOpenArena,
 }: {
   markets: KindredMarket[];
   freeCalls: FreePredictionCall[];
+  liveSpotPrices: LiveSpotPriceMap;
   onOpenArena: (id: string, side?: "YES" | "NO", stakeUsdc?: number) => void;
 }) {
   return (
@@ -3870,20 +3980,55 @@ function MicroMarketsStrip({
                   </span>
                 </div>
 
-                <p className="text-[13px] text-[var(--ink-secondary)] truncate font-mono-num">
-                  {tokenFeed ? (
-                    <>
-                      <span translate="no">{tokenFeed.assetA.symbol}</span>{" "}
-                      {tokenFeed.assetA.changePct >= 0 ? "+" : ""}
-                      {tokenFeed.assetA.changePct.toFixed(1)}% vs{" "}
-                      <span translate="no">{tokenFeed.assetB.symbol}</span>{" "}
-                      {tokenFeed.assetB.changePct >= 0 ? "+" : ""}
-                      {tokenFeed.assetB.changePct.toFixed(1)}%
-                    </>
-                  ) : (
-                    getLiveContextLine(m)
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[13px] text-[var(--ink-secondary)] truncate font-mono-num min-w-0">
+                    {tokenFeed ? (
+                      (() => {
+                        const symA = tokenFeed.assetA.symbol.toUpperCase() as LiveAssetSymbol;
+                        const liveA = liveSpotPrices[symA];
+                        const flashA =
+                          liveA?.direction === "up"
+                            ? "tick-flash-up"
+                            : liveA?.direction === "down"
+                              ? "tick-flash-down"
+                              : "";
+                        return (
+                          <span className="inline-flex items-center gap-1.5">
+                            <span translate="no">{tokenFeed.assetA.symbol}</span>
+                            {liveA ? (
+                              <span
+                                key={`micro-${m.id}-${liveA.tickSeq}`}
+                                className={`font-semibold text-[var(--ink-primary)] ${flashA}`}
+                              >
+                                {formatLiveSpotPrice(symA, liveA.price)}
+                              </span>
+                            ) : (
+                              <span>
+                                {tokenFeed.assetA.changePct >= 0 ? "+" : ""}
+                                {tokenFeed.assetA.changePct.toFixed(1)}%
+                              </span>
+                            )}
+                            <span className="text-[var(--ink-muted)]">vs</span>
+                            <span translate="no">{tokenFeed.assetB.symbol}</span>
+                          </span>
+                        );
+                      })()
+                    ) : (
+                      getLiveContextLine(m)
+                    )}
+                  </p>
+                  {tokenFeed && (
+                    <LiveMiniSparkline
+                      tick={
+                        liveSpotPrices[
+                          tokenFeed.assetA.symbol.toUpperCase() as LiveAssetSymbol
+                        ]
+                      }
+                      width={52}
+                      height={18}
+                    />
                   )}
-                </p>
+                </div>
               </div>
 
               <div className="space-y-2.5">

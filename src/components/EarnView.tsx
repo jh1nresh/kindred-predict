@@ -33,6 +33,7 @@ import {
   buildDepositLiquidityTransaction,
   decodePmAmmError,
 } from "@/lib/pm-amm-onchain";
+import type { LiveSpotPriceMap } from "@/lib/live-price-stream";
 import { shortenAddress, solscanTxUrl } from "@/lib/solana-config";
 import { useKindredWallet } from "./KindredWalletProvider";
 import { MarketAvatar } from "./MarketAvatar";
@@ -50,6 +51,7 @@ import {
 
 export interface EarnViewProps {
   markets: KindredMarket[];
+  liveSpotPrices?: LiveSpotPriceMap;
   onOpenArena: (marketId: string, side?: "YES" | "NO") => void;
   onBrowseMarkets?: () => void;
   onRefreshMarkets?: () => void;
@@ -103,6 +105,7 @@ const INLINE_LP_PRESETS = [25, 100, 250, 1_000] as const;
 
 export function EarnView({
   markets,
+  liveSpotPrices,
   onOpenArena,
   onBrowseMarkets,
   onRefreshMarkets,
@@ -1257,6 +1260,7 @@ export function EarnView({
       {/* Structured Yield Products — Zero-Liquidation Binary Range Corridors */}
       <RangeTicketPanel
         markets={markets}
+        liveSpotPrices={liveSpotPrices}
         onOpenArena={onOpenArena}
         onExecutedRange={onExecutedRange}
       />

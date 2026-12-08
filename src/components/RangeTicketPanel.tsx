@@ -27,6 +27,12 @@ import {
   type RangePair,
   type RangeTicketQuote,
 } from "@/lib/range-ticket";
+import {
+  formatLiveSpotPrice,
+  type LiveAssetSymbol,
+  type LiveSpotPriceMap,
+} from "@/lib/live-price-stream";
+import { LiveMiniSparkline } from "./LivePriceChart";
 import { solscanTxUrl } from "@/lib/solana-config";
 import { useKindredWallet } from "./KindredWalletProvider";
 import { AssetBadge } from "./MarketAvatar";
@@ -39,6 +45,7 @@ import {
 
 export interface RangeTicketPanelProps {
   markets: KindredMarket[];
+  liveSpotPrices?: LiveSpotPriceMap;
   onOpenArena?: (marketId: string, side?: "YES" | "NO") => void;
   onExecutedRange?: (params: {
     pair: RangePair;
@@ -87,6 +94,7 @@ function formatFriendlyRangeError(err: unknown): string {
 
 export function RangeTicketPanel({
   markets,
+  liveSpotPrices,
   onOpenArena,
   onExecutedRange,
 }: RangeTicketPanelProps) {
@@ -261,9 +269,46 @@ export function RangeTicketPanel({
           </span>
         </div>
 
-        <span className="font-mono-num text-xs text-[var(--ink-muted)]">
-          Buy YES(K₁) + NO(K₂) in 1 atomic Solana tx
-        </span>
+        <div className="flex items-center gap-3 flex-wrap">
+          {(() => {
+            const sym = activePair.asset.toUpperCase() as LiveAssetSymbol;
+            const liveTick = liveSpotPrices?.[sym];
+            if (!liveTick) return null;
+            const inCorridor =
+              liveTick.price >= activePair.strikeLow &&
+              liveTick.price <= activePair.strikeHigh;
+            const flashClass =
+              liveTick.direction === "up"
+                ? "tick-flash-up"
+                : liveTick.direction === "down"
+                  ? "tick-flash-down"
+                  : "";
+            return (
+              <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[var(--op1-screen)] border border-[var(--op1-border)] font-mono-num text-[13px]">
+                <span className="text-[var(--ink-muted)]">Spot</span>
+                <span
+                  key={`rng-spot-${liveTick.tickSeq}`}
+                  className={`font-semibold text-[var(--ink-primary)] ${flashClass}`}
+                >
+                  {formatLiveSpotPrice(sym, liveTick.price)}
+                </span>
+                <span
+                  className={
+                    inCorridor
+                      ? "text-[var(--yes-text)]"
+                      : "text-[var(--ink-muted)]"
+                  }
+                >
+                  {inCorridor ? "In range" : liveTick.price < activePair.strikeLow ? "Below K₁" : "Above K₂"}
+                </span>
+                <LiveMiniSparkline tick={liveTick} width={44} height={16} />
+              </div>
+            );
+          })()}
+          <span className="font-mono-num text-xs text-[var(--ink-muted)]">
+            Buy YES(K₁) + NO(K₂) in 1 atomic Solana tx
+          </span>
+        </div>
       </div>
 
       {/* Corridor Pair Selector Strip */}
