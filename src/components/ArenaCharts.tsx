@@ -16,6 +16,7 @@ import {
   normalPdf,
   quoteBuyOutcome,
 } from "@/lib/pm-amm";
+import { Op1BoxTag, Op1CursorNode, Op1LedMeter } from "./Op1Primitives";
 
 interface ArenaChartsProps {
   market: KindredMarket;
@@ -155,6 +156,18 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
     () => buildSmoothSvgPath(coords, padTop, padTop + plotH),
     [coords, plotH]
   );
+  const noCoords = useMemo(
+    () =>
+      coords.map((c) => ({
+        x: c.x,
+        y: padTop + c.point.yesProb * plotH,
+      })),
+    [coords, plotH]
+  );
+  const noLinePath = useMemo(
+    () => buildSmoothSvgPath(noCoords, padTop, padTop + plotH),
+    [noCoords, plotH]
+  );
   const areaPath = useMemo(() => {
     if (coords.length === 0) return "";
     const first = coords[0];
@@ -281,6 +294,9 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
   };
 
   const tooltipAlignRight = activeCoord ? activeCoord.x > chartW * 0.68 : false;
+  const activeDepthRatio =
+    safeInitialL > 0 ? Math.min(1, Math.max(0, activeL / safeInitialL)) : 0;
+  const isPositiveDelta = deltaCents >= 0;
 
   return (
     <div className="space-y-4">
@@ -290,34 +306,39 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
         className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden"
       >
         <div className="px-5 pt-4 pb-3 border-b border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-            <div className="flex items-baseline gap-2 min-w-28">
-              <span className="font-display font-mono-num text-2xl leading-none font-semibold text-[var(--yes-text)]">
-                {(activeProb * 100).toFixed(1)}¢
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1.5">
+            <div className="flex items-baseline gap-2 min-w-32">
+              <span className="op1-numeral font-light text-3xl sm:text-4xl text-[#4ade80]">
+                {(activeProb * 100).toFixed(1)}
+                <span className="text-lg font-light text-[#4ade80] ml-0.5">¢</span>
               </span>
               <span className="text-[13px] text-[var(--ink-muted)]">Yes</span>
             </div>
 
             <span
               className={`font-mono-num text-[13px] font-medium min-w-32 ${
-                deltaCents >= 0
+                isPositiveDelta
                   ? "text-[var(--yes-text)]"
                   : "text-[var(--no-text)]"
               }`}
             >
-              {deltaCents >= 0 ? "+" : ""}
+              {isPositiveDelta ? "+" : ""}
               {deltaCents.toFixed(1)}¢ since open
             </span>
 
-            <span className="font-mono-num text-[13px] text-[var(--ink-secondary)] min-w-16">
+            <span className="font-mono-num text-[13px] text-[var(--no-text)] min-w-16">
               No {((1 - activeProb) * 100).toFixed(1)}¢
             </span>
+
+            <Op1BoxTag tone="emerald" dot className="self-center">
+              pm-AMM
+            </Op1BoxTag>
           </div>
 
           <div
             role="tablist"
             aria-label="Chart timeframe"
-            className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-void)] border border-[var(--border-hairline)]"
+            className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--op1-screen)] border border-[var(--op1-border)]"
           >
             {(
               [
@@ -338,7 +359,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                 }}
                 className={`h-9 sm:h-7 px-2.5 rounded-md text-[13px] font-mono-num font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                   timeframe === tf.id
-                    ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-2xs"
+                    ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)] shadow-2xs"
                     : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
                 }`}
               >
@@ -348,14 +369,15 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
           </div>
         </div>
 
-        {/* 224px Tall Interactive SVG Probability Chart */}
+        {/* 224px Tall Interactive OP-1 OLED Oscilloscope Probability Viewport */}
         <div
-          className="px-5 pt-3 pb-4 select-none"
+          className="px-4 py-3.5 select-none"
           onPointerLeave={() => setHoverIdx(null)}
         >
+          <div className="op1-screen rounded-xl px-3.5 py-3">
           <div className="h-56 flex flex-col">
             {coords.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-void)]/50 text-center px-4">
+              <div className="flex-1 flex flex-col items-center justify-center rounded-lg border border-[var(--op1-border)] bg-[var(--op1-screen)] text-center px-4">
                 <div className="text-sm font-medium text-[var(--ink-primary)]">
                   Price history unavailable
                 </div>
@@ -366,6 +388,18 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
             ) : (
             <>
             <div className="flex-1 flex items-stretch gap-3 min-h-0">
+              {/* Left Vertical OP-1 Probability LED Gauge */}
+              <Op1LedMeter
+                level={activeProb}
+                segments={12}
+                tone={isPositiveDelta ? "emerald" : "coral"}
+                orientation="vertical"
+                labelTop="Max"
+                labelBottom="Min"
+                className="hidden sm:inline-flex self-stretch py-0.5 shrink-0"
+                ariaLabel={`Yes probability meter at ${(activeProb * 100).toFixed(1)} percent`}
+              />
+
               {/* Interactive Plot Surface */}
               <div
                 tabIndex={0}
@@ -394,12 +428,12 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                 >
                   <defs>
                     <linearGradient id="kindredProbArea" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#22c55e" stopOpacity="0.22" />
-                      <stop offset="100%" stopColor="#22c55e" stopOpacity="0" />
+                      <stop offset="0%" stopColor="#4ade80" stopOpacity="0.14" />
+                      <stop offset="100%" stopColor="#4ade80" stopOpacity="0" />
                     </linearGradient>
                   </defs>
 
-                  {/* Muted Horizontal Grid: 75¢, 50¢, 25¢ */}
+                  {/* Crisp OLED Horizontal Grid: 75¢, 50¢, 25¢ */}
                   {[0.75, 0.5, 0.25].map((level) => {
                     const y = padTop + (1 - level) * plotH;
                     const isMid = level === 0.5;
@@ -410,21 +444,35 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                         y1={y}
                         x2={chartW}
                         y2={y}
-                        stroke={isMid ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.07)"}
+                        stroke={isMid ? "#2e3748" : "#1b2230"}
                         strokeDasharray={isMid ? "4 4" : undefined}
                         vectorEffect="non-scaling-stroke"
                       />
                     );
                   })}
 
-                  {/* Gradient Area Fade + Crisp Cobalt Line */}
+                  {/* Complementary 1.5px Coral-Red Inverse No Oscilloscope Trace */}
+                  {noLinePath && (
+                    <path
+                      d={noLinePath}
+                      fill="none"
+                      stroke="#fb7185"
+                      strokeOpacity="0.48"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  )}
+
+                  {/* Subtle Phosphor Wash + Crisp 1.5px Phosphor-Emerald Yes Trace */}
                   {areaPath && <path d={areaPath} fill="url(#kindredProbArea)" />}
                   {linePath && (
                     <path
                       d={linePath}
                       fill="none"
-                      stroke="#22c55e"
-                      strokeWidth="2"
+                      stroke="#4ade80"
+                      strokeWidth="1.6"
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       vectorEffect="non-scaling-stroke"
@@ -439,7 +487,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                         y1={padTop}
                         x2={activeCoord.x}
                         y2={padTop + plotH}
-                        stroke="rgba(255,255,255,0.22)"
+                        stroke="rgba(244,247,250,0.28)"
                         strokeDasharray="3 3"
                         vectorEffect="non-scaling-stroke"
                       />
@@ -448,7 +496,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                         y1={activeCoord.y}
                         x2={chartW}
                         y2={activeCoord.y}
-                        stroke="rgba(255,255,255,0.12)"
+                        stroke="rgba(74,222,128,0.2)"
                         strokeDasharray="3 3"
                         vectorEffect="non-scaling-stroke"
                       />
@@ -456,7 +504,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                   )}
                 </svg>
 
-                {/* Crisp Unstretched Circular Marker Dots */}
+                {/* Crisp Unstretched OP-1 Ringed Circular Cursor Nodes */}
                 {coords.map((c, idx) => {
                   const isLast = idx === coords.length - 1;
                   const isHovered = hoverIdx === idx;
@@ -467,25 +515,33 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                     <span
                       key={`${c.point.t}-${idx}`}
                       aria-hidden="true"
-                      className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full ${
+                      className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full flex items-center justify-center bg-[#07090d] ${
                         isHovered
-                          ? "w-2.5 h-2.5 bg-[#22c55e] ring-2 ring-[var(--bg-surface)]"
+                          ? "w-3.5 h-3.5 border-[1.5px] border-[#f4f7fa]"
                           : isLast
-                            ? "w-2.5 h-2.5 bg-[#22c55e] ring-2 ring-[var(--bg-surface)]"
-                            : "w-2 h-2 bg-[var(--bg-surface)] border border-[#22c55e]"
+                            ? "w-3.5 h-3.5 border-[1.5px] border-[#4ade80]"
+                            : "w-2.5 h-2.5 border border-[#60a5fa]"
                       }`}
                       style={{
                         left: `${c.xPct}%`,
                         top: `${c.yPct}%`,
                       }}
-                    />
+                    >
+                      {(isHovered || isLast) && (
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            isHovered ? "bg-[#f4f7fa]" : "bg-[#4ade80]"
+                          }`}
+                        />
+                      )}
+                    </span>
                   );
                 })}
 
-                {/* Floating Hover Tooltip */}
+                {/* Floating OLED Hover Tooltip */}
                 {hoverIdx !== null && activeCoord && (
                   <div
-                    className="pointer-events-none absolute top-2 max-w-56 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-md px-3 py-2 text-xs space-y-1 transition-opacity duration-150 z-10"
+                    className="pointer-events-none absolute top-2 max-w-56 rounded-lg op1-screen shadow-md px-3 py-2 text-xs space-y-1 transition-opacity duration-150 z-10"
                     style={{
                       left: tooltipAlignRight
                         ? undefined
@@ -507,7 +563,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
                       </span>
                     </div>
                     {activeCoord.point.event && (
-                      <div className="text-[var(--ink-primary)] pt-1 border-t border-[var(--border-hairline)] line-clamp-2 break-words">
+                      <div className="text-[var(--ink-primary)] pt-1 border-t border-[var(--op1-border)] line-clamp-2 break-words">
                         {activeCoord.point.event}
                       </div>
                     )}
@@ -534,7 +590,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
             </div>
 
             {/* Crisp Bottom X-Axis Labels (capped to <=6 ticks so long series never collide) */}
-            <div className="pt-2 pr-11 flex items-center justify-between gap-2 font-mono-num text-xs text-[var(--ink-muted)]">
+            <div className="pt-2 sm:pl-9 pr-11 flex items-center justify-between gap-2 font-mono-num text-xs text-[var(--ink-muted)]">
               {xAxisLabels.map((item) => (
                 <span
                   key={`${item.label}-${item.idx}`}
@@ -550,6 +606,7 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
             </div>
             </>
             )}
+          </div>
           </div>
         </div>
       </section>
@@ -665,102 +722,117 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
             {/* Right 45% (~5/12): Dynamic L(t) Decay & Gaussian Depth */}
             <div className="lg:col-span-5 p-5 flex flex-col justify-between gap-4">
               <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-sm font-medium text-[var(--ink-primary)]">
-                    Dynamic depth L(t)
-                  </h2>
-                  <span className="font-mono-num text-[13px] text-[var(--accent-primary)] font-medium whitespace-nowrap">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h2 className="text-sm font-medium text-[var(--ink-primary)] truncate">
+                      Dynamic depth L(t)
+                    </h2>
+                    <Op1BoxTag tone="cobalt">L(t) Decay</Op1BoxTag>
+                  </div>
+                  <span className="font-mono-num text-[13px] text-[#60a5fa] font-medium whitespace-nowrap">
                     {formatCompactUsd(activeL)} / {formatCompactUsd(safeInitialL)}
                   </span>
                 </div>
 
-                {/* L(t) = L_0 * sqrt((T-t)/(T-t_0)) Decay SVG */}
-                <svg
-                  viewBox={`0 0 ${decayVisual.w} ${decayVisual.h}`}
-                  className="w-full h-28 overflow-visible"
-                  role="img"
-                  aria-label="Dynamic liquidity decay curve L(t)"
-                >
-                  <line
-                    x1={decayVisual.pL}
-                    y1={decayVisual.h - decayVisual.pB}
-                    x2={decayVisual.w - decayVisual.pR}
-                    y2={decayVisual.h - decayVisual.pB}
-                    stroke="rgba(255,255,255,0.1)"
+                {/* Recessed OP-1 OLED L(t) = L_0 * sqrt((T-t)/(T-t_0)) Decay Viewport */}
+                <div className="op1-screen rounded-xl p-3 flex items-stretch gap-3">
+                  <Op1LedMeter
+                    level={activeDepthRatio}
+                    segments={10}
+                    tone="cobalt"
+                    orientation="vertical"
+                    className="self-stretch shrink-0"
+                    ariaLabel={`Remaining dynamic depth ${Math.round(activeDepthRatio * 100)} percent`}
                   />
-                  <path
-                    d={decayVisual.elapsedPath}
-                    fill="none"
-                    stroke="#8a9ba6"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d={decayVisual.remainingPath}
-                    fill="none"
-                    stroke="#38bdf8"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  />
-                  <line
-                    x1={decayVisual.curX}
-                    y1={decayVisual.pT}
-                    x2={decayVisual.curX}
-                    y2={decayVisual.h - decayVisual.pB}
-                    stroke="rgba(56, 189, 248, 0.35)"
-                    strokeDasharray="3 3"
-                  />
-                  <circle
-                    cx={decayVisual.curX}
-                    cy={decayVisual.curY}
-                    r="4"
-                    fill="#38bdf8"
-                    stroke="#090b0f"
-                    strokeWidth="1.5"
-                  />
-                  <text
-                    x={decayVisual.pL}
-                    y={decayVisual.h - 2}
-                    fill="#8a9ba6"
-                    fontSize="12"
-                    className="font-mono-num"
+                  <svg
+                    viewBox={`0 0 ${decayVisual.w} ${decayVisual.h}`}
+                    className="w-full h-28 overflow-visible min-w-0 flex-1"
+                    role="img"
+                    aria-label="Dynamic liquidity decay curve L(t)"
                   >
-                    Open L₀
-                  </text>
-                  <text
-                    x={decayVisual.w - decayVisual.pR}
-                    y={decayVisual.h - 2}
-                    textAnchor="end"
-                    fill="#8a9ba6"
-                    fontSize="12"
-                    className="font-mono-num"
-                  >
-                    Expiry T
-                  </text>
-                </svg>
+                    <line
+                      x1={decayVisual.pL}
+                      y1={decayVisual.h - decayVisual.pB}
+                      x2={decayVisual.w - decayVisual.pR}
+                      y2={decayVisual.h - decayVisual.pB}
+                      stroke="#1b2230"
+                    />
+                    <path
+                      d={decayVisual.elapsedPath}
+                      fill="none"
+                      stroke="#6c8cff"
+                      strokeOpacity="0.45"
+                      strokeWidth="1.5"
+                      strokeDasharray="3 3"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d={decayVisual.remainingPath}
+                      fill="none"
+                      stroke="#4ade80"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={decayVisual.curX}
+                      y1={decayVisual.pT}
+                      x2={decayVisual.curX}
+                      y2={decayVisual.h - decayVisual.pB}
+                      stroke="rgba(96, 165, 250, 0.35)"
+                      strokeDasharray="3 3"
+                    />
+                    <Op1CursorNode
+                      cx={decayVisual.curX}
+                      cy={decayVisual.curY}
+                      tone="cobalt"
+                      radius={4.8}
+                    />
+                    <text
+                      x={decayVisual.pL}
+                      y={decayVisual.h - 2}
+                      fill="#8b97a8"
+                      fontSize="11"
+                      className="font-mono-num"
+                    >
+                      Open L₀
+                    </text>
+                    <text
+                      x={decayVisual.w - decayVisual.pR}
+                      y={decayVisual.h - 2}
+                      textAnchor="end"
+                      fill="#8b97a8"
+                      fontSize="11"
+                      className="font-mono-num"
+                    >
+                      Expiry T
+                    </text>
+                  </svg>
+                </div>
 
-                {/* Compact Gaussian Depth Distribution Strip */}
+                {/* Compact OP-1 Gaussian Depth Distribution Strip */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-[13px] text-[var(--ink-muted)]">
                     <span>Gaussian concentration φ(z)</span>
                     <span className="font-mono-num">Peak at 50¢</span>
                   </div>
-                  <div className="h-10 flex items-end gap-1" aria-hidden="true">
-                    {decayVisual.gaussianBars.map((bar, idx) => (
-                      <div
-                        key={idx}
-                        className="flex-1 rounded-xs"
-                        style={{
-                          height: `${Math.max(14, bar.density * 100)}%`,
-                          backgroundColor: bar.isActive
-                            ? "#ffffff"
-                            : idx < 10
-                              ? "#22c55e"
-                              : "#38bdf8",
-                          opacity: bar.isActive ? 0.95 : 0.28 + bar.density * 0.52,
-                        }}
-                      />
-                    ))}
+                  <div className="op1-screen rounded-lg px-2.5 py-2">
+                    <div className="h-9 flex items-end gap-1" aria-hidden="true">
+                      {decayVisual.gaussianBars.map((bar, idx) => (
+                        <div
+                          key={idx}
+                          className="flex-1 rounded-xs"
+                          style={{
+                            height: `${Math.max(14, bar.density * 100)}%`,
+                            backgroundColor: bar.isActive
+                              ? "#f4f7fa"
+                              : idx < 10
+                                ? "#4ade80"
+                                : "#60a5fa",
+                            opacity: bar.isActive ? 0.98 : 0.32 + bar.density * 0.56,
+                          }}
+                        />
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -768,18 +840,22 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
               <div className="border-t border-[var(--border-hairline)] pt-3 grid grid-cols-2 gap-3 text-[13px]">
                 <div className="min-w-0">
                   <div className="text-[var(--ink-muted)]">Remaining depth</div>
-                  <div className="font-mono-num text-sm font-medium text-[var(--accent-primary)] mt-0.5 truncate">
-                    {formatCompactUsd(activeL)}{" "}
-                    <span className="text-[13px] text-[var(--ink-muted)] font-normal">
+                  <div className="flex items-baseline gap-1.5 mt-1 truncate">
+                    <span className="op1-numeral font-light text-xl text-[#60a5fa]">
+                      {formatCompactUsd(activeL)}
+                    </span>
+                    <span className="font-mono-num text-xs text-[var(--ink-muted)]">
                       ({safeInitialL > 0 ? Math.min(100, Math.round((activeL / safeInitialL) * 100)) : 0}%)
                     </span>
                   </div>
                 </div>
                 <div className="min-w-0">
                   <div className="text-[var(--ink-muted)]">LP fee rate</div>
-                  <div className="font-mono-num text-sm font-medium text-[var(--ink-primary)] mt-0.5 truncate">
-                    {(safeFeeBps / 100).toFixed(2)}%{" "}
-                    <span className="text-[13px] text-[var(--ink-muted)] font-normal">
+                  <div className="flex items-baseline gap-1.5 mt-1 truncate">
+                    <span className="op1-numeral font-light text-xl text-[#f4f7fa]">
+                      {(safeFeeBps / 100).toFixed(2)}%
+                    </span>
+                    <span className="font-mono-num text-xs text-[var(--ink-muted)]">
                       uniform LVR
                     </span>
                   </div>

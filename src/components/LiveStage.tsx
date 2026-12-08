@@ -20,6 +20,12 @@ import {
 } from "@/lib/format";
 import { parseStreamEmbedUrl } from "@/lib/streams";
 import { TeamBadge } from "./MarketAvatar";
+import {
+  Op1BoxTag,
+  Op1CursorNode,
+  Op1LedMeter,
+  Op1TapeReelClock,
+} from "./Op1Primitives";
 
 interface LiveStageProps {
   market: KindredMarket;
@@ -227,6 +233,9 @@ export function LiveStage({ market }: LiveStageProps) {
 
           {liveFeed.kind === "poker" && (
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+              <Op1BoxTag tone="coral" dot={isLive}>
+                Table
+              </Op1BoxTag>
               <span
                 title={liveFeed.eventSeries}
                 className="font-medium text-[var(--ink-primary)] truncate max-w-44"
@@ -245,9 +254,9 @@ export function LiveStage({ market }: LiveStageProps) {
               <span className="text-[var(--ink-muted)]" aria-hidden="true">
                 ·
               </span>
-              <span className="font-mono-num text-xs text-[var(--ink-secondary)] whitespace-nowrap">
-                Pot{" "}
-                <span className="text-[var(--ink-primary)] font-medium">
+              <span className="font-mono-num text-xs text-[var(--ink-secondary)] whitespace-nowrap inline-flex items-baseline gap-1.5">
+                <span>Pot</span>
+                <span className="op1-numeral font-light text-base text-[#4ade80]">
                   {liveFeed.potChips || "—"}
                 </span>
               </span>
@@ -397,15 +406,15 @@ export function LiveStage({ market }: LiveStageProps) {
               </div>
             )}
 
-            {/* Quiet Top-Left Broadcast Odds Overlay Pill */}
-            <div className="pointer-events-none absolute top-3 left-3 max-w-[calc(100%-24px)] min-w-48 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--bg-surface)]/95 border border-[var(--border-hairline)] shadow-sm font-mono-num text-xs overflow-hidden">
-              <span className="text-[var(--yes-text)] font-medium whitespace-nowrap">
+            {/* Quiet Top-Left OP-1 OLED Broadcast Odds Overlay Pill */}
+            <div className="pointer-events-none absolute top-3 left-3 max-w-[calc(100%-24px)] min-w-48 flex items-center gap-2 px-3 py-1.5 rounded-lg op1-screen shadow-sm font-mono-num text-xs overflow-hidden">
+              <span className="text-[#4ade80] font-medium whitespace-nowrap">
                 Yes {yesCents}¢
               </span>
               <span className="text-[var(--ink-muted)] shrink-0" aria-hidden="true">
                 ·
               </span>
-              <span className="text-[var(--no-text)] font-medium whitespace-nowrap">
+              <span className="text-[#fb7185] font-medium whitespace-nowrap">
                 No {noCents}¢
               </span>
               <span className="text-[var(--ink-muted)] shrink-0" aria-hidden="true">
@@ -501,13 +510,17 @@ export function LiveStage({ market }: LiveStageProps) {
           symbolA={liveFeed.assetA.symbol}
           logoA={liveFeed.assetA.logoUrl}
           priceA={liveFeed.assetA.priceUsd}
+          changeA={liveFeed.assetA.changePct}
           seriesA={liveFeed.assetA.series}
           symbolB={liveFeed.assetB.symbol}
           logoB={liveFeed.assetB.logoUrl}
           priceB={liveFeed.assetB.priceUsd}
+          changeB={liveFeed.assetB.changePct}
           seriesB={liveFeed.assetB.series}
           fairYesProb={liveFeed.fairYesProb}
           calibratedFeeBps={liveFeed.calibratedFeeBps}
+          remainingSec={market.remainingSec}
+          totalDurationSec={market.totalDurationSec}
         />
       )}
     </section>
@@ -561,159 +574,186 @@ function SportsTelemetryStage({
   const awayPct = 100 - homePct;
 
   return (
-    <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] px-4 py-4 space-y-3">
-      {/* Top Scoreboard Telemetry Row */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <TeamBadge
-              code={homeCode}
-              logoUrl={homeLogoUrl}
-              teamColor={homeColor}
-              size="md"
-              variant="crest"
-            />
-            <span
-              translate="no"
-              className="text-sm font-medium text-[var(--ink-primary)] truncate max-w-36"
-            >
-              {homeName}
-            </span>
-            <span className="font-mono-num text-xl font-semibold text-[var(--ink-primary)]">
-              {safeHome}
-            </span>
+    <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] p-4">
+      <div className="op1-screen rounded-xl p-4 space-y-3.5">
+        {/* Top Scoreboard Telemetry Row */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <TeamBadge
+                code={homeCode}
+                logoUrl={homeLogoUrl}
+                teamColor={homeColor}
+                size="md"
+                variant="crest"
+              />
+              <span
+                translate="no"
+                className="text-sm font-medium text-[var(--ink-primary)] truncate max-w-36"
+              >
+                {homeName}
+              </span>
+              <span className="op1-numeral font-light text-3xl text-[#4ade80]">
+                {safeHome}
+              </span>
+            </div>
+            <span className="text-[13px] font-mono-num text-[var(--ink-muted)]">vs</span>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="op1-numeral font-light text-3xl text-[#f4f7fa]">
+                {safeAway}
+              </span>
+              <span
+                translate="no"
+                className="text-sm font-medium text-[var(--ink-secondary)] truncate max-w-36"
+              >
+                {awayName}
+              </span>
+              <TeamBadge
+                code={awayCode}
+                logoUrl={awayLogoUrl}
+                teamColor={awayColor}
+                size="md"
+                variant="crest"
+              />
+            </div>
           </div>
-          <span className="text-[13px] font-mono-num text-[var(--ink-muted)]">vs</span>
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="font-mono-num text-xl font-semibold text-[var(--ink-secondary)]">
-              {safeAway}
-            </span>
-            <span
-              translate="no"
-              className="text-sm font-medium text-[var(--ink-secondary)] truncate max-w-36"
-            >
-              {awayName}
-            </span>
-            <TeamBadge
-              code={awayCode}
-              logoUrl={awayLogoUrl}
-              teamColor={awayColor}
-              size="md"
-              variant="crest"
-            />
+
+          <div className="flex items-center gap-2 text-[13px] font-mono-num text-[var(--ink-muted)]">
+            <Op1BoxTag tone={isLive ? "coral" : "cobalt"} dot={isLive}>
+              {clockLabel || (isLive ? "Live" : "Scheduled")}
+            </Op1BoxTag>
+            <span className="hidden sm:inline">ESPN telemetry</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-[13px] font-mono-num text-[var(--ink-muted)]">
-          <span className="font-medium text-[var(--ink-primary)]">
-            {clockLabel || (isLive ? "Live" : "Scheduled")}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>Same-feed ESPN telemetry</span>
-        </div>
-      </div>
-
-      {/* 2D Architectural Telemetry Track (Live Win-Prob Momentum Position) */}
-      <div className="space-y-2.5">
-        <svg
-          viewBox="0 0 600 72"
-          className="w-full h-18 overflow-visible"
-          role="img"
-          aria-label={`Live 2D match telemetry: ${homeCode} ${homePct}% vs ${awayCode} ${awayPct}%`}
-        >
-          {/* Outer Court / Pitch Field */}
-          <rect
-            x="4"
-            y="6"
-            width="592"
-            height="60"
-            rx="12"
-            fill="#090b0f"
-            stroke="#1e2430"
-            strokeWidth="1.2"
-          />
-          {/* Halfway line & center circle */}
-          <line
-            x1="300"
-            y1="6"
-            x2="300"
-            y2="66"
-            stroke="#1e2430"
-            strokeDasharray="3 3"
-          />
-          <circle
-            cx="300"
-            cy="36"
-            r="15"
-            fill="none"
-            stroke="#1e2430"
-            strokeWidth="1"
-          />
-          {/* Zone yard / court ticks */}
-          {[152, 448].map((x) => (
-            <line
-              key={x}
-              x1={x}
-              y1="12"
-              x2={x}
-              y2="60"
-              stroke="rgba(255,255,255,0.08)"
-              strokeDasharray="2 4"
+        {/* 2D OP-1 OLED Telemetry Track with Dual-Color LED Momentum Columns */}
+        <div className="space-y-2.5">
+          <div className="flex items-stretch gap-3">
+            <Op1LedMeter
+              level={awayPct / 100}
+              segments={8}
+              tone="coral"
+              orientation="vertical"
+              className="hidden sm:inline-flex self-stretch shrink-0"
+              ariaLabel={`${awayCode} win probability ${awayPct} percent`}
             />
-          ))}
-          {/* Live momentum trail from center to current probability coordinate */}
-          <line
-            x1="300"
-            y1="36"
-            x2={markerX}
-            y2="36"
-            stroke="#22c55e"
-            strokeWidth="3"
-            strokeLinecap="round"
-            opacity="0.9"
-          />
-          {/* Live momentum marker */}
-          <circle cx={markerX} cy="36" r="10" fill="rgba(90, 199, 116, 0.24)" />
-          <circle
-            cx={markerX}
-            cy="36"
-            r="5.5"
-            fill="#22c55e"
-            stroke="#090b0f"
-            strokeWidth="1.8"
-          />
-          {/* Side labels */}
-          <text
-            x="18"
-            y="24"
-            fill="#8a9ba6"
-            fontSize="12"
-            fontWeight="500"
-            className="font-mono-num"
-          >
-            {awayCode} {awayPct}%
-          </text>
-          <text
-            x="582"
-            y="24"
-            textAnchor="end"
-            fill="#72e08c"
-            fontSize="12"
-            fontWeight="500"
-            className="font-mono-num"
-          >
-            {homeCode} {homePct}%
-          </text>
-        </svg>
 
-        {/* Window / Game Clock Progress + Latest Telemetry Play */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
-          <span className="text-[var(--ink-secondary)] truncate max-w-lg">
-            {latestPlay || "Live ESPN scoreboard and win-probability telemetry active."}
-          </span>
-          <span className="font-mono-num text-[var(--ink-muted)] shrink-0">
-            Window {Math.round(elapsedFrac * 100)}% elapsed · {formatCountdown(remainingSec)} left
-          </span>
+            <svg
+              viewBox="0 0 600 72"
+              className="w-full h-18 overflow-visible min-w-0 flex-1"
+              role="img"
+              aria-label={`Live 2D match telemetry: ${homeCode} ${homePct}% vs ${awayCode} ${awayPct}%`}
+            >
+              {/* Outer OLED Court / Pitch Field */}
+              <rect
+                x="4"
+                y="6"
+                width="592"
+                height="60"
+                rx="10"
+                fill="#07090d"
+                stroke="#222a3a"
+                strokeWidth="1.25"
+              />
+              {/* Halfway line & center circle */}
+              <line
+                x1="300"
+                y1="6"
+                x2="300"
+                y2="66"
+                stroke="#222a3a"
+                strokeDasharray="3 3"
+              />
+              <circle
+                cx="300"
+                cy="36"
+                r="15"
+                fill="none"
+                stroke="#222a3a"
+                strokeWidth="1.2"
+              />
+              {/* Zone yard / court ticks */}
+              {[152, 448].map((x) => (
+                <line
+                  key={x}
+                  x1={x}
+                  y1="12"
+                  x2={x}
+                  y2="60"
+                  stroke="#1b2230"
+                  strokeDasharray="2 4"
+                />
+              ))}
+              {/* Baseline rail */}
+              <line
+                x1="28"
+                y1="36"
+                x2="572"
+                y2="36"
+                stroke="#1b2230"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+              {/* Live 1.5px phosphor momentum trail from center to current probability coordinate */}
+              <line
+                x1="300"
+                y1="36"
+                x2={markerX}
+                y2="36"
+                stroke={markerX >= 300 ? "#4ade80" : "#fb7185"}
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+              {/* OP-1 Ringed Circular Cursor Node */}
+              <Op1CursorNode
+                cx={markerX}
+                cy={36}
+                tone={markerX >= 300 ? "emerald" : "coral"}
+                radius={6}
+              />
+              {/* Side labels */}
+              <text
+                x="18"
+                y="23"
+                fill="#fb7185"
+                fontSize="11.5"
+                fontWeight="500"
+                className="font-mono-num"
+              >
+                {awayCode} {awayPct}%
+              </text>
+              <text
+                x="582"
+                y="23"
+                textAnchor="end"
+                fill="#4ade80"
+                fontSize="11.5"
+                fontWeight="500"
+                className="font-mono-num"
+              >
+                {homeCode} {homePct}%
+              </text>
+            </svg>
+
+            <Op1LedMeter
+              level={homePct / 100}
+              segments={8}
+              tone="emerald"
+              orientation="vertical"
+              className="hidden sm:inline-flex self-stretch shrink-0"
+              ariaLabel={`${homeCode} win probability ${homePct} percent`}
+            />
+          </div>
+
+          {/* Window / Game Clock Progress + Latest Telemetry Play */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+            <span className="text-[var(--ink-secondary)] truncate max-w-lg">
+              {latestPlay || "Live ESPN scoreboard and win-probability telemetry active."}
+            </span>
+            <span className="font-mono-num text-[var(--ink-muted)] shrink-0">
+              Window {Math.round(elapsedFrac * 100)}% elapsed · {formatCountdown(remainingSec)} left
+            </span>
+          </div>
         </div>
       </div>
     </div>
@@ -963,24 +1003,32 @@ function TokenRaceExpanded({
   symbolA,
   logoA,
   priceA,
+  changeA,
   seriesA,
   symbolB,
   logoB,
   priceB,
+  changeB,
   seriesB,
   fairYesProb,
   calibratedFeeBps,
+  remainingSec,
+  totalDurationSec,
 }: {
   symbolA: string;
   logoA?: string;
   priceA: number;
+  changeA: number;
   seriesA: number[];
   symbolB: string;
   logoB?: string;
   priceB: number;
+  changeB: number;
   seriesB: number[];
   fairYesProb: number;
   calibratedFeeBps: number;
+  remainingSec: number;
+  totalDurationSec: number;
 }) {
   const chart = useMemo(() => {
     const w = 800;
@@ -1035,110 +1083,174 @@ function TokenRaceExpanded({
 
   const safeFairProb = safeProb(fairYesProb, 0.5);
   const safeFeeBps = safeNumber(calibratedFeeBps, 35);
+  const safeA = safeNumber(changeA, 0);
+  const safeB = safeNumber(changeB, 0);
+  const spread = safeA - safeB;
+  const isShortSprint = totalDurationSec > 0 && totalDurationSec <= 3600;
+  const elapsedFrac = Math.min(
+    1,
+    Math.max(
+      0.04,
+      1 - safeNumber(remainingSec, 0) / Math.max(1, safeNumber(totalDurationSec, 300))
+    )
+  );
+  const sprintMins = Math.max(1, Math.round(safeNumber(totalDurationSec, 300) / 60));
+  const sprintLabel = sprintMins >= 60 ? `${Math.round(sprintMins / 60)}h` : `${sprintMins}m`;
+  const isUrgentSprint = remainingSec > 0 && remainingSec <= 60;
+  const momentumA = safeFairProb;
+  const momentumB = 1 - safeFairProb;
 
   return (
-    <div className="min-h-64 border-t border-[var(--border-hairline)] bg-[var(--bg-void)] p-4 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-mono-num">
-        <div className="flex flex-wrap items-center gap-4 min-w-0">
-          <span
-            title={`${symbolA} exact spot: ${formatExactTokenPrice(priceA)}`}
-            className="inline-flex items-center gap-2 text-[var(--ink-primary)] min-w-0"
-          >
-            <TeamBadge code={symbolA} logoUrl={logoA} size="xs" variant="coin" />
-            <span aria-hidden="true" className="w-3 h-0.5 bg-[var(--yes)] inline-block shrink-0" />
-            <span translate="no" className="truncate max-w-28">{symbolA}</span>
-            <span className="shrink-0">{formatTokenPrice(priceA)}</span>
-          </span>
-          <span
-            title={`${symbolB} exact spot: ${formatExactTokenPrice(priceB)}`}
-            className="inline-flex items-center gap-2 text-[var(--ink-secondary)] min-w-0"
-          >
-            <TeamBadge code={symbolB} logoUrl={logoB} size="xs" variant="coin" />
-            <span aria-hidden="true" className="w-3 h-0.5 bg-[var(--no)] inline-block shrink-0" />
-            <span translate="no" className="truncate max-w-28">{symbolB}</span>
-            <span className="shrink-0">{formatTokenPrice(priceB)}</span>
-          </span>
-        </div>
-        <span className="text-[var(--ink-muted)] whitespace-nowrap shrink-0">
-          Fair Yes {(safeFairProb * 100).toFixed(1)}¢ · Fee{" "}
-          {(safeFeeBps / 100).toFixed(2)}%
-        </span>
-      </div>
+    <div className="min-h-64 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+      <div className="op1-screen rounded-xl p-4 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 min-w-0">
+            <Op1BoxTag tone={spread >= 0 ? "emerald" : "coral"} dot>
+              {isShortSprint ? `${sprintLabel} Sprint` : "1v1 Race"}
+            </Op1BoxTag>
 
-      {!chart.hasSeries ? (
-        <div className="w-full h-48 flex items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]/40 text-xs text-[var(--ink-muted)] px-4 text-center">
-          Waiting for live relative-return telemetry from Solana DEX pools
-        </div>
-      ) : (
-      <svg
-        viewBox={`0 0 ${chart.w} ${chart.h}`}
-        className="w-full h-48 overflow-visible"
-        role="img"
-        aria-label={`${symbolA} versus ${symbolB} relative return race chart`}
-      >
-        {chart.ticks.map((tick, idx) => (
-          <g key={idx}>
-            <line
-              x1={chart.padLeft}
-              y1={tick.y}
-              x2={chart.w - chart.padRight}
-              y2={tick.y}
-              stroke="var(--chart-grid)"
-              strokeDasharray="3 4"
-            />
-            <text
-              x={chart.w - 4}
-              y={tick.y + 4}
-              textAnchor="end"
-              fill="#8a9ba6"
-              fontSize="12"
-              className="font-mono-num"
+            <span
+              title={`${symbolA} exact spot: ${formatExactTokenPrice(priceA)}`}
+              className="inline-flex items-center gap-2 text-xs font-mono-num text-[var(--ink-primary)] min-w-0"
             >
-              {tick.value >= 0 ? "+" : ""}
-              {tick.value.toFixed(1)}%
-            </text>
-          </g>
-        ))}
+              <TeamBadge code={symbolA} logoUrl={logoA} size="xs" variant="coin" />
+              <span aria-hidden="true" className="w-3 h-0.5 bg-[#4ade80] inline-block shrink-0" />
+              <span translate="no" className="truncate max-w-24">{symbolA}</span>
+              <span className="shrink-0 text-[var(--ink-secondary)]">{formatTokenPrice(priceA)}</span>
+            </span>
 
-        <path
-          d={chart.pathB}
-          fill="none"
-          stroke="#e11d48"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <path
-          d={chart.pathA}
-          fill="none"
-          stroke="#059669"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+            <span
+              title={`${symbolB} exact spot: ${formatExactTokenPrice(priceB)}`}
+              className="inline-flex items-center gap-2 text-xs font-mono-num text-[var(--ink-secondary)] min-w-0"
+            >
+              <TeamBadge code={symbolB} logoUrl={logoB} size="xs" variant="coin" />
+              <span aria-hidden="true" className="w-3 h-0.5 bg-[#fb7185] inline-block shrink-0" />
+              <span translate="no" className="truncate max-w-24">{symbolB}</span>
+              <span className="shrink-0">{formatTokenPrice(priceB)}</span>
+            </span>
 
-        {chart.lastB && (
-          <circle
-            cx={chart.lastB.x}
-            cy={chart.lastB.y}
-            r="3.5"
-            fill="#e11d48"
-            stroke="#ffffff"
-            strokeWidth="1.5"
+            <span className="inline-flex items-baseline gap-1.5">
+              <span className="text-xs text-[var(--ink-muted)]">Spread</span>
+              <span
+                className={`op1-numeral font-light text-2xl ${
+                  spread >= 0 ? "text-[#4ade80]" : "text-[#fb7185]"
+                }`}
+              >
+                {formatSignedPct(spread, 2)}
+              </span>
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            {isShortSprint && (
+              <Op1TapeReelClock
+                compact
+                countdown={formatCountdown(remainingSec)}
+                urgent={isUrgentSprint}
+                label={sprintLabel}
+                progress01={elapsedFrac}
+              />
+            )}
+            <span className="font-mono-num text-xs text-[var(--ink-muted)] whitespace-nowrap">
+              Fair Yes {(safeFairProb * 100).toFixed(1)}¢ · Fee{" "}
+              {(safeFeeBps / 100).toFixed(2)}%
+            </span>
+          </div>
+        </div>
+
+        {!chart.hasSeries ? (
+          <div className="w-full h-48 flex items-center justify-center rounded-lg border border-[var(--op1-border)] bg-[var(--op1-screen)] text-xs text-[var(--ink-muted)] px-4 text-center">
+            Waiting for live relative-return telemetry from Solana DEX pools
+          </div>
+        ) : (
+        <div className="flex items-stretch gap-3">
+          <Op1LedMeter
+            level={momentumA}
+            segments={10}
+            tone="emerald"
+            orientation="vertical"
+            labelTop={symbolA}
+            className="hidden sm:inline-flex self-stretch shrink-0"
+            ariaLabel={`${symbolA} momentum ${Math.round(momentumA * 100)} percent`}
           />
-        )}
-        {chart.lastA && (
-          <circle
-            cx={chart.lastA.x}
-            cy={chart.lastA.y}
-            r="3.5"
-            fill="#059669"
-            stroke="#ffffff"
-            strokeWidth="1.5"
+
+          <svg
+            viewBox={`0 0 ${chart.w} ${chart.h}`}
+            className="w-full h-48 overflow-visible min-w-0 flex-1"
+            role="img"
+            aria-label={`${symbolA} versus ${symbolB} relative return race chart`}
+          >
+            {chart.ticks.map((tick, idx) => (
+              <g key={idx}>
+                <line
+                  x1={chart.padLeft}
+                  y1={tick.y}
+                  x2={chart.w - chart.padRight}
+                  y2={tick.y}
+                  stroke="#1b2230"
+                  strokeDasharray="3 4"
+                />
+                <text
+                  x={chart.w - 4}
+                  y={tick.y + 4}
+                  textAnchor="end"
+                  fill="#8b97a8"
+                  fontSize="11.5"
+                  className="font-mono-num"
+                >
+                  {tick.value >= 0 ? "+" : ""}
+                  {tick.value.toFixed(1)}%
+                </text>
+              </g>
+            ))}
+
+            <path
+              d={chart.pathB}
+              fill="none"
+              stroke="#fb7185"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d={chart.pathA}
+              fill="none"
+              stroke="#4ade80"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+
+            {chart.lastB && (
+              <Op1CursorNode
+                cx={chart.lastB.x}
+                cy={chart.lastB.y}
+                tone="coral"
+                radius={4.8}
+              />
+            )}
+            {chart.lastA && (
+              <Op1CursorNode
+                cx={chart.lastA.x}
+                cy={chart.lastA.y}
+                tone="emerald"
+                radius={5.2}
+              />
+            )}
+          </svg>
+
+          <Op1LedMeter
+            level={momentumB}
+            segments={10}
+            tone="coral"
+            orientation="vertical"
+            labelTop={symbolB}
+            className="hidden sm:inline-flex self-stretch shrink-0"
+            ariaLabel={`${symbolB} momentum ${Math.round(momentumB * 100)} percent`}
           />
+        </div>
         )}
-      </svg>
-      )}
+      </div>
     </div>
   );
 }

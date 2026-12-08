@@ -63,6 +63,7 @@ import {
 import { parseStreamEmbedUrl } from "@/lib/streams";
 import type { EspnSummaryResponse, LiveMarketsResponse } from "@/lib/live-feeds";
 import { TopNav } from "./TopNav";
+import { KindredEmblem } from "./KindredEmblem";
 import { LiveStage } from "./LiveStage";
 import { ArenaCharts } from "./ArenaCharts";
 import { TradeTicket, UserPosition } from "./TradeTicket";
@@ -73,6 +74,12 @@ import { RangeTicketPanel } from "./RangeTicketPanel";
 import { ShareSlipButton } from "./ShareSlipButton";
 import { AssetBadge, MarketAvatar, TeamBadge } from "./MarketAvatar";
 import { useKindredWallet } from "./KindredWalletProvider";
+import {
+  Op1BoxTag,
+  Op1CursorNode,
+  Op1LedMeter,
+  Op1TapeReelClock,
+} from "./Op1Primitives";
 
 type FilterKey =
   | "all"
@@ -2078,11 +2085,17 @@ export function KindredApp() {
         )}
       </main>
 
-      <footer className="border-t border-[var(--border-hairline)] mt-12 safe-bottom">
+      <footer className="border-t border-[var(--border-hairline)] mt-12 safe-bottom bg-[var(--op1-screen)]/70">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-[13px] text-[var(--ink-muted)]">
           <div className="flex flex-wrap items-center gap-2.5">
-            <span translate="no" className="font-semibold text-[var(--ink-primary)]">
-              Kindred
+            <span className="inline-flex items-center gap-1.5">
+              <KindredEmblem className="w-5 h-5" />
+              <span translate="no" className="font-display italic font-semibold y2k-chrome-text">
+                Kindred
+              </span>
+            </span>
+            <span translate="no" className="op1-box-tag text-[11px] text-[var(--range-text)] border-[var(--range-border)]">
+              2K·PM
             </span>
             <span aria-hidden="true">·</span>
             <span>
@@ -2196,12 +2209,17 @@ function HeroProbabilityChart({
     const activePct = `${(activeNode.p * 100).toFixed(1)}%`;
 
     return (
-      <div className="w-full space-y-2">
-        <div className="flex items-center justify-between text-[13px] font-mono-num">
-          <span className="text-[var(--ink-muted)]">
-            Implied probability across expiries
-          </span>
-          <span className="text-[var(--yes-text)] font-medium">
+      <div className="op1-screen rounded-xl p-3.5 w-full space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] font-mono-num">
+          <div className="flex items-center gap-2 min-w-0">
+            <Op1BoxTag tone="emerald" dot>
+              Expiry Curve
+            </Op1BoxTag>
+            <span className="text-[var(--ink-muted)] truncate">
+              Implied probability across expiries
+            </span>
+          </div>
+          <span className="text-[#4ade80] font-medium whitespace-nowrap">
             Selected: {activePct}
           </span>
         </div>
@@ -2213,8 +2231,8 @@ function HeroProbabilityChart({
         >
           <defs>
             <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#22c55e" stopOpacity="0.16" />
-              <stop offset="100%" stopColor="#22c55e" stopOpacity="0" />
+              <stop offset="0%" stopColor="#4ade80" stopOpacity="0.14" />
+              <stop offset="100%" stopColor="#4ade80" stopOpacity="0" />
             </linearGradient>
           </defs>
           {[0.25, 0.5, 0.75].map((level) => {
@@ -2226,7 +2244,7 @@ function HeroProbabilityChart({
                   y1={y}
                   x2={width - padRight}
                   y2={y}
-                  stroke="rgba(255,255,255,0.07)"
+                  stroke={level === 0.5 ? "#2e3748" : "#1b2230"}
                   strokeDasharray="3 5"
                 />
                 <text
@@ -2246,7 +2264,7 @@ function HeroProbabilityChart({
             d={linePath}
             fill="none"
             stroke="#4ade80"
-            strokeWidth="2.5"
+            strokeWidth="1.6"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -2257,40 +2275,34 @@ function HeroProbabilityChart({
               <g key={c.label}>
                 {c.active && (
                   <>
-                    <circle
-                      cx={c.x}
-                      cy={c.y}
-                      r="10"
-                      fill="rgba(34, 197, 94, 0.25)"
-                    />
                     <rect
                       x={pillX}
                       y={pillY}
                       width="48"
                       height="20"
-                      rx="10"
-                      fill="#22c55e"
+                      rx="3"
+                      fill="#07090d"
+                      stroke="#4ade80"
+                      strokeWidth="1.2"
                     />
                     <text
                       x={pillX + 24}
                       y={pillY + 13.5}
                       textAnchor="middle"
-                      fill="#090b0f"
+                      fill="#4ade80"
                       fontSize="11"
-                      fontWeight="600"
+                      fontWeight="500"
                       fontFamily="var(--font-inter), sans-serif"
                     >
                       {(c.p * 100).toFixed(1)}%
                     </text>
                   </>
                 )}
-                <circle
+                <Op1CursorNode
                   cx={c.x}
                   cy={c.y}
-                  r={c.active ? "5" : "3.5"}
-                  fill={c.active ? "#4ade80" : "#11141b"}
-                  stroke="#4ade80"
-                  strokeWidth="2"
+                  tone={c.active ? "emerald" : "cobalt"}
+                  radius={c.active ? 5.5 : 3.6}
                 />
               </g>
             );
@@ -2342,18 +2354,23 @@ function HeroProbabilityChart({
   const noPctStr = `${((1 - safeCurrent) * 100).toFixed(1)}%`;
 
   return (
-    <div className="w-full space-y-2">
-      <div className="flex flex-wrap items-center gap-4 text-[13px] font-mono-num">
-        <span className="inline-flex items-center gap-1.5 text-[var(--ink-primary)]">
-          <span className="w-2 h-2 rounded-full bg-[#4ade80]" aria-hidden="true" />
-          <span>{yesLabel || "Yes"}</span>
-          <span className="text-[var(--yes-text)] font-medium">{yesPctStr}</span>
-        </span>
-        <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
-          <span className="w-2 h-2 rounded-full bg-[#38bdf8]" aria-hidden="true" />
-          <span>{noLabel || "No"}</span>
-          <span className="text-[#38bdf8] font-medium">{noPctStr}</span>
-        </span>
+    <div className="op1-screen rounded-xl p-3.5 w-full space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] font-mono-num">
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="inline-flex items-center gap-1.5 text-[var(--ink-primary)]">
+            <span className="w-2 h-2 rounded-full bg-[#4ade80]" aria-hidden="true" />
+            <span>{yesLabel || "Yes"}</span>
+            <span className="text-[#4ade80] font-medium">{yesPctStr}</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
+            <span className="w-2 h-2 rounded-full bg-[#60a5fa]" aria-hidden="true" />
+            <span>{noLabel || "No"}</span>
+            <span className="text-[#60a5fa] font-medium">{noPctStr}</span>
+          </span>
+        </div>
+        <Op1BoxTag tone="emerald" dot>
+          pm-AMM
+        </Op1BoxTag>
       </div>
       <svg
         viewBox={`0 0 ${width} ${height}`}
@@ -2363,8 +2380,8 @@ function HeroProbabilityChart({
       >
         <defs>
           <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#22c55e" stopOpacity="0.14" />
-            <stop offset="100%" stopColor="#22c55e" stopOpacity="0" />
+            <stop offset="0%" stopColor="#4ade80" stopOpacity="0.12" />
+            <stop offset="100%" stopColor="#4ade80" stopOpacity="0" />
           </linearGradient>
         </defs>
         {[0.25, 0.5, 0.75].map((level) => {
@@ -2376,7 +2393,7 @@ function HeroProbabilityChart({
                 y1={y}
                 x2={width - padRight}
                 y2={y}
-                stroke="rgba(255,255,255,0.07)"
+                stroke={level === 0.5 ? "#2e3748" : "#1b2230"}
                 strokeDasharray="3 5"
               />
               <text
@@ -2395,38 +2412,39 @@ function HeroProbabilityChart({
         <path
           d={noPath}
           fill="none"
-          stroke="#38bdf8"
-          strokeWidth="2"
+          stroke="#60a5fa"
+          strokeWidth="1.5"
           strokeLinecap="round"
           strokeLinejoin="round"
-          opacity="0.9"
+          opacity="0.88"
         />
         <path
           d={yesPath}
           fill="none"
           stroke="#4ade80"
-          strokeWidth="2.5"
+          strokeWidth="1.65"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        <circle cx={lastNo.x} cy={lastNo.y} r="3.5" fill="#38bdf8" />
-        <circle cx={lastYes.x} cy={lastYes.y} r="8" fill="rgba(34, 197, 94, 0.25)" />
-        <circle cx={lastYes.x} cy={lastYes.y} r="4" fill="#4ade80" />
+        <Op1CursorNode cx={lastNo.x} cy={lastNo.y} tone="cobalt" radius={4.2} />
+        <Op1CursorNode cx={lastYes.x} cy={lastYes.y} tone="emerald" radius={5.5} />
         <rect
-          x={Math.max(padLeft, lastYes.x - 52)}
+          x={Math.max(padLeft, lastYes.x - 56)}
           y={Math.max(2, lastYes.y - 26)}
           width="48"
           height="20"
-          rx="10"
-          fill="#22c55e"
+          rx="3"
+          fill="#07090d"
+          stroke="#4ade80"
+          strokeWidth="1.2"
         />
         <text
-          x={Math.max(padLeft, lastYes.x - 52) + 24}
+          x={Math.max(padLeft, lastYes.x - 56) + 24}
           y={Math.max(2, lastYes.y - 26) + 13.5}
           textAnchor="middle"
-          fill="#090b0f"
+          fill="#4ade80"
           fontSize="11"
-          fontWeight="600"
+          fontWeight="500"
           fontFamily="var(--font-inter), sans-serif"
         >
           {yesPctStr}
@@ -2561,7 +2579,7 @@ function HeroSportsStage({
     sportsFeed.playByPlay[0]?.text || sportsFeed.momentumNote || "Live ESPN telemetry";
 
   return (
-    <div className="rounded-xl bg-[#090b0f] border border-[var(--border-hairline)] p-4 sm:p-5 space-y-4">
+    <div className="op1-screen rounded-xl p-4 sm:p-5 space-y-4">
       {/* Matchup Scoreboard Row with Large Official Team Crests */}
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -2579,15 +2597,15 @@ function HeroSportsStage({
             >
               {sportsFeed.homeTeam.name}
             </div>
-            <div className="font-mono-num text-[13px] text-[var(--yes-text)]">
+            <div className="font-mono-num text-[13px] text-[#4ade80]">
               <span translate="no">{sportsFeed.homeTeam.code}</span> · {homePct}%
             </div>
           </div>
         </div>
 
-        <div className="text-center px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] shrink-0">
+        <div className="text-center px-3.5 py-2 rounded-lg bg-[#090b0f] border border-[var(--op1-border)] shrink-0">
           {isLive ? (
-            <div className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] tabular-nums leading-none">
+            <div className="op1-numeral font-light text-3xl sm:text-4xl text-[#f4f7fa]">
               {safeHome}
               <span className="text-[var(--ink-muted)] mx-1.5">–</span>
               {safeAway}
@@ -2597,7 +2615,7 @@ function HeroSportsStage({
               {league ?? "Match"}
             </div>
           )}
-          <div className="font-mono-num text-[13px] text-[var(--ink-secondary)] mt-1 whitespace-nowrap">
+          <div className="font-mono-num text-xs text-[var(--ink-secondary)] mt-1 whitespace-nowrap">
             {sportsFeed.clockLabel}
           </div>
         </div>
@@ -2610,7 +2628,7 @@ function HeroSportsStage({
             >
               {sportsFeed.awayTeam.name}
             </div>
-            <div className="font-mono-num text-[13px] text-[var(--ink-secondary)]">
+            <div className="font-mono-num text-[13px] text-[#fb7185]">
               {awayPct}% · <span translate="no">{sportsFeed.awayTeam.code}</span>
             </div>
           </div>
@@ -2624,7 +2642,7 @@ function HeroSportsStage({
         </div>
       </div>
 
-      {/* 2D Obsidian Win-Probability Court / Pitch Track */}
+      {/* 2D OP-1 OLED Win-Probability Court / Pitch Track */}
       <svg
         viewBox="0 0 600 68"
         className="w-full h-16 overflow-visible"
@@ -2636,20 +2654,20 @@ function HeroSportsStage({
           y="6"
           width="592"
           height="56"
-          rx="12"
-          fill="#11141b"
-          stroke="#1e2430"
+          rx="10"
+          fill="#07090d"
+          stroke="#222a3a"
           strokeWidth="1.25"
         />
-        <line x1="300" y1="6" x2="300" y2="62" stroke="#1e2430" strokeDasharray="3 4" />
-        <circle cx="300" cy="34" r="14" fill="none" stroke="#1e2430" strokeWidth="1.25" />
+        <line x1="300" y1="6" x2="300" y2="62" stroke="#222a3a" strokeDasharray="3 4" />
+        <circle cx="300" cy="34" r="14" fill="none" stroke="#222a3a" strokeWidth="1.2" />
         <line
           x1="28"
           y1="34"
           x2="572"
           y2="34"
-          stroke="#1e2430"
-          strokeWidth="4"
+          stroke="#1b2230"
+          strokeWidth="1.5"
           strokeLinecap="round"
         />
         <line
@@ -2657,27 +2675,19 @@ function HeroSportsStage({
           y1="34"
           x2={markerX}
           y2="34"
-          stroke="#22c55e"
-          strokeWidth="4"
+          stroke="#4ade80"
+          strokeWidth="2"
           strokeLinecap="round"
         />
-        <circle cx={markerX} cy="34" r="10" fill="rgba(34, 197, 94, 0.24)" />
-        <circle
-          cx={markerX}
-          cy="34"
-          r="5"
-          fill="#4ade80"
-          stroke="#090b0f"
-          strokeWidth="2"
-        />
+        <Op1CursorNode cx={markerX} cy={34} tone="emerald" radius={6} />
       </svg>
 
       {/* Latest Play-by-Play / Consensus Odds Line */}
       <div className="flex items-center justify-between gap-3 text-[13px] text-[var(--ink-secondary)]">
         <span className="truncate min-w-0">{latestNote}</span>
-        <span className="font-mono-num text-[var(--ink-muted)] shrink-0 whitespace-nowrap">
-          ESPN live feed
-        </span>
+        <Op1BoxTag tone="cobalt" dot={isLive} className="shrink-0">
+          ESPN Live
+        </Op1BoxTag>
       </div>
     </div>
   );
@@ -3308,9 +3318,9 @@ function TrendingSpotlight({
             </div>
 
             <div className="shrink-0 text-right">
-              <div className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] leading-none tabular-nums">
+              <div className="op1-numeral font-light text-3xl sm:text-4xl text-[#f4f7fa]">
                 {yesPctWhole}
-                <span className="text-sm font-medium text-[var(--yes-text)] ml-0.5">%</span>
+                <span className="text-base font-light text-[#4ade80] ml-0.5">%</span>
               </div>
               <div className="text-[13px] text-[var(--ink-muted)] mt-1 max-w-28 truncate">
                 {activeMarket.lambLabel}
@@ -3698,13 +3708,16 @@ function MicroMarketsStrip({
       aria-label="Micro-markets 5m to 15m"
       className="border-t border-[var(--border-hairline)] pt-6 space-y-4"
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <h2 className="font-display text-base font-semibold text-[var(--ink-primary)] text-balance">
             Micro-markets
           </h2>
+          <Op1BoxTag tone="emerald" dot>
+            5m–15m Tape
+          </Op1BoxTag>
           <span className="text-[13px] text-[var(--ink-muted)] font-mono-num">
-            5m–15m rolling · Same-feed settlement
+            Rolling · Same-feed settlement
           </span>
         </div>
         <span className="text-[13px] text-[var(--ink-muted)] font-mono-num">
@@ -3734,6 +3747,13 @@ function MicroMarketsStrip({
             : m.categoryLabel || "5m micro";
           const microVol = formatHonestVolume(m);
           const isClosingSoon = m.remainingSec > 0 && m.remainingSec <= 60;
+          const elapsedFrac = Math.min(
+            1,
+            Math.max(
+              0.04,
+              1 - safeNumber(m.remainingSec, 0) / Math.max(1, safeNumber(m.totalDurationSec, 300))
+            )
+          );
           const activeCall = freeCalls.find(
             (c) => c.marketId === m.id && c.status === "open"
           );
@@ -3749,7 +3769,7 @@ function MicroMarketsStrip({
             >
               <div className="space-y-1.5 min-w-0">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
                     <MarketAvatar market={m} size="sm" />
                     <h3 className="text-sm font-semibold text-[var(--ink-primary)] leading-snug min-w-0">
                       <button
@@ -3767,17 +3787,13 @@ function MicroMarketsStrip({
                       </button>
                     </h3>
                   </div>
-                  <span
-                    className={`font-mono-num text-[13px] font-medium shrink-0 whitespace-nowrap ${
-                      isClosingSoon
-                        ? "text-[var(--no-text)] font-semibold"
-                        : "text-[var(--yes-text)]"
-                    }`}
-                  >
-                    {isClosingSoon
-                      ? `Closing · ${formatCountdown(m.remainingSec)}`
-                      : formatCountdown(m.remainingSec)}
-                  </span>
+                  <Op1TapeReelClock
+                    compact
+                    countdown={formatCountdown(m.remainingSec)}
+                    urgent={isClosingSoon}
+                    progress01={elapsedFrac}
+                    className="shrink-0"
+                  />
                 </div>
 
                 <div className="flex items-center justify-between gap-2 text-[13px] font-mono-num text-[var(--ink-muted)]">
@@ -3824,12 +3840,13 @@ function MicroMarketsStrip({
               </div>
 
               <div className="space-y-2.5">
-                <div className="h-1.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-[var(--yes)]"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
+                <Op1LedMeter
+                  level={prob}
+                  segments={16}
+                  tone={isClosingSoon ? "coral" : "emerald"}
+                  orientation="horizontal"
+                  ariaLabel={`Yes probability ${pct} percent`}
+                />
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -4083,11 +4100,11 @@ function MarketCard({
           </div>
         </div>
 
-        {/* 2. Architectural Percentage Readout + Volume */}
+        {/* 2. Architectural OP-1 Percentage Readout + Volume */}
         <div className="flex items-baseline justify-between gap-2 min-w-0">
-          <div className="font-display text-2xl font-semibold text-[var(--ink-primary)] leading-none tabular-nums">
+          <div className="op1-numeral font-light text-3xl text-[#f4f7fa]">
             {yesPctWhole}
-            <span className="text-sm font-medium text-[var(--yes-text)] ml-0.5">
+            <span className="text-sm font-light text-[#4ade80] ml-0.5">
               %
             </span>
           </div>
