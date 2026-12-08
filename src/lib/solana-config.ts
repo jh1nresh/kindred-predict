@@ -51,8 +51,7 @@ export const PM_AMM_DEVNET_FAUCET_URL =
 export const SOLANA_FAUCET_URL = "https://faucet.solana.com" as const;
 
 const DEFAULT_DEVNET_RPC_URL = "https://api.devnet.solana.com" as const;
-const DEFAULT_MAINNET_RPC_URL =
-  "https://api.mainnet-beta.solana.com" as const;
+const DEFAULT_MAINNET_RPC_URL = "https://api.mainnet-beta.solana.com" as const;
 
 export interface SolanaClusterConfig {
   network: SolanaNetwork;
@@ -75,10 +74,12 @@ export function getSolanaRpcUrl(network: SolanaNetwork): string {
   const customPublic = process.env.NEXT_PUBLIC_SOLANA_MAINNET_RPC?.trim();
   if (customPublic) return customPublic;
 
-  if (typeof window === "undefined") {
-    const serverRpc = process.env.SOLANA_RPC_URL?.trim();
-    if (serverRpc) return serverRpc;
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return `${window.location.origin}/api/rpc/solana?network=mainnet`;
   }
+
+  const serverRpc = process.env.SOLANA_RPC_URL?.trim();
+  if (serverRpc) return serverRpc;
 
   return DEFAULT_MAINNET_RPC_URL;
 }

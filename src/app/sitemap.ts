@@ -9,12 +9,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 1.0,
     },
     {
-      url: `${SITE_URL}/?tab=earn`,
+      url: `${SITE_URL}/earn`,
       changeFrequency: "hourly",
       priority: 0.9,
     },
     {
-      url: `${SITE_URL}/?tab=portfolio`,
+      url: `${SITE_URL}/portfolio`,
       changeFrequency: "daily",
       priority: 0.7,
     },

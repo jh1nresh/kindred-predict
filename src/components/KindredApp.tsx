@@ -9,6 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, Flame, Layers, Loader2, Pause, Play, Radio, RefreshCw, Search, TrendingUp, Zap } from "lucide-react";
 import {
   KindredMarket,
@@ -96,10 +97,14 @@ type FilterKey =
   | "range"
   | "onchain"
   | "micro"
-  | "live_sports"
-  | "poker"
+  | "sports"
   | "esports"
+  | "poker"
   | "vault";
+
+export interface KindredAppProps {
+  initialTab?: "markets" | "earn" | "portfolio";
+}
 
 interface OnchainMarketsApiResponse {
   markets?: KindredMarket[];
@@ -297,7 +302,9 @@ function getServerNull(): null {
   return null;
 }
 
-export function KindredApp() {
+export function KindredApp({ initialTab = "markets" }: KindredAppProps = {}) {
+  const router = useRouter();
+  const pathname = usePathname();
   const { address, network, shortAddress, setDemoUsdcBalance } = useKindredWallet();
 
   const [offchainMarkets, setOffchainMarkets] = useState<KindredMarket[]>([]);
@@ -310,7 +317,14 @@ export function KindredApp() {
     items: OnchainOutcomeHolding[];
   } | null>(null);
   const [customMarkets, setCustomMarkets] = useState<KindredMarket[]>([]);
-  const [activeTab, setActiveTab] = useState<"markets" | "earn" | "portfolio">("markets");
+  const activeTab: "markets" | "earn" | "portfolio" =
+    pathname === "/earn"
+      ? "earn"
+      : pathname === "/portfolio"
+        ? "portfolio"
+        : pathname === "/"
+          ? "markets"
+          : initialTab;
   const [activeMarketId, setActiveMarketId] = useState<string | null>(null);
   const [dismissedDeepLink, setDismissedDeepLink] = useState<boolean>(false);
   const [selectedSideOverride, setSelectedSideOverride] = useState<"YES" | "NO" | null>(null);
@@ -796,7 +810,7 @@ export function KindredApp() {
   const availableCategoryCounts = useMemo(() => {
     let trending = 0;
     let micro = 0;
-    let liveSports = 0;
+    let sports = 0;
     let poker = 0;
     let esports = 0;
     let vault = 0;
@@ -810,9 +824,7 @@ export function KindredApp() {
           m.status === "live");
       if (isCuratedActive) trending += 1;
       if (isMicroMarket(m)) micro += 1;
-      if (m.category === "sports" && m.status === "live") {
-        liveSports += 1;
-      }
+      if (m.category === "sports") sports += 1;
       if (m.category === "poker") poker += 1;
       if (m.category === "esports") esports += 1;
       if (m.status === "vault") vault += 1;
@@ -821,7 +833,7 @@ export function KindredApp() {
       trending,
       range: rangePairs.length,
       micro,
-      liveSports,
+      sports,
       poker,
       esports,
       vault,
@@ -832,7 +844,7 @@ export function KindredApp() {
     if (filter === "trending" && availableCategoryCounts.trending === 0) return "all";
     if (filter === "range" && availableCategoryCounts.range === 0) return "all";
     if (filter === "micro" && availableCategoryCounts.micro === 0) return "all";
-    if (filter === "live_sports" && availableCategoryCounts.liveSports === 0) return "all";
+    if (filter === "sports" && availableCategoryCounts.sports === 0) return "all";
     if (filter === "poker" && availableCategoryCounts.poker === 0) return "all";
     if (filter === "esports" && availableCategoryCounts.esports === 0) return "all";
     if (filter === "vault" && availableCategoryCounts.vault === 0) return "all";
@@ -862,12 +874,7 @@ export function KindredApp() {
       }
       if (effectiveFilter === "onchain" && !m.isOnchain) return false;
       if (effectiveFilter === "micro" && !isMicroMarket(m)) return false;
-      if (
-        effectiveFilter === "live_sports" &&
-        !(m.category === "sports" && m.status === "live")
-      ) {
-        return false;
-      }
+      if (effectiveFilter === "sports" && m.category !== "sports") return false;
       if (effectiveFilter === "vault" && m.status !== "vault") return false;
       if (
         (effectiveFilter === "poker" || effectiveFilter === "esports") &&
@@ -1067,6 +1074,15 @@ export function KindredApp() {
     side?: "YES" | "NO",
     stakeUsdc?: number
   ) => {
+    if (pathname !== "/") {
+      const params = new URLSearchParams({ market: marketId });
+      if (side) params.set("side", side);
+      if (stakeUsdc !== undefined && Number.isFinite(stakeUsdc) && stakeUsdc > 0) {
+        params.set("stake", String(stakeUsdc));
+      }
+      router.push(`/?${params.toString()}`);
+      return;
+    }
     setActiveMarketId(marketId);
     if (side) setSelectedSide(side);
     setInitialStakeOverride(
@@ -1086,19 +1102,25 @@ export function KindredApp() {
   const handleGoMarkets = () => {
     setDismissedDeepLink(true);
     setActiveMarketId(null);
-    setActiveTab("markets");
+    if (pathname !== "/") {
+      router.push("/");
+    }
   };
 
   const handleGoEarn = () => {
     setDismissedDeepLink(true);
     setActiveMarketId(null);
-    setActiveTab("earn");
+    if (pathname !== "/earn") {
+      router.push("/earn");
+    }
   };
 
   const handleGoPortfolio = () => {
     setDismissedDeepLink(true);
     setActiveMarketId(null);
-    setActiveTab("portfolio");
+    if (pathname !== "/portfolio") {
+      router.push("/portfolio");
+    }
   };
 
   const handleExecutedRange = ({
@@ -1230,7 +1252,9 @@ export function KindredApp() {
   const handleCreateMarket = (newMarket: KindredMarket) => {
     customMarketIdsRef.current.add(newMarket.id);
     setCustomMarkets((prev) => [newMarket, ...prev]);
-    setActiveTab("markets");
+    if (pathname !== "/") {
+      router.push("/");
+    }
     setActiveMarketId(newMarket.id);
     setSelectedSide("YES");
   };
@@ -1346,22 +1370,12 @@ export function KindredApp() {
                         },
                       ]
                     : []),
-                  ...(availableCategoryCounts.liveSports > 0
+                  ...(availableCategoryCounts.sports > 0
                     ? [
                         {
-                          id: "live_sports",
-                          label: "Live sports",
-                          count: availableCategoryCounts.liveSports,
-                          icon: null,
-                        },
-                      ]
-                    : []),
-                  ...(availableCategoryCounts.poker > 0
-                    ? [
-                        {
-                          id: "poker",
-                          label: "WSOP Poker",
-                          count: availableCategoryCounts.poker,
+                          id: "sports",
+                          label: "Sports",
+                          count: availableCategoryCounts.sports,
                           icon: null,
                         },
                       ]
@@ -1372,6 +1386,16 @@ export function KindredApp() {
                           id: "esports",
                           label: "Esports",
                           count: availableCategoryCounts.esports,
+                          icon: null,
+                        },
+                      ]
+                    : []),
+                  ...(availableCategoryCounts.poker > 0
+                    ? [
+                        {
+                          id: "poker",
+                          label: "WSOP Poker",
+                          count: availableCategoryCounts.poker,
                           icon: null,
                         },
                       ]

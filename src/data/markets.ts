@@ -12,6 +12,8 @@ export type MarketLeague =
   | "WSOP"
   | "LoL"
   | "CS2"
+  | "Dota 2"
+  | "Valorant"
   | "Solana DEX"
   | "RWA";
 export type EspnSport = "basketball" | "hockey" | "football" | "soccer";
@@ -24,7 +26,12 @@ export type EspnLeague =
   | "ita.1"
   | "ger.1"
   | "fra.1";
-export type MarketDataSource = "espn" | "coingecko" | "pandascore" | "curated";
+export type MarketDataSource =
+  | "espn"
+  | "coingecko"
+  | "pandascore"
+  | "polymarket"
+  | "curated";
 
 export interface OddsPoint {
   t: string;

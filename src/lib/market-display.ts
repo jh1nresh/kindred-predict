@@ -209,5 +209,10 @@ export function getLiveContextLine(market: KindredMarket): string {
         : "Live table";
     return `${blinds} · ${pot} · ${remaining} left`;
   }
-  return `${feed.teamA.name} ${safeNumber(feed.teamA.kills)}–${safeNumber(feed.teamB.kills)} ${feed.teamB.name} · ${feed.gameClock || "Live"}`;
+  const killsA = safeNumber(feed.teamA.kills);
+  const killsB = safeNumber(feed.teamB.kills);
+  if (killsA === 0 && killsB === 0 && feed.tournament) {
+    return feed.tournament;
+  }
+  return `${feed.teamA.name} ${killsA}–${killsB} ${feed.teamB.name} · ${feed.gameClock || "Live"}`;
 }

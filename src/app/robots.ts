@@ -7,7 +7,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: ["/", "/llms.txt", "/llms-full.txt"],
-        disallow: ["/api/jupiter/"],
+        disallow: ["/api/jupiter/", "/api/rpc/"],
       },
       {
         userAgent: [
@@ -19,7 +19,7 @@ export default function robots(): MetadataRoute.Robots {
           "Google-Extended",
         ],
         allow: ["/", "/llms.txt", "/llms-full.txt", "/api/markets", "/api/earn/yields"],
-        disallow: ["/api/jupiter/"],
+        disallow: ["/api/jupiter/", "/api/rpc/"],
       },
     ],
     sitemap: `${SITE_URL}/sitemap.xml`,
