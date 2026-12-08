@@ -402,6 +402,36 @@ a,
   animation: kindred-tick-down 460ms var(--ease-out);
 }
 
+@keyframes kindred-tip-halo {
+  0%,
+  100% {
+    opacity: 0.14;
+  }
+  50% {
+    opacity: 0.34;
+  }
+}
+
+.live-tip-halo {
+  animation: kindred-tip-halo 1.8s ease-out infinite;
+  will-change: opacity;
+}
+
+@keyframes kindred-slide-progress {
+  from {
+    transform: scaleX(0.02);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.hero-slide-progress {
+  transform-origin: left;
+  animation: kindred-slide-progress 7000ms linear forwards;
+  will-change: transform;
+}
+
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
@@ -484,7 +514,9 @@ tr[tabindex="0"]:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .animate-spin-crisp,
   .tick-flash-up,
-  .tick-flash-down {
+  .tick-flash-down,
+  .live-tip-halo,
+  .hero-slide-progress {
     animation: none;
   }
   .btn-crisp:active:not(:disabled),

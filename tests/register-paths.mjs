@@ -45,6 +45,26 @@ module.registerHooks({
         }
       }
     }
+    if (
+      (specifier.startsWith("./") || specifier.startsWith("../")) &&
+      context.parentURL?.startsWith("file://") &&
+      !path.extname(specifier)
+    ) {
+      const parentDir = path.dirname(fileURLToPath(context.parentURL));
+      const basePath = path.resolve(parentDir, specifier);
+      for (const candidate of [
+        `${basePath}.ts`,
+        `${basePath}.tsx`,
+        path.join(basePath, "index.ts"),
+      ]) {
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+          return {
+            shortCircuit: true,
+            url: pathToFileURL(candidate).href,
+          };
+        }
+      }
+    }
     return nextResolve(specifier, context);
   },
 });
