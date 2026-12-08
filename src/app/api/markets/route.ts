@@ -6,10 +6,17 @@ export async function GET() {
   await connection();
   try {
     const payload = await getLiveMarketsPayload();
+    const hasAnyLiveSource =
+      payload.sources.espn.ok ||
+      payload.sources.coingecko.ok ||
+      payload.sources.esports.ok ||
+      payload.sources.polymarket.ok;
     return NextResponse.json(payload, {
       status: 200,
       headers: {
-        "Cache-Control": "s-maxage=20, stale-while-revalidate=40",
+        "Cache-Control": hasAnyLiveSource
+          ? "s-maxage=20, stale-while-revalidate=40"
+          : "no-store",
       },
     });
   } catch {
@@ -34,7 +41,7 @@ export async function GET() {
       {
         status: 200,
         headers: {
-          "Cache-Control": "s-maxage=20, stale-while-revalidate=40",
+          "Cache-Control": "no-store",
         },
       }
     );

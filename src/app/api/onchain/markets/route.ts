@@ -56,10 +56,13 @@ async function loadOnchainMarkets(
         ok: markets.length > 0,
         updatedAt: new Date().toISOString(),
       };
-      marketCache.set(network, {
-        expiresAt: Date.now() + CACHE_TTL_MS,
-        payload,
-      });
+      // Only cache successful non-empty fetches; transient RPC outages retry immediately
+      if (payload.ok) {
+        marketCache.set(network, {
+          expiresAt: Date.now() + CACHE_TTL_MS,
+          payload,
+        });
+      }
       return payload;
     } catch {
       return {
@@ -89,7 +92,9 @@ export async function GET(request: NextRequest) {
   return NextResponse.json(payload, {
     status: 200,
     headers: {
-      "Cache-Control": "s-maxage=15, stale-while-revalidate=30",
+      "Cache-Control": payload.ok
+        ? "s-maxage=15, stale-while-revalidate=30"
+        : "no-store",
     },
   });
 }

@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --import ./tests/register-paths.mjs --test tests/*.test.mjs"
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "node --import ./tests/register-paths.mjs --test tests/*.test.mjs",
+    "check": "pnpm test && pnpm typecheck && pnpm lint"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.0.1",
