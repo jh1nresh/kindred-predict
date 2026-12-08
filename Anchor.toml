@@ -1,0 +1,19 @@
+[toolchain]
+anchor_version = "0.32.1"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+kindred_klp_vault = "3RU7K3ZJvJsWcg6EFcbt25U6csFcbh9kPghk1b5xNonW"
+
+[programs.devnet]
+kindred_klp_vault = "3RU7K3ZJvJsWcg6EFcbt25U6csFcbh9kPghk1b5xNonW"
+
+[registry]
+url = "https://api.apr.dev"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"

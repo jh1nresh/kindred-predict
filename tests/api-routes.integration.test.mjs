@@ -8,7 +8,18 @@ import { GET as getEarnYields } from "@/app/api/earn/yields/route";
 import { GET as getSportsSummary } from "@/app/api/sports/summary/route";
 import { GET as getMarkets } from "@/app/api/markets/route";
 import { GET as getOnchainMarkets } from "@/app/api/onchain/markets/route";
-import { MAINNET_USDC_MINT } from "@/lib/solana-config";
+import { GET as getKlpVault } from "@/app/api/klp-vault/route";
+import { AccountLayout, MintLayout, TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { Keypair, PublicKey } from "@solana/web3.js";
+import {
+  deriveKlpVaultPdas,
+  encodeKlpVaultState,
+} from "@/lib/klp-vault";
+import {
+  DEVNET_USDC_MINT,
+  KLP_VAULT_DEVNET_PROGRAM_ID,
+  MAINNET_USDC_MINT,
+} from "@/lib/solana-config";
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const VALID_WALLET = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
@@ -278,6 +289,126 @@ test("api/markets & api/onchain/markets: degrade cleanly on total outage without
       const onchainBody = await onchainRes.json();
       assert.equal(onchainBody.ok, false);
       assert.deepEqual(onchainBody.markets, []);
+    }
+  );
+});
+
+test("api/klp-vault: returns no-store on RPC outage without poisoning cache, then serves decoded VaultState", async () => {
+  // 1) RPC failure -> degraded ok: false + Cache-Control: no-store
+  await withMockFetch(
+    async () => {
+      throw new Error("devnet rpc unreachable");
+    },
+    async () => {
+      const degradedRes = await getKlpVault();
+      assert.equal(degradedRes.status, 200);
+      assert.equal(degradedRes.headers.get("cache-control"), "no-store");
+      const degradedBody = await degradedRes.json();
+      assert.equal(degradedBody.ok, false);
+      assert.equal(degradedBody.programId, KLP_VAULT_DEVNET_PROGRAM_ID);
+      assert.equal(typeof degradedBody.error, "string");
+    }
+  );
+
+  // 2) Healthy RPC getMultipleAccountsInfo -> decodes canonical VaultState + SPL reserve & supply
+  const pdas = deriveKlpVaultPdas(KLP_VAULT_DEVNET_PROGRAM_ID, DEVNET_USDC_MINT);
+  const authority = Keypair.generate().publicKey;
+  const stateBytes = encodeKlpVaultState({
+    authority: authority.toBase58(),
+    collateralMint: DEVNET_USDC_MINT,
+    klpMint: pdas.klpMint.toBase58(),
+    vaultCollateral: pdas.vaultCollateral.toBase58(),
+    reserveTargetBps: 7500,
+    jupiterWeightBps: 7000,
+    kaminoWeightBps: 3000,
+    deployedPmAmmUsdcRaw: 20_000_000n,
+    totalYieldAccruedUsdcRaw: 500_000n,
+    totalDepositsCount: 2,
+    totalAllocationsCount: 1,
+    paused: false,
+    bump: pdas.vaultStateBump,
+    signerBump: pdas.vaultSignerBump,
+  });
+
+  const tokenBuf = Buffer.alloc(AccountLayout.span);
+  AccountLayout.encode(
+    {
+      mint: new PublicKey(DEVNET_USDC_MINT),
+      owner: pdas.vaultSigner,
+      amount: 80_500_000n,
+      delegateOption: 0,
+      delegate: PublicKey.default,
+      state: 1,
+      isNativeOption: 0,
+      isNative: 0n,
+      delegatedAmount: 0n,
+      closeAuthorityOption: 0,
+      closeAuthority: PublicKey.default,
+    },
+    tokenBuf
+  );
+
+  const mintBuf = Buffer.alloc(MintLayout.span);
+  MintLayout.encode(
+    {
+      mintAuthorityOption: 1,
+      mintAuthority: pdas.vaultSigner,
+      supply: 100_000_000n,
+      decimals: 6,
+      isInitialized: true,
+      freezeAuthorityOption: 0,
+      freezeAuthority: PublicKey.default,
+    },
+    mintBuf
+  );
+
+  const mkRpcAccount = (buf, owner) => ({
+    data: [Buffer.from(buf).toString("base64"), "base64"],
+    executable: false,
+    lamports: 1_000_000,
+    owner,
+    rentEpoch: 0,
+  });
+
+  await withMockFetch(
+    async (_url, init) => {
+      const reqJson = JSON.parse(String(init?.body ?? "{}"));
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: reqJson.id ?? 1,
+          result: {
+            context: { slot: 530760200 },
+            value: [
+              mkRpcAccount(stateBytes, KLP_VAULT_DEVNET_PROGRAM_ID),
+              mkRpcAccount(tokenBuf, TOKEN_PROGRAM_ID.toBase58()),
+              mkRpcAccount(mintBuf, TOKEN_PROGRAM_ID.toBase58()),
+              null,
+              null,
+              null,
+            ],
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    },
+    async () => {
+      const okRes = await getKlpVault();
+      assert.equal(okRes.status, 200);
+      assert.match(okRes.headers.get("cache-control") ?? "", /s-maxage=10/);
+      const body = await okRes.json();
+      assert.equal(body.ok, true);
+      assert.equal(body.programId, KLP_VAULT_DEVNET_PROGRAM_ID);
+      assert.equal(body.vaultStatePda, pdas.vaultState.toBase58());
+      assert.equal(body.reserveUsdc, 80.5);
+      assert.equal(body.deployedPmAmmUsdc, 20);
+      assert.equal(body.totalAssetsUsdc, 100.5);
+      assert.equal(body.klpSupply, 100);
+      assert.equal(body.navPerKlp, 1.005);
+      assert.equal(body.totalYieldAccruedUsdc, 0.5);
+      assert.equal(body.totalDepositsCount, 2);
+      assert.equal(body.totalAllocationsCount, 1);
+      assert.equal(body.e2eProofVault, null);
     }
   );
 });

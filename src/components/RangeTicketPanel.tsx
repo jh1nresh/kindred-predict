@@ -55,7 +55,7 @@ interface RangeStatus {
   txUrl?: string;
 }
 
-const STAKE_PRESETS = [10, 25, 50, 100] as const;
+const STAKE_PRESETS = [5, 10, 25, 100] as const;
 
 function formatFriendlyRangeError(err: unknown): string {
   const raw = decodePmAmmError(err);
@@ -110,7 +110,7 @@ export function RangeTicketPanel({
   );
 
   const [selectedPairId, setSelectedPairId] = useState<string>("");
-  const [unitsStr, setUnitsStr] = useState<string>("25");
+  const [unitsStr, setUnitsStr] = useState<string>("5");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [status, setStatus] = useState<RangeStatus | null>(null);
 

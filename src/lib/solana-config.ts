@@ -3,6 +3,36 @@ export type SolanaNetwork = "devnet" | "mainnet";
 export const PM_AMM_PROGRAM_ID =
   "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y" as const;
 
+export const KLP_VAULT_DEVNET_PROGRAM_ID =
+  "3RU7K3ZJvJsWcg6EFcbt25U6csFcbh9kPghk1b5xNonW" as const;
+
+export const KLP_VAULT_DEVNET_E2E_PROOF_MINT =
+  "8pspP6tHrar7CBeuS3qbvH3bmi9q3CmbKVH52pqayFw4" as const;
+
+export interface KlpVaultProofTxs {
+  deploy: string | null;
+  initializeVault: string | null;
+  deposit: string | null;
+  allocateToPmAmm: string | null;
+  recordYieldHarvest: string | null;
+  withdraw: string | null;
+}
+
+export const KLP_VAULT_DEVNET_PROOF_TXS: KlpVaultProofTxs = {
+  deploy:
+    "2eW4Py7t7FjtN977wkuNW5tUnASjPWwuEZnS9XdRXmPj7nDcJ8N9w67fAV76BV7EfFv6aLJY4wQvJPXLzSk38woe",
+  initializeVault:
+    "32hfsan1eq5i2pmQGgkNqd2ZDtcHjxtospg4dVnpLGk4BnhCx5zKDN41j8r1WnegYcEZSQUo5tsXLrbFL8NZuDbY",
+  deposit:
+    "4xRMKCH9x2mfk3SLgCmxxA7h7zmM4ZDyQmvnhVB7za98xHv1q69KvUcbPxFnMBodHTF9t7Z4G8LZs4FU43eDSxRH",
+  allocateToPmAmm:
+    "3xeH4Pho3Z5e7NrvryJsU3tPqXVeYKe65JcjNYghTskmn92WCvJrNTvPKpMMpoAXetHuBQtHvhGfZQkfiMdDWfsT",
+  recordYieldHarvest:
+    "AfXnHEqqwCj3qJKZwmGzhWrxhsKrBpPqvfPgceXtmAHPbvkb79AwNaCeRDMtaXPTFdvqCv2N8owaEQdPxWjQYCP",
+  withdraw:
+    "344FTGzuzaw5VWwX5aZPdzefnxrz8NsMJpm1W8xE4e5TBz8WE33YAQCxSRHAHdJEFnBeY9kfidNB7JzoYmV1Kfbm",
+};
+
 export const DEVNET_USDC_MINT =
   "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ" as const;
 
@@ -84,7 +114,8 @@ export function getSolanaClusterConfig(
 }
 
 export function normalizeSolanaNetwork(value?: string | null): SolanaNetwork {
-  return value === "mainnet" || value === "mainnet-beta" ? "mainnet" : "devnet";
+  const normalized = value?.trim().toLowerCase();
+  return normalized === "devnet" ? "devnet" : "mainnet";
 }
 
 export function shortenAddress(address: string, chars = 4): string {
@@ -95,7 +126,7 @@ export function shortenAddress(address: string, chars = 4): string {
 
 export function solscanTxUrl(
   signature: string,
-  network: SolanaNetwork = "devnet"
+  network: SolanaNetwork = "mainnet"
 ): string {
   const encoded = encodeURIComponent(signature);
   return network === "devnet"
@@ -105,7 +136,7 @@ export function solscanTxUrl(
 
 export function solscanAccountUrl(
   address: string,
-  network: SolanaNetwork = "devnet"
+  network: SolanaNetwork = "mainnet"
 ): string {
   const encoded = encodeURIComponent(address);
   return network === "devnet"

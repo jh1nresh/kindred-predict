@@ -408,7 +408,7 @@ function mapToOnchainKindredMarket(
 }
 
 export async function fetchOnchainPmAmmMarkets(
-  network: SolanaNetwork = "devnet",
+  network: SolanaNetwork = "mainnet",
   options?: { limit?: number; timeoutMs?: number }
 ): Promise<OnchainKindredMarket[]> {
   const limit = Math.max(1, Math.min(100, options?.limit ?? 24));

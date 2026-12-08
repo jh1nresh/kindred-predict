@@ -42,3 +42,21 @@ jobs:
 
       - name: Run Next.js production build
         run: pnpm build
+
+  rust-vault-tests:
+    name: Rust kLP Anchor Vault Unit & Invariant Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run kindred-klp-vault unit & property tests
+        run: cargo test --manifest-path programs/kindred-klp-vault/Cargo.toml

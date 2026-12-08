@@ -417,7 +417,7 @@ export function computeEarnVaultMetrics(
       const m = markets[i];
       if (!m || !m.isOnchain) continue;
 
-      const network: SolanaNetwork = m.onchainNetwork ?? "devnet";
+      const network: SolanaNetwork = m.onchainNetwork ?? "mainnet";
       const marketPda = m.onchainMarketPda ?? m.programPda;
       const vaultTvlUsdc = Math.max(
         0,

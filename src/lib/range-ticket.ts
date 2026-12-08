@@ -204,7 +204,7 @@ export function detectRangePairs(
     if (!parsed || !isUpperTailOperator(parsed.operator)) continue;
 
     const network: SolanaNetwork | null = market.isOnchain
-      ? (market.onchainNetwork ?? "devnet")
+      ? (market.onchainNetwork ?? "mainnet")
       : null;
     const bucketKey = `${market.isOnchain ? "onchain" : "ref"}:${network ?? "none"}:${parsed.asset.toLowerCase()}`;
 
