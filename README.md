@@ -1,96 +1,102 @@
 # Kindred (`kindred-predict`)
 
-Binary (`Yes / No`) prediction markets on Solana, built directly on Paradigm's Dynamic `pm-AMM`.
+**Solana Prediction Exchange, `kLP` Yield Vault & CoinGecko Long-Tail Risk Terminal**  
+Built for **Long Tail: A Solana Hackathon (Track 4 — Trading & Financial Markets)** with [CoinGecko API](https://www.coingecko.com?utm_source=kindred&utm_medium=referral).
 
-- **Live app:** https://kindred.jeezlabs.io
-- **Solana program (`$PREDICT` `pm-AMM`):** `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` (`@pm-amm/sdk@0.2.0`)
+- **Live app:** https://kindred.jeezlabs.io (`/earn` · `/portfolio`)
+- **Solana `$PREDICT` `pm-AMM` Program:** [`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`](https://solscan.io/account/GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y) (`@pm-amm/sdk@0.2.0`, Mainnet & Devnet)
+- **Kindred `kLP` Anchor Vault Program (Devnet):** [`3RU7K3ZJvJsWcg6EFcbt25U6csFcbh9kPghk1b5xNonW`](https://solscan.io/account/3RU7K3ZJvJsWcg6EFcbt25U6csFcbh9kPghk1b5xNonW?cluster=devnet) (Anchor 0.32.1 · ERC-4626 shares · on-chain `75% / 25%` CPI cap)
 - **Design system:** [DESIGN.md](./DESIGN.md) (*Kindred Obsidian Venue*, validated with `@google/design.md lint`)
-- **Chrome side-panel extension:** [extension/README.md](./extension/README.md) (Manifest V3 side panel for trading alongside any live stream)
-
-## What Kindred focuses on
-
-Order-book prediction exchanges (CLOBs) work well on long-dated macro and political headlines where market makers quote tight spreads. On short-expiry, continuously moving markets, order books thin out or go stale.
-
-Kindred sticks to markets that fit the assumptions of Dynamic `pm-AMM` (minimum on-chain duration `300s / 5m`, `200 bps` swap fee):
-
-1. **Live broadcast theater:** The homepage opens to a Twitch-style broadcast frame with live `Yes / No` pricing directly below the player and a two-tab sidebar (`Channels` and `Quick bet`). When a sports game is in progress, the hero opens on a 2D ESPN match stage with official team crests and live play-by-play. Between game slates, it defaults to the official `@WSOP` YouTube broadcast.
-2. **5m and 15m major-coin micro-sprints (`$1 / $5 / $25 / $100` stakes):** Rolling `SOL vs ETH 5m` and `BTC vs SOL 15m` sprints priced from canonical Solana DEX pools (`SOL/USDC`, `WETH/SOL`, `cbBTC/USDC`) via the CoinGecko Onchain API. Concentrating crypto sprints on `SOL`, `BTC`, and `ETH` avoids splitting LP capital across illiquid meme coins. Using the same feed for observation and settlement over `>= 300s` windows avoids stream-latency arbitrage.
-3. **On-chain target ladders (`$PREDICT` Devnet and Mainnet):** Multi-expiry and multi-strike binary pools (`SOL`, `BTC`, `ETH`, `Gold`) grouped into multi-option event cards. Each row routes directly to its own Solana `pm-AMM` PDA pool.
-4. **Live sports scoreboards and 2D telemetry:** Real-time ESPN scoreboards, official team crests, 2D court/pitch momentum tracking, and Polymarket reference odds across EPL, Bundesliga, Serie A, La Liga, Ligue 1, NBA, NHL, and NFL. Pre-game matchups stay in `Upcoming` until kickoff or tip-off.
-
-## Why `pm-AMM` fits these markets
-
-| Mechanism | Weakness on short-expiry live markets | How Dynamic `pm-AMM` handles it |
-| --- | --- | --- |
-| **Order book (CLOB)** | Needs active market makers on every pool; niche matches and short sprints sit empty or wide. | One passive pool quotes both sides continuously from second zero. |
-| **Constant product (`xy = k`)** | Treats bounded binary outcomes like unbounded spot tokens, causing heavy LP loss near `0%`, `100%`, or expiry. | Gaussian invariant `(y - x)Φ((y - x)/L) + Lφ((y - x)/L) - y = 0` matches binary option payoffs. |
-| **Static LMSR** | Liquidity never decays with time, exposing LPs to terminal LVR right before settlement. | Dynamic decay `L(t) = L_0 * sqrt((T - t) / (T - t_0))` keeps LVR uniform over probability and time. |
-| **Parimutuel** | Locks funds until settlement with no mid-game exit. | Traders buy and sell continuously at implied odds throughout the window. |
-
-## Why Solana
-
-- **Fast repricing:** Goals, poker hands, and 5-minute coin sprints move odds within seconds. Slow confirmation times break continuous AMM exits during live action.
-- **Low pool overhead:** Cheap rent and sub-cent fees make isolated binary `$PREDICT` pools viable for individual strikes, expiry dates, and 5m/15m windows.
-- **Wallet onboarding:** Privy v3 embedded and external Solana wallets (`Phantom`, `Solflare`, email/social login) settle SPL USDC and outcome tokens directly through `@pm-amm/sdk`.
-
-## Codebase & real integrations
-
-- **On-chain execution ([src/lib/pm-amm-onchain.ts](./src/lib/pm-amm-onchain.ts)):** Reads `$PREDICT` program accounts via `@pm-amm/sdk`, builds `buy` and `sell` swaps, supports curator pool creation (`/?curator=1`), and links every pool and transaction to Solscan.
-- **Math engine ([src/lib/pm-amm.ts](./src/lib/pm-amm.ts)):** Safeguarded Newton-Raphson solver for the Gaussian `pm-AMM` invariant, tested to `< 1e-9` equivalence against bisection across 1,000 random inputs and 1,200 seeded property cases.
-- **Grouping and curation ([src/lib/market-groups.ts](./src/lib/market-groups.ts)):** Groups binary `$PREDICT` pools into multi-option cards (`SOL`, `BTC`, `ETH`, `Gold`) and hides noisy Devnet test spam by default, with a toggle to inspect raw pools.
-- **Live data pipelines ([src/lib/live-feeds.ts](./src/lib/live-feeds.ts), [src/lib/polymarket.ts](./src/lib/polymarket.ts)):**
-  - **CoinGecko API (`Data by CoinGecko API`):** Server-side Solana DEX pool feeds and 5-minute OHLCV candles for `SOL`, `BTC`, and `ETH` with zero client-exposed API keys.
-  - **ESPN public APIs:** Live scoreboards, team crests, and play-by-play across five European soccer leagues plus NBA, NHL, and NFL.
-  - **Polymarket Gamma API:** Automated cross-venue reference probability matching on sports markets.
-- **Chrome side-panel extension ([extension/](./extension/)):** Manifest V3 extension that reads the active YouTube, Kick, Twitch, ESPN, or DexScreener tab, matches relevant Kindred pools, and deep-links into `/?market=<id>&side=YES|NO`.
-
-## Revenue model (protocol-native fees)
-
-The `$PREDICT` `pm-AMM` contract on Solana Mainnet and Devnet charges a `200 bps` (`2.0%`) swap fee and splits it on-chain on every trade:
-
-- `1.0%` goes to the `$PREDICT` Protocol DAO.
-- `1.0%` goes directly in USDC to the market creator's wallet (`market.authority`) on every buy and sell.
-
-That gives Kindred direct unit economics without custom fee hacks:
-
-1. **First-party micro-markets:** Every 5m/15m major-coin sprint, sports quarter window, and WSOP pool created by Kindred pays `1.0%` of swap volume in USDC (`$100K` daily volume = `$1,000/day`; `$1M` daily volume = `$10,000/day`).
-2. **Streamer fee splits:** Kindred can split its `1.0%` creator fee (for example 50/50) with poker, esports, and sports streamers who host live pools for their viewers.
-3. **Optional router fee:** A small frontend fee can be added later when routing into third-party `$PREDICT` pools.
-
-## Roadmap beyond the Chrome wedge
-
-The Chrome side panel gets Kindred beside existing streams without buying TV rights. Four product layers come next:
-
-1. **Creator and streamer fee-split routing:** On-chain referral and creator splits for hosts who bring live order flow.
-2. **Automated sub-minute settlement:** Oracle-driven resolution for 5m/15m sprints and completed games so trader capital turns over multiple times per day.
-3. **LP volatility calibration:** Recording realized volatility against actual LP LVR per category to tune `L_0` and swap fees from real outcomes.
-4. **On-chain leaderboards and copy trading:** Verified wallet PnL history and one-click trade copying built from Solana transaction logs.
-
-## On-chain status & honest boundaries
-
-- **Program ID:** [`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`](https://solscan.io/account/GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y?cluster=devnet)
-- **Live Devnet and Mainnet pools:** `/api/onchain/markets` reads real `$PREDICT` pools on Solana Devnet and Mainnet. On-chain swaps and pool creation execute live when a Solana wallet is connected.
-- **Paper / reference feeds:** ESPN sports, WSOP broadcast, and CoinGecko 5m/15m sprints run in paper mode with zero fabricated volume or trader counts until deployed on-chain.
-- **Verified session swaps / created pools:** *(Add Solscan transaction links here after running a live curator swap and pool-creation pass.)*
-
-## Local development & verification
-
-```bash
-pnpm install
-pnpm dev      # http://localhost:3000
-pnpm test     # 42/42 unit, property, invariant, and repo-guard tests
-npx tsc --noEmit
-pnpm lint
-npx -y @google/design.md lint DESIGN.md
-pnpm build
-```
-
-### Loading the Chrome side-panel extension
-
-1. Open `chrome://extensions` and enable **Developer mode**.
-2. Click **Load unpacked** and select `./extension`.
-3. Open YouTube, Kick, Twitch, ESPN, or DexScreener and click the **Kindred** icon (switch between `Live` and `Local` in the panel header).
+- **Chrome side-panel extension:** [extension/README.md](./extension/README.md)
 
 ---
 
-*Market data powered by ESPN, Polymarket Gamma, and **Data by CoinGecko API**.*
+## Screenshots
+
+| Markets Lobby & Live Tape | CoinGecko Solana Long-Tail Risk Screener |
+| :---: | :---: |
+| ![Kindred Markets Lobby](./docs/screenshots/01-markets-lobby.png) | ![Kindred Long-Tail Risk Screener](./docs/screenshots/02-longtail-risk-screener.png) |
+
+| `kLP` Anchor Vault & Yield Stack (`/earn`) | On-Chain `$PREDICT` Arena & Jupiter Zap |
+| :---: | :---: |
+| ![Kindred kLP Vault](./docs/screenshots/03-klp-vault-earn.png) | ![Kindred Trade Arena](./docs/screenshots/04-trade-arena.png) |
+
+---
+
+## How CoinGecko API is used
+
+CoinGecko API is the **core risk, volatility, and portfolio valuation engine** driving Kindred's trading and liquidity allocation decisions (all calls run strictly server-side in [src/lib/coingecko-analyst.ts](./src/lib/coingecko-analyst.ts) and [src/lib/live-feeds.ts](./src/lib/live-feeds.ts) with `COINGECKO_API_KEY` never exposed to the browser, enforced by CI repo guards in [tests/repo-guards.test.mjs](./tests/repo-guards.test.mjs)):
+
+1. **Solana Long-Tail Pool Discovery & Wash/Spoof Filtering (`/api/coingecko/longtail`):**
+   - Calls `/onchain/pools/megafilter?networks=solana&checks=good_gt_score`, `/onchain/networks/solana/trending_pools`, and `/onchain/networks/solana/pools/multi/{addresses}` to screen Solana ecosystem tokens (`JUP`, `RAY`, `WIF`, `BONK`, `PYTH`, `JitoSOL`) alongside live trending Solana long-tail DEX pools.
+   - Deterministically rejects spoofed reserve pools (`> $2B` fake liquidity), dust pools (`< $25K`), and extreme wash-trading pairs (`vol/liq > 400×`) before any risk scoring runs.
+2. **Token Security & Holder Concentration Audit:**
+   - Calls `/onchain/networks/solana/tokens/{mint}/info` for live **GT Security Scores**, **Mint Authority**, **Freeze Authority**, **Holder Count**, and **Top-10 Holder Concentration**.
+   - Active mint/freeze authorities, sub-45 GT scores, thin liquidity, or blow-off anomalies automatically trigger a hard **`Avoid`** decision with **`0%` `kLP` vault exposure cap**.
+3. **Smart-Money Flow Telemetry:**
+   - Calls `/onchain/networks/solana/tokens/{mint}/top_traders` to aggregate top-10 trader buy/sell volume bias (`Accumulating` / `Balanced` / `Distributing`) and realized PnL into the expandable Decision Log on `/earn` → **Long-Tail Risk**.
+4. **5-Minute OHLCV Realized Volatility → `pm-AMM` & `kLP` Calibration:**
+   - Calls `/onchain/networks/solana/pools/{pool}/ohlcv/minute?aggregate=5` to compute annualized realized volatility $\sigma$ from chronological 5-minute log returns.
+   - Feeds real $\sigma$ directly into Kindred's continuous-time Gaussian `pm-AMM` swap fee calibrator (`calibrateFromVolatility`) and scales each asset's permitted `kLP` Vault exposure cap strictly inside the Anchor contract's on-chain `<= 25%` (`2500 bps`) ceiling.
+   - Also prices Kindred's rolling 5m/15m Solana DEX micro-sprint markets (`SOL vs ETH`, `BTC vs SOL`) using same-feed CoinGecko Onchain OHLCV candles.
+5. **Connected Solana Wallet Valuation & Onchain PnL (`/api/coingecko/wallet`):**
+   - Calls `/onchain/wallets/{address}/balances?networks=solana` and `/onchain/wallets/{address}/pnl?networks=solana` on `/portfolio` to display live USD-priced Solana holdings, 24h deltas, DEX reserve depth, and realized/unrealized on-chain PnL for any connected Mainnet wallet.
+6. **Attribution:** Every surface backed by CoinGecko data displays a clickable **[Data by CoinGecko API](https://www.coingecko.com?utm_source=kindred&utm_medium=referral)** link per the CoinGecko Attribution Guide.
+
+---
+
+## How Solana is used
+
+- **Continuous-time Dynamic `pm-AMM` (`$PREDICT`):** Reads live Mainnet and Devnet pools from [`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`](https://solscan.io/account/GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y) via `@pm-amm/sdk@0.2.0` ([src/lib/pm-amm-onchain.ts](./src/lib/pm-amm-onchain.ts)), builds direct `buy`, `sell`, and `deposit_liquidity` transactions, and auto-assembles zero-liquidation **Binary Range Corridors** (`SOL $50–$70` strike pairs in [src/lib/range-ticket.ts](./src/lib/range-ticket.ts)).
+- **Atomic Jupiter Any-Token Zap ([src/lib/jupiter-zap.ts](./src/lib/jupiter-zap.ts)):** Detects every SPL token in the user's connected Solana wallet and builds an atomic Jupiter swap + `$PREDICT` `pm-AMM` trade instruction so traders can enter any binary market with `SOL`, `USDC`, `JitoSOL`, `JUP`, `BONK`, `WIF`, or any wallet SPL asset.
+- **Deployed `kLP` Anchor Vault (`programs/kindred-klp-vault`):** ERC-4626 share vault deployed on Solana Devnet (`3RU7K3ZJvJsWcg6EFcbt25U6csFcbh9kPghk1b5xNonW`) with on-chain `75%` idle reserve / `25%` max `$PREDICT` `pm-AMM` CPI allocation enforcement (`Custom(6011) AllocationCapExceeded`), zero-data `vault_signer` PDA, and finalized Devnet E2E CPI proof receipts:
+  - **Deploy:** [`2eW4Py7t...`](https://solscan.io/tx/2eW4Py7t7FjtN977wkuNW5tUnASjPWwuEZnS9XdRXmPj7nDcJ8N9w67fAV76BV7EfFv6aLJY4wQvJPXLzSk38woe?cluster=devnet)
+  - **Canonical `mUSDC` Vault Init (`9weUXtY84k3TDRzqj1FdeDYsmjT6X5vpvHxztisrRedf`):** [`32hfsan1...`](https://solscan.io/tx/32hfsan1eq5i2pmQGgkNqd2ZDtcHjxtospg4dVnpLGk4BnhCx5zKDN41j8r1WnegYcEZSQUo5tsXLrbFL8NZuDbY?cluster=devnet)
+  - **Deposit (`100 -> 100 kLP`):** [`4xRMKCH9...`](https://solscan.io/tx/4xRMKCH9x2mfk3SLgCmxxA7h7zmM4ZDyQmvnhVB7za98xHv1q69KvUcbPxFnMBodHTF9t7Z4G8LZs4FU43eDSxRH?cluster=devnet)
+  - **Live `$PREDICT` `deposit_liquidity` CPI (`20 <= 25%` cap):** [`3xeH4Pho...`](https://solscan.io/tx/3xeH4Pho3Z5e7NrvryJsU3tPqXVeYKe65JcjNYghTskmn92WCvJrNTvPKpMMpoAXetHuBQtHvhGfZQkfiMdDWfsT?cluster=devnet)
+  - **Yield Harvest (`+0.50 -> NAV 1.0050`):** [`AfXnHEqq...`](https://solscan.io/tx/AfXnHEqqwCj3qJKZwmGzhWrxhsKrBpPqvfPgceXtmAHPbvkb79AwNaCeRDMtaXPTFdvqCv2N8owaEQdPxWjQYCP?cluster=devnet)
+  - **Withdraw (`10 kLP -> 10.05`):** [`344FTGzu...`](https://solscan.io/tx/344FTGzuzaw5VWwX5aZPdzefnxrz8NsMJpm1W8xE4e5TBz8WE33YAQCxSRHAHdJEFnBeY9kfidNB7JzoYmV1Kfbm?cluster=devnet)
+- **Resilient Mainnet RPC Proxy ([src/app/api/rpc/solana/route.ts](./src/app/api/rpc/solana/route.ts)):** Allowlisted server-side JSON-RPC proxy with automatic failover so browser wallets load live Mainnet SOL/SPL balances without CORS or 403 failures.
+
+---
+
+## What was built from 1 Dec 2026 onwards
+
+Kindred's full production application and Long Tail Track 4 upgrade were built from **1 Dec 2026 onwards**:
+- **CoinGecko Analyst Long-Tail Risk Screener & Calibration Engine (14 Dec):** Server-only [src/lib/coingecko-analyst.ts](./src/lib/coingecko-analyst.ts), `/api/coingecko/longtail`, `/api/coingecko/wallet`, interactive **Long-Tail Risk** tab in `/earn` ([src/components/LongTailRiskScreener.tsx](./src/components/LongTailRiskScreener.tsx)), live CoinGecko Wallet Valuation & Onchain PnL card on `/portfolio`, 120-seed risk/cap property tests, and clickable CoinGecko attribution across the app.
+- **`kLP` Anchor Vault & Earn Desk (8–9 Dec):** Rust Anchor 0.32.1 vault program (`programs/kindred-klp-vault`, 11/11 Rust tests), live Devnet deploy + verified `$PREDICT` CPI receipts, standalone `/earn` and `/portfolio` routes, Mainnet default with live RPC proxy, wallet-aware Jupiter Zap `Pay with` dropdown, and 60fps WebSocket price tape.
+- **Core Exchange, Math & Feeds (4–7 Dec):** Safeguarded Newton-Raphson Gaussian `pm-AMM` solver, ESPN/Polymarket Sports & Esports feeds, CoinGecko 5m/15m DEX sprints, OP-1 Obsidian Venue design system, SEO/GEO/AEO endpoints, Chrome side-panel extension, and 26 automated CI repo guards.
+
+---
+
+## Local setup & `.env.example`
+
+Kindred runs locally with zero required keys (falling back to public GeckoTerminal & public Solana RPCs). To enable full **CoinGecko Analyst** endpoints (`megafilter`, `top_traders`, wallet balances & PnL), add your key to `.env.local` (never commit real keys):
+
+```bash
+cp .env.example .env.local
+# Edit .env.local and set COINGECKO_API_KEY=<your_coingecko_analyst_key>
+
+pnpm install
+pnpm dev      # http://localhost:3000
+```
+
+### Deterministic verification suite
+
+```bash
+pnpm check                                         # 115/115 JS tests + 27 repo guards + typecheck + eslint
+cd programs/kindred-klp-vault && cargo test        # 11/11 Rust Anchor vault invariant tests
+npx -y @google/design.md lint DESIGN.md            # 0 errors
+pnpm build                                         # 22/22 Next.js 16 production routes
+```
+
+---
+
+## Honest status & boundaries
+
+- **On-chain Mainnet & Devnet:** `$PREDICT` swaps, LP deposits, Range Corridors, and Jupiter Zap execute real Solana transactions when a wallet is connected. The `kLP` Anchor Vault is live on Solana Devnet with verified CPI receipts while Mainnet undergoes audit.
+- **Off-chain / Paper feeds:** ESPN sports, Polymarket Esports, WSOP broadcast, and CoinGecko 5m/15m sprints are labeled `Off-chain · Paper` with zero fabricated volumes or APYs.
+
+---
+
+*Market, security, volatility, and wallet valuation telemetry powered by **[Data by CoinGecko API](https://www.coingecko.com?utm_source=kindred&utm_medium=referral)**, ESPN, DeFiLlama, and Polymarket Gamma.*

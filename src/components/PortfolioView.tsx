@@ -1,9 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, ExternalLink, Flame, RefreshCw, Trash2 } from "lucide-react";
+import type { CoinGeckoWalletPayload } from "@/lib/coingecko-analyst";
 import { KindredMarket } from "@/data/markets";
 import {
+  formatCompactUsd,
   formatProbCents,
   formatShares,
   formatSignedPct,
@@ -12,7 +14,11 @@ import {
   safeNumber,
   safeProb,
 } from "@/lib/format";
-import { shortenAddress, solscanTxUrl } from "@/lib/solana-config";
+import {
+  COINGECKO_ATTRIBUTION_URL,
+  shortenAddress,
+  solscanTxUrl,
+} from "@/lib/solana-config";
 import {
   computeStreakStats,
   type FreePredictionCall,
@@ -59,6 +65,43 @@ export function PortfolioView({
 
   const [scopeFilter, setScopeFilter] = useState<"all" | "onchain" | "paper">("all");
   const [refreshing, setRefreshing] = useState(false);
+  const [cgWalletState, setCgWalletState] = useState<{
+    address: string;
+    payload: CoinGeckoWalletPayload | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!address || network !== "mainnet") return;
+    let cancelled = false;
+    fetch(`/api/coingecko/wallet?address=${encodeURIComponent(address)}`, {
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: CoinGeckoWalletPayload | null) => {
+        if (!cancelled) {
+          setCgWalletState({
+            address,
+            payload: data && data.ok ? data : null,
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCgWalletState({ address, payload: null });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [address, network]);
+
+  const cgWallet =
+    address && network === "mainnet" && cgWalletState?.address === address
+      ? cgWalletState.payload
+      : null;
+  const loadingCgWallet = Boolean(
+    address && network === "mainnet" && cgWalletState?.address !== address
+  );
 
   const handleRefreshWallet = async () => {
     if (!address || refreshing) return;
@@ -299,6 +342,106 @@ export function PortfolioView({
           </div>
         </div>
       </section>
+
+      {/* CoinGecko Onchain Wallet Valuation & PnL (Solana Mainnet) */}
+      {hasConnectedWallet && network === "mainnet" && (loadingCgWallet || cgWallet) && (
+        <section
+          aria-label="CoinGecko Solana wallet valuation"
+          className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden"
+        >
+          <div className="px-5 py-3.5 border-b border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-[var(--ink-primary)]">
+                Solana Wallet Valuation &amp; Onchain PnL
+              </h2>
+              <span className="font-mono-num text-xs px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-hairline)] text-[var(--ink-secondary)]">
+                {cgWallet ? formatUsdPrecise(cgWallet.totalValueUsd) : "Syncing…"}
+              </span>
+            </div>
+            <a
+              href={COINGECKO_ATTRIBUTION_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+            >
+              <span>Data by CoinGecko API</span>
+              <ExternalLink className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
+            </a>
+          </div>
+
+          {cgWallet ? (
+            <div className="p-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-hairline)] px-3.5 py-2.5">
+                  <div className="text-[var(--ink-muted)]">Priced Solana holdings</div>
+                  <div className="font-mono-num text-base font-medium text-[var(--ink-primary)] mt-0.5">
+                    {formatUsdPrecise(cgWallet.totalValueUsd)} ({cgWallet.holdingsCount} assets)
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-hairline)] px-3.5 py-2.5">
+                  <div className="text-[var(--ink-muted)]">Onchain realized PnL</div>
+                  <div className="font-mono-num text-base font-medium text-[var(--ink-primary)] mt-0.5">
+                    {cgWallet.totalRealizedPnlUsd !== null
+                      ? formatSignedUsd(cgWallet.totalRealizedPnlUsd)
+                      : "—"}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-hairline)] px-3.5 py-2.5">
+                  <div className="text-[var(--ink-muted)]">Onchain unrealized PnL</div>
+                  <div className="font-mono-num text-base font-medium text-[var(--ink-primary)] mt-0.5">
+                    {cgWallet.totalUnrealizedPnlUsd !== null
+                      ? formatSignedUsd(cgWallet.totalUnrealizedPnlUsd)
+                      : "—"}
+                  </div>
+                </div>
+              </div>
+
+              {cgWallet.holdings.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {cgWallet.holdings.slice(0, 6).map((h) => (
+                    <div
+                      key={`${h.mint}-${h.symbol}`}
+                      className="rounded-lg bg-[var(--bg-elevated)]/60 border border-[var(--border-hairline)] px-3 py-2 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-[var(--ink-primary)] truncate">
+                          {h.symbol}
+                        </div>
+                        <div className="font-mono-num text-xs text-[var(--ink-muted)] truncate">
+                          {h.balance >= 100
+                            ? h.balance.toFixed(2)
+                            : h.balance.toFixed(4)}{" "}
+                          · {h.reserveUsd ? `Liq ${formatCompactUsd(h.reserveUsd)}` : h.name}
+                        </div>
+                      </div>
+                      <div className="text-right font-mono-num shrink-0">
+                        <div className="text-xs font-medium text-[var(--ink-primary)]">
+                          {formatUsdPrecise(h.valueUsd)}
+                        </div>
+                        {h.change24hPct !== null && (
+                          <div
+                            className={`text-xs ${
+                              h.change24hPct >= 0
+                                ? "text-[var(--yes-text)]"
+                                : "text-[var(--no-text)]"
+                            }`}
+                          >
+                            {formatSignedPct(h.change24hPct, 1)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="px-5 py-4 text-xs text-[var(--ink-muted)]">
+              Loading live Solana balances &amp; PnL from CoinGecko Onchain API…
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Positions Table */}
       <section className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden">

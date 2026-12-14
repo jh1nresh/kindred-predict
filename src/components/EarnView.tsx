@@ -65,6 +65,7 @@ import {
   RangeTicketPanel,
   type RangeTicketPanelProps,
 } from "./RangeTicketPanel";
+import { LongTailRiskScreener } from "./LongTailRiskScreener";
 
 export interface EarnViewProps {
   markets: KindredMarket[];
@@ -160,9 +161,9 @@ export function EarnView({
   const [klpSubmitting, setKlpSubmitting] = useState<boolean>(false);
   const [klpStatus, setKlpStatus] = useState<PoolDepositStatus | null>(null);
 
-  // Earn workspace navigation (kLP Vault | Direct LP | Range Corridors)
+  // Earn workspace navigation (kLP Vault | Direct LP | Range Corridors | Long-Tail Risk)
   const [activeDeskTab, setActiveDeskTab] = useState<
-    "klp" | "direct" | "range"
+    "klp" | "direct" | "range" | "risk"
   >("klp");
   const [klpDetailTab, setKlpDetailTab] = useState<"telemetry" | "modeler">(
     "telemetry"
@@ -713,6 +714,26 @@ export function EarnView({
               <span className="font-mono-num text-[var(--ink-muted)]">
                 {rangePairCount}
               </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeDeskTab === "risk"}
+              onClick={() => setActiveDeskTab("risk")}
+              className={`h-8 px-2 sm:px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                activeDeskTab === "risk"
+                  ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-strong)]"
+                  : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-transparent"
+              }`}
+            >
+              <ShieldCheck
+                className="w-3.5 h-3.5 text-[var(--accent-primary)] hidden sm:inline shrink-0"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+              <span className="sm:hidden">Risk</span>
+              <span className="hidden sm:inline">Long-Tail Risk</span>
             </button>
           </div>
 
@@ -2215,6 +2236,9 @@ export function EarnView({
           onExecutedRange={onExecutedRange}
         />
       )}
+
+      {/* WORKSPACE TAB 4: CoinGecko Analyst Solana Long-Tail Risk Screener */}
+      {activeDeskTab === "risk" && <LongTailRiskScreener />}
     </div>
   );
 }
