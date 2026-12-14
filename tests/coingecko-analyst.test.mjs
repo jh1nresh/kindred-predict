@@ -2,19 +2,45 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   KLP_HARD_MAX_CAP_BPS,
+  MAX_WALLET_CACHE_ENTRIES,
   computeAnnualizedVolFromOhlcv,
   evaluateLongTailRisk,
+  fetchCoinGeckoLongTailScreener,
+  fetchCoinGeckoWalletPortfolio,
+  getWalletCacheSize,
   isPlausibleSolanaPool,
   isValidSolanaAddress,
+  resetCoinGeckoAnalystCache,
   resolveCoinGeckoApiConfig,
 } from "@/lib/coingecko-analyst";
+
+async function withMockFetchAndEnv(envPatch, mockImpl, fn) {
+  const originalFetch = globalThis.fetch;
+  const savedEnv = {};
+  for (const [k, v] of Object.entries(envPatch)) {
+    savedEnv[k] = process.env[k];
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  globalThis.fetch = mockImpl;
+  resetCoinGeckoAnalystCache();
+  try {
+    return await fn();
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    resetCoinGeckoAnalystCache();
+  }
+}
 
 test("resolveCoinGeckoApiConfig routes CG-* Analyst keys to pro-api.coingecko.com by default", () => {
   const proCfg = resolveCoinGeckoApiConfig({
     COINGECKO_API_KEY: "CG-test-analyst-key-placeholder",
   });
   assert.equal(proCfg.mode, "pro");
-  assert.equal(proCfg.baseV3Url, "https://pro-api.coingecko.com/api/v3");
   assert.equal(proCfg.onchainBaseUrl, "https://pro-api.coingecko.com/api/v3/onchain");
   assert.equal(proCfg.headers["x-cg-pro-api-key"], "CG-test-analyst-key-placeholder");
   assert.equal(proCfg.headers["x-cg-demo-api-key"], undefined);
@@ -24,7 +50,7 @@ test("resolveCoinGeckoApiConfig routes CG-* Analyst keys to pro-api.coingecko.co
     COINGECKO_API_TIER: "demo",
   });
   assert.equal(demoCfg.mode, "demo");
-  assert.equal(demoCfg.baseV3Url, "https://api.coingecko.com/api/v3");
+  assert.equal(demoCfg.onchainBaseUrl, "https://api.coingecko.com/api/v3/onchain");
   assert.equal(demoCfg.headers["x-cg-demo-api-key"], "CG-test-demo-key-placeholder");
 
   const pubCfg = resolveCoinGeckoApiConfig({});
@@ -34,7 +60,6 @@ test("resolveCoinGeckoApiConfig routes CG-* Analyst keys to pro-api.coingecko.co
 });
 
 test("isPlausibleSolanaPool rejects spoofed $726B reserves, dust pools, and extreme wash pairs", () => {
-  // Real-world spoofed Solana pool counterexample ($726B reserve)
   assert.equal(
     isPlausibleSolanaPool({
       priceUsd: 1.0,
@@ -43,17 +68,14 @@ test("isPlausibleSolanaPool rejects spoofed $726B reserves, dust pools, and extr
     }),
     false
   );
-  // Dust liquidity
   assert.equal(
     isPlausibleSolanaPool({ priceUsd: 0.01, reserveUsd: 12_000, volume24hUsd: 600_000 }),
     false
   );
-  // Extreme wash volume (vol/liq > 400x)
   assert.equal(
     isPlausibleSolanaPool({ priceUsd: 0.5, reserveUsd: 50_000, volume24hUsd: 25_000_000 }),
     false
   );
-  // Healthy institutional Solana DEX pool (JUP / SOL)
   assert.equal(
     isPlausibleSolanaPool({ priceUsd: 0.2, reserveUsd: 1_365_000, volume24hUsd: 353_000 }),
     true
@@ -82,8 +104,48 @@ test("computeAnnualizedVolFromOhlcv computes finite bounded volatility from 5m c
   assert.equal(computeAnnualizedVolFromOhlcv([]), null);
 });
 
+test("Overlord replay seed: NaN / Infinity / negative adversarial inputs never bypass risk guards or emit NaN strings", () => {
+  const nanAttack = evaluateLongTailRisk({
+    gtScore: Number.NaN,
+    mintAuthority: "no",
+    freezeAuthority: "no",
+    top10HolderPct: Number.NaN,
+    holdersCount: Number.POSITIVE_INFINITY,
+    reserveUsd: Number.NaN,
+    volume24hUsd: Number.POSITIVE_INFINITY,
+    annualizedVolPct: Number.NaN,
+    change24hPct: Number.NaN,
+    smartMoneyBuyUsd: -500_000,
+    smartMoneySellUsd: -100_000,
+    smartMoneyRealizedPnlUsd: Number.NaN,
+  });
+  assert.equal(nanAttack.verdict, "avoid");
+  assert.equal(nanAttack.maxKlpCapBps, 0);
+  assert.equal(nanAttack.smartMoneyBias, "unknown");
+  assert.ok(Number.isFinite(nanAttack.riskScore));
+  assert.ok(Number.isFinite(nanAttack.recommendedFeeBps));
+  assert.ok(Number.isFinite(nanAttack.volToLiqRatio));
+  assert.ok(!nanAttack.reasons.some((r) => r.includes("NaN") || r.includes("Infinity")));
+
+  const negReserveAttack = evaluateLongTailRisk({
+    gtScore: 95,
+    mintAuthority: "no",
+    freezeAuthority: "no",
+    top10HolderPct: 20,
+    holdersCount: 100_000,
+    reserveUsd: -500,
+    volume24hUsd: -100,
+    annualizedVolPct: 50,
+    change24hPct: Number.NEGATIVE_INFINITY,
+    smartMoneyBuyUsd: 100,
+    smartMoneySellUsd: 0,
+    smartMoneyRealizedPnlUsd: 50,
+  });
+  assert.equal(negReserveAttack.verdict, "avoid");
+  assert.equal(negReserveAttack.maxKlpCapBps, 0);
+});
+
 test("evaluateLongTailRisk enforces hard avoid on active authorities and bounds kLP cap <= 2500 bps across 120 seeded inputs", () => {
-  // Hard avoid: active mint authority
   const mintRisk = evaluateLongTailRisk({
     gtScore: 88,
     mintAuthority: "yes",
@@ -101,7 +163,6 @@ test("evaluateLongTailRisk enforces hard avoid on active authorities and bounds 
   assert.equal(mintRisk.verdict, "avoid");
   assert.equal(mintRisk.maxKlpCapBps, 0);
 
-  // Clean high-liquidity allow case
   const cleanAllow = evaluateLongTailRisk({
     gtScore: 91,
     mintAuthority: "no",
@@ -120,7 +181,6 @@ test("evaluateLongTailRisk enforces hard avoid on active authorities and bounds 
   assert.equal(cleanAllow.smartMoneyBias, "accumulating");
   assert.ok(cleanAllow.maxKlpCapBps > 0 && cleanAllow.maxKlpCapBps <= KLP_HARD_MAX_CAP_BPS);
 
-  // Institutional SPL token (high GT score, >$1M depth, >50k holders, CEX/DEX vault top-10 ~82%) -> Allow
   const institutionalAllow = evaluateLongTailRisk({
     gtScore: 94.8,
     mintAuthority: "no",
@@ -141,7 +201,6 @@ test("evaluateLongTailRisk enforces hard avoid on active authorities and bounds 
       institutionalAllow.maxKlpCapBps <= KLP_HARD_MAX_CAP_BPS
   );
 
-  // Deterministic PRNG property test across 120 adversarial long-tail states
   let seed = 0x5eed1234;
   const rand = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -183,4 +242,195 @@ test("evaluateLongTailRisk enforces hard avoid on active authorities and bounds 
       assert.equal(out.maxKlpCapBps, 0);
     }
   }
+});
+
+test("100x + Overlord burst: 20 concurrent long-tail calls coalesce to 1 upstream batch and never poison cache on empty pools", async () => {
+  let multiCalls = 0;
+  let phase = "spoofed";
+
+  await withMockFetchAndEnv(
+    { COINGECKO_API_KEY: "CG-test-burst-placeholder" },
+    async (url) => {
+      const s = String(url);
+      if (s.includes("/pools/multi/")) {
+        multiCalls += 1;
+        await new Promise((r) => setTimeout(r, 15));
+        if (phase === "spoofed") {
+          // Only a $726B spoofed pool -> gets filtered to 0 assets -> must NOT poison cache
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  attributes: {
+                    address: "C8Gr6AUuq9hEdSYJzoEpNcdjpojPZwqG5MtQbeouNNwg",
+                    base_token_price_usd: "1.0",
+                    reserve_in_usd: "726522937328",
+                    volume_usd: { h24: "1365288408" },
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                attributes: {
+                  address: "C8Gr6AUuq9hEdSYJzoEpNcdjpojPZwqG5MtQbeouNNwg",
+                  base_token_price_usd: "0.21",
+                  reserve_in_usd: "1365000",
+                  volume_usd: { h24: "352992" },
+                  price_change_percentage: { m5: "0.4", h1: "1.2", h24: "4.5" },
+                },
+                relationships: { dex: { data: { id: "meteora" } } },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (s.includes("/tokens/") && s.includes("/info")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              attributes: {
+                gt_score: 89.6,
+                mint_authority: "no",
+                freeze_authority: "no",
+                holders: { count: 824402, distribution_percentage: { top_10: "64.7" } },
+              },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (s.includes("/top_traders")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              attributes: {
+                traders: [
+                  {
+                    realized_pnl_usd: "120000",
+                    total_buy_count: 100,
+                    total_sell_count: 40,
+                    total_buy_usd: "800000",
+                    total_sell_usd: "300000",
+                  },
+                ],
+              },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (s.includes("/ohlcv/minute")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              attributes: {
+                ohlcv_list: [
+                  [1700000000, 0.2, 0.201, 0.199, 0.2, 1000],
+                  [1700000300, 0.2, 0.201, 0.199, 0.2002, 1100],
+                  [1700000600, 0.2002, 0.201, 0.2, 0.2005, 1200],
+                  [1700000900, 0.2005, 0.201, 0.2, 0.2007, 1300],
+                ],
+              },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify({ data: [], included: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+    async () => {
+      // 1) Spoofed batch returns ok:false and must NOT poison cache
+      const spoofed = await fetchCoinGeckoLongTailScreener();
+      assert.equal(spoofed.ok, false);
+      assert.equal(spoofed.summary.spoofedFilteredCount, 1);
+
+      // 2) Immediately recover & fire 20 concurrent calls -> must coalesce to 1 multi fetch!
+      phase = "healthy";
+      const beforeBurst = multiCalls;
+      const results = await Promise.all(
+        Array.from({ length: 20 }, () => fetchCoinGeckoLongTailScreener())
+      );
+      assert.equal(multiCalls - beforeBurst, 1, "20 concurrent callers must coalesce into 1 upstream batch");
+      for (const r of results) {
+        assert.equal(r.ok, true);
+        assert.equal(r.assets.length, 1);
+        assert.equal(r.assets[0].symbol, "JUP");
+        assert.equal(r.assets[0].assessment.verdict, "allow");
+      }
+    }
+  );
+});
+
+test("Overlord memory grief: walletCache stays strictly bounded at <= MAX_WALLET_CACHE_ENTRIES under 150-wallet flood", async () => {
+  const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  const makeAddr = (i) => {
+    const a = alphabet[Math.floor(i / 58) % 58];
+    const b = alphabet[i % 58];
+    return (`WAA${a}${b}` + alphabet).slice(0, 44);
+  };
+
+  let fetchCalls = 0;
+  await withMockFetchAndEnv(
+    { COINGECKO_API_KEY: "CG-test-wallet-placeholder" },
+    async (url) => {
+      fetchCalls += 1;
+      const s = String(url);
+      if (s.includes("/balances")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              attributes: {
+                total_value_usd: "100.00",
+                balances: [
+                  {
+                    address: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+                    symbol: "USDC",
+                    name: "USD Coin",
+                    token_type: "spl",
+                    balance: "100",
+                    price_usd: "1",
+                    value_usd: "100",
+                  },
+                ],
+              },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          data: {
+            attributes: { total_realized_pnl_usd: 12.5, total_unrealized_pnl_usd: -1.2 },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    },
+    async () => {
+      // 1) Coalescing proof: 10 concurrent lookups for same address -> only 2 upstream fetches (balances + pnl)
+      const hotAddr = makeAddr(1);
+      const concurrent = await Promise.all(
+        Array.from({ length: 10 }, () => fetchCoinGeckoWalletPortfolio(hotAddr))
+      );
+      assert.equal(fetchCalls, 2);
+      assert.equal(concurrent[0].totalValueUsd, 100);
+
+      // 2) Flood 150 distinct valid Base58 addresses -> cache must remain <= MAX_WALLET_CACHE_ENTRIES
+      for (let i = 2; i <= 151; i += 1) {
+        await fetchCoinGeckoWalletPortfolio(makeAddr(i));
+      }
+      assert.equal(getWalletCacheSize(), MAX_WALLET_CACHE_ENTRIES);
+    }
+  );
 });

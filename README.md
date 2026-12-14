@@ -84,7 +84,7 @@ pnpm dev      # http://localhost:3000
 ### Deterministic verification suite
 
 ```bash
-pnpm check                                         # 110/110 JS tests + 26 repo guards + typecheck + eslint
+pnpm check                                         # 115/115 JS tests + 27 repo guards + typecheck + eslint
 cd programs/kindred-klp-vault && cargo test        # 11/11 Rust Anchor vault invariant tests
 npx -y @google/design.md lint DESIGN.md            # 0 errors
 pnpm build                                         # 22/22 Next.js 16 production routes

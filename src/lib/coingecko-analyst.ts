@@ -9,7 +9,6 @@ export type SmartMoneyBias =
   | "unknown";
 
 export interface CoinGeckoApiConfig {
-  baseV3Url: string;
   onchainBaseUrl: string;
   headers: Record<string, string>;
   mode: CoinGeckoApiMode;
@@ -251,14 +250,12 @@ export function resolveCoinGeckoApiConfig(
   if (apiKey) {
     if (tier === "demo") {
       return {
-        baseV3Url: "https://api.coingecko.com/api/v3",
         onchainBaseUrl: "https://api.coingecko.com/api/v3/onchain",
         headers: { "x-cg-demo-api-key": apiKey },
         mode: "demo",
       };
     }
     return {
-      baseV3Url: "https://pro-api.coingecko.com/api/v3",
       onchainBaseUrl: "https://pro-api.coingecko.com/api/v3/onchain",
       headers: { "x-cg-pro-api-key": apiKey },
       mode: "pro",
@@ -266,7 +263,6 @@ export function resolveCoinGeckoApiConfig(
   }
 
   return {
-    baseV3Url: "https://api.coingecko.com/api/v3",
     onchainBaseUrl: "https://api.geckoterminal.com/api/v2",
     headers: {},
     mode: "public",
@@ -351,24 +347,47 @@ export function evaluateLongTailRisk(
   input: LongTailRiskInput
 ): LongTailRiskAssessment {
   const reasons: string[] = [];
-  const safeReserve = Math.max(1, Number.isFinite(input.reserveUsd) ? input.reserveUsd : 0);
-  const safeVol24h = Math.max(0, Number.isFinite(input.volume24hUsd) ? input.volume24hUsd : 0);
+  const rawReserve =
+    Number.isFinite(input.reserveUsd) && input.reserveUsd > 0 ? input.reserveUsd : 0;
+  const safeReserve = Math.max(1, rawReserve);
+  const safeVol24h =
+    Number.isFinite(input.volume24hUsd) && input.volume24hUsd > 0
+      ? input.volume24hUsd
+      : 0;
   const volToLiqRatio = roundTo(safeVol24h / safeReserve, 2);
   const safeSigma = clamp(
     Number.isFinite(input.annualizedVolPct) ? input.annualizedVolPct : 95,
     15,
     300
   );
+  const safeGtScore =
+    input.gtScore !== null && Number.isFinite(input.gtScore)
+      ? clamp(input.gtScore, 0, 100)
+      : null;
+  const safeTop10 =
+    input.top10HolderPct !== null && Number.isFinite(input.top10HolderPct)
+      ? clamp(input.top10HolderPct, 0, 100)
+      : null;
+  const safeHolders =
+    input.holdersCount !== null && Number.isFinite(input.holdersCount)
+      ? Math.max(0, input.holdersCount)
+      : 0;
+  const safeChange24h = Number.isFinite(input.change24hPct)
+    ? input.change24hPct
+    : null;
+  const safeBuyUsd =
+    input.smartMoneyBuyUsd !== null && Number.isFinite(input.smartMoneyBuyUsd)
+      ? Math.max(0, input.smartMoneyBuyUsd)
+      : null;
+  const safeSellUsd =
+    input.smartMoneySellUsd !== null && Number.isFinite(input.smartMoneySellUsd)
+      ? Math.max(0, input.smartMoneySellUsd)
+      : null;
 
   // Smart money flow from CoinGecko /top_traders
   let smartMoneyBias: SmartMoneyBias = "unknown";
-  if (
-    input.smartMoneyBuyUsd !== null &&
-    input.smartMoneySellUsd !== null &&
-    input.smartMoneyBuyUsd + input.smartMoneySellUsd > 0
-  ) {
-    const buyShare =
-      input.smartMoneyBuyUsd / (input.smartMoneyBuyUsd + input.smartMoneySellUsd);
+  if (safeBuyUsd !== null && safeSellUsd !== null && safeBuyUsd + safeSellUsd > 0) {
+    const buyShare = safeBuyUsd / (safeBuyUsd + safeSellUsd);
     if (buyShare >= 0.56) {
       smartMoneyBias = "accumulating";
     } else if (buyShare <= 0.44) {
@@ -393,17 +412,17 @@ export function evaluateLongTailRisk(
     reasons.push("Active freeze authority can lock LP accounts");
   }
 
-  if (input.gtScore !== null) {
-    if (input.gtScore < 45) {
+  if (safeGtScore !== null) {
+    if (safeGtScore < 45) {
       hardAvoid = true;
       score -= 35;
-      reasons.push(`Low GT security score (${input.gtScore.toFixed(1)}/100)`);
-    } else if (input.gtScore < 72) {
+      reasons.push(`Low GT security score (${safeGtScore.toFixed(1)}/100)`);
+    } else if (safeGtScore < 72) {
       forceCaution = true;
       score -= 18;
-      reasons.push(`Moderate GT score (${input.gtScore.toFixed(1)}/100)`);
+      reasons.push(`Moderate GT score (${safeGtScore.toFixed(1)}/100)`);
     } else {
-      reasons.push(`GT score ${input.gtScore.toFixed(1)}/100 · authorities clean`);
+      reasons.push(`GT score ${safeGtScore.toFixed(1)}/100 · authorities clean`);
     }
   } else {
     forceCaution = true;
@@ -411,39 +430,43 @@ export function evaluateLongTailRisk(
     reasons.push("GT score unavailable — capped at Caution");
   }
 
-  if (input.reserveUsd < 100_000) {
+  if (rawReserve < 100_000) {
     hardAvoid = true;
     score -= 30;
-    reasons.push(`Thin pool depth ($${Math.round(input.reserveUsd).toLocaleString("en-US")})`);
-  } else if (input.reserveUsd < 350_000) {
+    reasons.push(`Thin pool depth ($${Math.round(rawReserve).toLocaleString("en-US")})`);
+  } else if (rawReserve < 350_000) {
     forceCaution = true;
     score -= 14;
     reasons.push("Sub-$350K DEX liquidity — size-capped");
   }
 
   const isInstitutionalSpl =
-    input.gtScore !== null &&
-    input.gtScore >= 85 &&
-    input.reserveUsd >= 1_000_000 &&
-    (input.holdersCount ?? 0) >= 50_000;
+    safeGtScore !== null &&
+    safeGtScore >= 85 &&
+    rawReserve >= 1_000_000 &&
+    safeHolders >= 50_000;
 
-  if (input.top10HolderPct !== null) {
-    if (input.top10HolderPct > (isInstitutionalSpl ? 92 : 85)) {
+  if (safeTop10 !== null) {
+    if (safeTop10 > (isInstitutionalSpl ? 92 : 85)) {
       hardAvoid = true;
       score -= 28;
-      reasons.push(`Extreme top-10 concentration (${input.top10HolderPct.toFixed(1)}%)`);
-    } else if (input.top10HolderPct > (isInstitutionalSpl ? 85 : 60)) {
+      reasons.push(`Extreme top-10 concentration (${safeTop10.toFixed(1)}%)`);
+    } else if (safeTop10 > (isInstitutionalSpl ? 85 : 60)) {
       forceCaution = true;
       score -= 12;
-      reasons.push(`Elevated top-10 holders (${input.top10HolderPct.toFixed(1)}%)`);
+      reasons.push(`Elevated top-10 holders (${safeTop10.toFixed(1)}%)`);
     }
   }
 
-  if (Math.abs(input.change24hPct) > 400 || volToLiqRatio > 120) {
+  if (safeChange24h === null) {
+    forceCaution = true;
+    score -= 10;
+    reasons.push("24h return unavailable — capped at Caution");
+  } else if (Math.abs(safeChange24h) > 400 || volToLiqRatio > 120) {
     hardAvoid = true;
     score -= 35;
     reasons.push(
-      `Wash/blow-off anomaly (${volToLiqRatio.toFixed(1)}× vol/liq, ${roundTo(input.change24hPct, 0)}% 24h)`
+      `Wash/blow-off anomaly (${volToLiqRatio.toFixed(1)}× vol/liq, ${roundTo(safeChange24h, 0)}% 24h)`
     );
   } else if (volToLiqRatio > 25) {
     forceCaution = true;
@@ -483,7 +506,7 @@ export function evaluateLongTailRisk(
   let maxKlpCapBps = 0;
   if (verdict === "allow") {
     const volScale = safeSigma <= 70 ? 1 : safeSigma <= 105 ? 0.85 : 0.7;
-    const liqScale = input.reserveUsd >= 1_500_000 ? 1 : 0.8;
+    const liqScale = rawReserve >= 1_500_000 ? 1 : 0.8;
     maxKlpCapBps = clamp(
       Math.round(KLP_HARD_MAX_CAP_BPS * volScale * liqScale),
       1000,
@@ -632,20 +655,71 @@ interface RawWalletPnlResponse {
 }
 
 const LONGTAIL_CACHE_TTL_MS = 30_000;
-let longTailCache: { expiresAt: number; payload: CoinGeckoLongTailPayload } | null =
-  null;
+const STALE_ON_ERROR_TTL_MS = 5 * 60_000;
+let longTailCache: {
+  expiresAt: number;
+  cachedAt: number;
+  payload: CoinGeckoLongTailPayload;
+} | null = null;
+let inFlightLongTail: Promise<CoinGeckoLongTailPayload> | null = null;
 
 const WALLET_CACHE_TTL_MS = 20_000;
+export const MAX_WALLET_CACHE_ENTRIES = 128;
 const walletCache = new Map<
   string,
   { expiresAt: number; payload: CoinGeckoWalletPayload }
 >();
+const inFlightWallet = new Map<string, Promise<CoinGeckoWalletPayload>>();
+
+export function resetCoinGeckoAnalystCache(): void {
+  longTailCache = null;
+  inFlightLongTail = null;
+  walletCache.clear();
+  inFlightWallet.clear();
+}
+
+export function getWalletCacheSize(): number {
+  return walletCache.size;
+}
+
+function setBoundedWalletCache(
+  address: string,
+  entry: { expiresAt: number; payload: CoinGeckoWalletPayload }
+): void {
+  if (walletCache.has(address)) {
+    walletCache.delete(address);
+  } else if (walletCache.size >= MAX_WALLET_CACHE_ENTRIES) {
+    const oldestKey = walletCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      walletCache.delete(oldestKey);
+    }
+  }
+  walletCache.set(address, entry);
+}
 
 export async function fetchCoinGeckoLongTailScreener(): Promise<CoinGeckoLongTailPayload> {
   const now = Date.now();
   if (longTailCache && longTailCache.expiresAt > now) {
     return longTailCache.payload;
   }
+  if (inFlightLongTail) {
+    return inFlightLongTail;
+  }
+
+  const run = runFetchCoinGeckoLongTailScreener(now);
+  inFlightLongTail = run;
+  try {
+    return await run;
+  } finally {
+    if (inFlightLongTail === run) {
+      inFlightLongTail = null;
+    }
+  }
+}
+
+async function runFetchCoinGeckoLongTailScreener(
+  now: number
+): Promise<CoinGeckoLongTailPayload> {
 
   let cfg = resolveCoinGeckoApiConfig();
   const curatedPoolAddrs = CURATED_SOLANA_LONG_TAIL.map((t) => t.poolAddress).join(
@@ -697,7 +771,6 @@ export async function fetchCoinGeckoLongTailScreener(): Promise<CoinGeckoLongTai
   let batches = await fetchPoolBatches(cfg);
   if (!batches.multi && !batches.trending && cfg.mode !== "public") {
     cfg = {
-      baseV3Url: "https://api.coingecko.com/api/v3",
       onchainBaseUrl: "https://api.geckoterminal.com/api/v2",
       headers: {},
       mode: "public",
@@ -709,6 +782,13 @@ export async function fetchCoinGeckoLongTailScreener(): Promise<CoinGeckoLongTai
   trendingRes = batches.trending;
 
   if (!multiRes && !trendingRes && !megafilterRes) {
+    if (
+      longTailCache &&
+      now - longTailCache.cachedAt <= STALE_ON_ERROR_TTL_MS &&
+      longTailCache.payload.ok
+    ) {
+      return longTailCache.payload;
+    }
     return {
       ok: false,
       mode: "fallback",
@@ -1001,7 +1081,20 @@ export async function fetchCoinGeckoLongTailScreener(): Promise<CoinGeckoLongTai
     assets: enriched,
   };
 
-  longTailCache = { expiresAt: now + LONGTAIL_CACHE_TTL_MS, payload };
+  // Never poison cache with an empty/degraded snapshot
+  if (payload.ok && payload.assets.length > 0) {
+    longTailCache = {
+      expiresAt: Date.now() + LONGTAIL_CACHE_TTL_MS,
+      cachedAt: Date.now(),
+      payload,
+    };
+  } else if (
+    longTailCache &&
+    now - longTailCache.cachedAt <= STALE_ON_ERROR_TTL_MS &&
+    longTailCache.payload.ok
+  ) {
+    return longTailCache.payload;
+  }
   return payload;
 }
 
@@ -1036,6 +1129,11 @@ export async function fetchCoinGeckoWalletPortfolio(
     return cached.payload;
   }
 
+  const existing = inFlightWallet.get(address);
+  if (existing) {
+    return existing;
+  }
+
   const cfg = resolveCoinGeckoApiConfig();
   if (cfg.mode !== "pro") {
     return {
@@ -1053,82 +1151,96 @@ export async function fetchCoinGeckoWalletPortfolio(
     };
   }
 
-  const [balRes, pnlRes] = await Promise.allSettled([
-    fetchJsonWithTimeout<RawWalletBalancesResponse>(
-      `${cfg.onchainBaseUrl}/wallets/${encodeURIComponent(address)}/balances?networks=solana`,
-      cfg.headers,
-      7000
-    ),
-    fetchJsonWithTimeout<RawWalletPnlResponse>(
-      `${cfg.onchainBaseUrl}/wallets/${encodeURIComponent(address)}/pnl?networks=solana`,
-      cfg.headers,
-      7000
-    ),
-  ]);
+  const run = (async (): Promise<CoinGeckoWalletPayload> => {
+    const [balRes, pnlRes] = await Promise.allSettled([
+      fetchJsonWithTimeout<RawWalletBalancesResponse>(
+        `${cfg.onchainBaseUrl}/wallets/${encodeURIComponent(address)}/balances?networks=solana`,
+        cfg.headers,
+        7000
+      ),
+      fetchJsonWithTimeout<RawWalletPnlResponse>(
+        `${cfg.onchainBaseUrl}/wallets/${encodeURIComponent(address)}/pnl?networks=solana`,
+        cfg.headers,
+        7000
+      ),
+    ]);
 
-  if (balRes.status !== "fulfilled") {
-    return {
-      ok: false,
-      mode: "unavailable",
+    if (balRes.status !== "fulfilled") {
+      return {
+        ok: false,
+        mode: "unavailable",
+        address,
+        updatedAt: new Date().toISOString(),
+        totalValueUsd: 0,
+        holdingsCount: 0,
+        totalRealizedPnlUsd: null,
+        totalUnrealizedPnlUsd: null,
+        holdings: [],
+        endpointsUsed,
+        error: "Unable to load CoinGecko wallet balances",
+      };
+    }
+
+    const balAttrs = balRes.value?.data?.attributes;
+    const pnlAttrs =
+      pnlRes.status === "fulfilled" ? pnlRes.value?.data?.attributes : undefined;
+
+    const holdings: CoinGeckoWalletHolding[] = (balAttrs?.balances ?? [])
+      .map((b) => {
+        const balance = toFinite(b.balance);
+        const priceUsd = toFinite(b.price_usd);
+        const valueUsd = toFinite(b.value_usd);
+        const logoUrl =
+          typeof b.image_url === "string" && b.image_url.startsWith("https://")
+            ? b.image_url
+            : undefined;
+        return {
+          mint: b.address ?? "",
+          symbol: (b.symbol ?? "SPL").trim(),
+          name: (b.name ?? b.symbol ?? "Solana token").trim(),
+          tokenType: b.token_type ?? "spl",
+          balance,
+          priceUsd,
+          valueUsd,
+          change24hPct: toNullableFinite(b.h24_price_change_percentage),
+          reserveUsd: toNullableFinite(b.total_reserve_in_usd),
+          ...(logoUrl ? { logoUrl } : {}),
+        };
+      })
+      .filter((h) => h.balance > 0)
+      .sort((a, b) => b.valueUsd - a.valueUsd);
+
+    const totalValueUsd = toFinite(
+      balAttrs?.total_value_usd,
+      holdings.reduce((acc, h) => acc + h.valueUsd, 0)
+    );
+
+    const payload: CoinGeckoWalletPayload = {
+      ok: true,
+      mode: cfg.mode,
       address,
       updatedAt: new Date().toISOString(),
-      totalValueUsd: 0,
-      holdingsCount: 0,
-      totalRealizedPnlUsd: null,
-      totalUnrealizedPnlUsd: null,
-      holdings: [],
+      totalValueUsd: roundTo(totalValueUsd, 2),
+      holdingsCount: holdings.length,
+      totalRealizedPnlUsd: toNullableFinite(pnlAttrs?.total_realized_pnl_usd),
+      totalUnrealizedPnlUsd: toNullableFinite(pnlAttrs?.total_unrealized_pnl_usd),
+      holdings,
       endpointsUsed,
-      error: "Unable to load CoinGecko wallet balances",
     };
+
+    setBoundedWalletCache(address, {
+      expiresAt: Date.now() + WALLET_CACHE_TTL_MS,
+      payload,
+    });
+    return payload;
+  })();
+
+  inFlightWallet.set(address, run);
+  try {
+    return await run;
+  } finally {
+    if (inFlightWallet.get(address) === run) {
+      inFlightWallet.delete(address);
+    }
   }
-
-  const balAttrs = balRes.value?.data?.attributes;
-  const pnlAttrs =
-    pnlRes.status === "fulfilled" ? pnlRes.value?.data?.attributes : undefined;
-
-  const holdings: CoinGeckoWalletHolding[] = (balAttrs?.balances ?? [])
-    .map((b) => {
-      const balance = toFinite(b.balance);
-      const priceUsd = toFinite(b.price_usd);
-      const valueUsd = toFinite(b.value_usd);
-      const logoUrl =
-        typeof b.image_url === "string" && b.image_url.startsWith("https://")
-          ? b.image_url
-          : undefined;
-      return {
-        mint: b.address ?? "",
-        symbol: (b.symbol ?? "SPL").trim(),
-        name: (b.name ?? b.symbol ?? "Solana token").trim(),
-        tokenType: b.token_type ?? "spl",
-        balance,
-        priceUsd,
-        valueUsd,
-        change24hPct: toNullableFinite(b.h24_price_change_percentage),
-        reserveUsd: toNullableFinite(b.total_reserve_in_usd),
-        ...(logoUrl ? { logoUrl } : {}),
-      };
-    })
-    .filter((h) => h.balance > 0)
-    .sort((a, b) => b.valueUsd - a.valueUsd);
-
-  const totalValueUsd = toFinite(
-    balAttrs?.total_value_usd,
-    holdings.reduce((acc, h) => acc + h.valueUsd, 0)
-  );
-
-  const payload: CoinGeckoWalletPayload = {
-    ok: true,
-    mode: cfg.mode,
-    address,
-    updatedAt: new Date().toISOString(),
-    totalValueUsd: roundTo(totalValueUsd, 2),
-    holdingsCount: holdings.length,
-    totalRealizedPnlUsd: toNullableFinite(pnlAttrs?.total_realized_pnl_usd),
-    totalUnrealizedPnlUsd: toNullableFinite(pnlAttrs?.total_unrealized_pnl_usd),
-    holdings,
-    endpointsUsed,
-  };
-
-  walletCache.set(address, { expiresAt: now + WALLET_CACHE_TTL_MS, payload });
-  return payload;
 }

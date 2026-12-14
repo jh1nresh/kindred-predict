@@ -10,6 +10,9 @@ import { GET as getMarkets } from "@/app/api/markets/route";
 import { GET as getOnchainMarkets } from "@/app/api/onchain/markets/route";
 import { GET as getKlpVault } from "@/app/api/klp-vault/route";
 import { POST as postSolanaRpc } from "@/app/api/rpc/solana/route";
+import { GET as getCoinGeckoLongTail } from "@/app/api/coingecko/longtail/route";
+import { GET as getCoinGeckoWallet } from "@/app/api/coingecko/wallet/route";
+import { resetCoinGeckoAnalystCache } from "@/lib/coingecko-analyst";
 import { AccountLayout, MintLayout, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import {
@@ -482,4 +485,91 @@ test("api/rpc/solana: enforces method allowlist, validates JSON, and fails over 
       assert.equal(body.result.value, 641594898);
     }
   );
+});
+
+test("api/coingecko/longtail & api/coingecko/wallet: validate addresses, never cache failures, and serve CoinGecko Analyst payloads", async () => {
+  resetCoinGeckoAnalystCache();
+
+  // 1) Invalid wallet address -> HTTP 400 + no-store
+  const badWalletRes = await getCoinGeckoWallet(
+    new NextRequest("http://localhost/api/coingecko/wallet?address=../etc/passwd")
+  );
+  assert.equal(badWalletRes.status, 400);
+  assert.equal(badWalletRes.headers.get("cache-control"), "no-store");
+
+  // 2) Outage on /api/coingecko/longtail -> HTTP 200 ok:false + no-store (never cached!)
+  await withMockFetch(
+    async () => new Response("upstream down", { status: 503 }),
+    async () => {
+      const outageRes = await getCoinGeckoLongTail();
+      assert.equal(outageRes.status, 200);
+      assert.equal(outageRes.headers.get("cache-control"), "no-store");
+      const outageBody = await outageRes.json();
+      assert.equal(outageBody.ok, false);
+    }
+  );
+
+  // 3) Recovery on /api/coingecko/wallet with mocked Analyst key -> HTTP 200 + no-store
+  const prevKey = process.env.COINGECKO_API_KEY;
+  process.env.COINGECKO_API_KEY = "CG-test-route-integration-key";
+  resetCoinGeckoAnalystCache();
+  try {
+    await withMockFetch(
+      async (url) => {
+        const s = String(url);
+        if (s.includes("/balances")) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                attributes: {
+                  total_value_usd: "123.37",
+                  balances: [
+                    {
+                      address: MAINNET_USDC_MINT,
+                      symbol: "USDC",
+                      name: "USD Coin",
+                      token_type: "spl",
+                      balance: "86.18",
+                      price_usd: "1.0",
+                      value_usd: "86.18",
+                    },
+                  ],
+                },
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            data: {
+              attributes: {
+                total_realized_pnl_usd: 42.5,
+                total_unrealized_pnl_usd: 5.25,
+              },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+      async () => {
+        const okWallet = await getCoinGeckoWallet(
+          new NextRequest(
+            `http://localhost/api/coingecko/wallet?address=${VALID_WALLET}`
+          )
+        );
+        assert.equal(okWallet.status, 200);
+        assert.equal(okWallet.headers.get("cache-control"), "no-store");
+        const body = await okWallet.json();
+        assert.equal(body.ok, true);
+        assert.equal(body.totalValueUsd, 123.37);
+        assert.equal(body.totalRealizedPnlUsd, 42.5);
+        assert.equal(body.holdingsCount, 1);
+      }
+    );
+  } finally {
+    if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
+    else process.env.COINGECKO_API_KEY = prevKey;
+    resetCoinGeckoAnalystCache();
+  }
 });

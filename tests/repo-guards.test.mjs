@@ -70,8 +70,8 @@ const GUARDS = {
     regex: /scale\(\s*0\s*\)|(?:^|[\s"'`:])ease-in(?=$|[\s"'`;,])/,
   },
   noServerSecretsInClient: {
-    description: "No COINGECKO_API_KEY or PANDASCORE_API_KEY in 'use client' files",
-    regex: /\b(?:COINGECKO_API_KEY|PANDASCORE_API_KEY)\b/,
+    description: "No COINGECKO_API_KEY, COINGECKO_API_TIER, or PANDASCORE_API_KEY in 'use client' files",
+    regex: /\b(?:COINGECKO_API_KEY|COINGECKO_API_TIER|PANDASCORE_API_KEY)\b/,
     clientOnly: true,
   },
   noPrivyOrSolanaSecretsInClient: {
@@ -93,7 +93,7 @@ const GUARDS = {
   noNextPublicSecretPrefix: {
     description: "No NEXT_PUBLIC_ prefix on server-only API keys or wallet secrets in src/",
     regex:
-      /\bNEXT_PUBLIC_(?:COINGECKO_API_KEY|PANDASCORE_API_KEY|JUPITER_API_KEY|KAMINO_API_KEY|HELIUS_API_KEY|PRIVY_APP_SECRET|SOLANA_PRIVATE_KEY|WALLET_PRIVATE_KEY|ANCHOR_WALLET)\b/,
+      /\bNEXT_PUBLIC_(?:COINGECKO_API_KEY|COINGECKO_API_TIER|PANDASCORE_API_KEY|JUPITER_API_KEY|KAMINO_API_KEY|HELIUS_API_KEY|PRIVY_APP_SECRET|SOLANA_PRIVATE_KEY|WALLET_PRIVATE_KEY|ANCHOR_WALLET)\b/,
   },
   noHardcodedApiSecrets: {
     description: "No hardcoded CoinGecko, Jupiter, Privy, or Bearer API secrets in src/",
@@ -623,4 +623,41 @@ test("repo guard: 'use client' modules never import next/server, node:*, or serv
     ]);
     assert.equal(violations.length, c.expectedCount, `Case failed: ${c.name}`);
   }
+});
+
+function checkCoinGeckoAttributionContract(filesByName) {
+  const errors = [];
+  for (const [name, content] of Object.entries(filesByName)) {
+    if (!content.includes("COINGECKO_ATTRIBUTION_URL")) {
+      errors.push(`${name}: missing clickable COINGECKO_ATTRIBUTION_URL attribution link`);
+    }
+    if (!content.includes("Data by CoinGecko API")) {
+      errors.push(`${name}: missing required "Data by CoinGecko API" attribution copy`);
+    }
+  }
+  return errors;
+}
+
+test("repo guard: CoinGecko Attribution Guide links stay clickable across TopNav, Risk Screener, Portfolio & Footer", () => {
+  const targets = [
+    "TopNav.tsx",
+    "LongTailRiskScreener.tsx",
+    "PortfolioView.tsx",
+    "KindredApp.tsx",
+  ];
+  const filesByName = Object.fromEntries(
+    targets.map((name) => [
+      name,
+      fs.readFileSync(path.join(SRC_DIR, "components", name), "utf8"),
+    ])
+  );
+  assert.deepEqual(checkCoinGeckoAttributionContract(filesByName), []);
+
+  // Negative probe self-test: unlinked plain text attribution must fail the gate
+  assert.equal(
+    checkCoinGeckoAttributionContract({
+      "TopNav.tsx": `<span>Data by CoinGecko API</span>`,
+    }).length,
+    1
+  );
 });
