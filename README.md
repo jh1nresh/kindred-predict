@@ -4,8 +4,9 @@
 Built for **Long Tail: A Solana Hackathon (Track 4 — Trading & Financial Markets)** with [CoinGecko API](https://www.coingecko.com?utm_source=kindred&utm_medium=referral).
 
 - **Live app:** https://kindred.jeezlabs.io (`/earn` · `/portfolio`)
+- **Demo video (2m 12s):** https://youtu.be/_Cki9up37aQ
 - **Solana `$PREDICT` `pm-AMM` Program:** [`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`](https://solscan.io/account/GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y) (`@pm-amm/sdk@0.2.0`, Mainnet & Devnet)
-- **Kindred `kLP` Anchor Vault Program (Devnet):** [`3RU7K3ZJvJsWcg6EFcbt25U6csFcbh9kPghk1b5xNonW`](https://solscan.io/account/3RU7K3ZJvJsWcg6EFcbt25U6csFcbh9kPghk1b5xNonW?cluster=devnet) (Anchor 0.32.1 · ERC-4626 shares · on-chain `75% / 25%` CPI cap)
+- **Kindred `kLP` Anchor Vault Program (Devnet):** [`3RU7K3ZJvJsWcg6EFcbt25U6csFcbh9kPghk1b5xNonW`](https://solscan.io/account/3RU7K3ZJvJsWcg6EFcbt25U6csFcbh9kPghk1b5xNonW?cluster=devnet) (Anchor 0.32.1 · SPL-tokenized share vault · on-chain `75% / 25%` CPI cap)
 - **Design system:** [DESIGN.md](./DESIGN.md) (*Kindred Obsidian Venue*, validated with `@google/design.md lint`)
 - **Chrome side-panel extension:** [extension/README.md](./extension/README.md)
 
@@ -49,7 +50,7 @@ CoinGecko API is the **core risk, volatility, and portfolio valuation engine** d
 
 - **Continuous-time Dynamic `pm-AMM` (`$PREDICT`):** Reads live Mainnet and Devnet pools from [`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`](https://solscan.io/account/GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y) via `@pm-amm/sdk@0.2.0` ([src/lib/pm-amm-onchain.ts](./src/lib/pm-amm-onchain.ts)), builds direct `buy`, `sell`, and `deposit_liquidity` transactions, and auto-assembles zero-liquidation **Binary Range Corridors** (`SOL $50–$70` strike pairs in [src/lib/range-ticket.ts](./src/lib/range-ticket.ts)).
 - **Atomic Jupiter Any-Token Zap ([src/lib/jupiter-zap.ts](./src/lib/jupiter-zap.ts)):** Detects every SPL token in the user's connected Solana wallet and builds an atomic Jupiter swap + `$PREDICT` `pm-AMM` trade instruction so traders can enter any binary market with `SOL`, `USDC`, `JitoSOL`, `JUP`, `BONK`, `WIF`, or any wallet SPL asset.
-- **Deployed `kLP` Anchor Vault (`programs/kindred-klp-vault`):** ERC-4626 share vault deployed on Solana Devnet (`3RU7K3ZJvJsWcg6EFcbt25U6csFcbh9kPghk1b5xNonW`) with on-chain `75%` idle reserve / `25%` max `$PREDICT` `pm-AMM` CPI allocation enforcement (`Custom(6011) AllocationCapExceeded`), zero-data `vault_signer` PDA, and finalized Devnet E2E CPI proof receipts:
+- **Deployed `kLP` Anchor Vault (`programs/kindred-klp-vault`):** SPL-tokenized share vault deployed on Solana Devnet (`3RU7K3ZJvJsWcg6EFcbt25U6csFcbh9kPghk1b5xNonW`) with on-chain `75%` idle reserve / `25%` max `$PREDICT` `pm-AMM` CPI allocation enforcement (`Custom(6011) AllocationCapExceeded`), zero-data `vault_signer` PDA, and finalized Devnet E2E CPI proof receipts:
   - **Deploy:** [`2eW4Py7t...`](https://solscan.io/tx/2eW4Py7t7FjtN977wkuNW5tUnASjPWwuEZnS9XdRXmPj7nDcJ8N9w67fAV76BV7EfFv6aLJY4wQvJPXLzSk38woe?cluster=devnet)
   - **Canonical `mUSDC` Vault Init (`9weUXtY84k3TDRzqj1FdeDYsmjT6X5vpvHxztisrRedf`):** [`32hfsan1...`](https://solscan.io/tx/32hfsan1eq5i2pmQGgkNqd2ZDtcHjxtospg4dVnpLGk4BnhCx5zKDN41j8r1WnegYcEZSQUo5tsXLrbFL8NZuDbY?cluster=devnet)
   - **Deposit (`100 -> 100 kLP`):** [`4xRMKCH9...`](https://solscan.io/tx/4xRMKCH9x2mfk3SLgCmxxA7h7zmM4ZDyQmvnhVB7za98xHv1q69KvUcbPxFnMBodHTF9t7Z4G8LZs4FU43eDSxRH?cluster=devnet)

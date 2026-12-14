@@ -892,7 +892,7 @@ export function EarnView({
                     </span>
                   </div>
                   <p className="text-[13px] text-[var(--ink-secondary)] mt-0.5">
-                    ERC-4626 Solana Anchor vault enforcing an on-chain{" "}
+                    SPL-tokenized Solana Anchor share vault enforcing an on-chain{" "}
                     {Math.round((klpVault?.reserveTargetBps ?? 7500) / 100)}%/
                     {Math.round(
                       (10_000 - (klpVault?.reserveTargetBps ?? 7500)) / 100
@@ -953,7 +953,7 @@ export function EarnView({
                       {displayVaultTelemetry &&
                       displayVaultTelemetry.totalYieldAccruedUsdc > 0
                         ? `+${formatUsdPrecise(displayVaultTelemetry.totalYieldAccruedUsdc)} harvested`
-                        : "ERC-4626 floor"}
+                        : "Checked floor NAV"}
                     </div>
                   </div>
 
