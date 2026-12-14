@@ -20,6 +20,7 @@ import {
 } from "@/lib/format";
 import { requestDevnetAirdrop } from "@/lib/pm-amm-onchain";
 import {
+  COINGECKO_ATTRIBUTION_URL,
   PM_AMM_DEVNET_APP_URL,
   SOLANA_FAUCET_URL,
   shortenAddress,
@@ -416,9 +417,14 @@ export function TopNav({
             </button>
           </div>
 
-          <span className="hidden xl:inline text-[13px] text-[var(--ink-muted)] whitespace-nowrap">
+          <a
+            href={COINGECKO_ATTRIBUTION_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hidden xl:inline text-[13px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap"
+          >
             Data by CoinGecko API
-          </span>
+          </a>
 
           {/* Mobile Curator-only New Market Trigger */}
           {curatorMode && onOpenCreate && (

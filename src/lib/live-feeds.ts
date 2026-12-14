@@ -9,6 +9,7 @@ import {
   type SportsLiveFeed,
   type TokenBattleFeed,
 } from "@/data/markets";
+import { resolveCoinGeckoApiConfig } from "@/lib/coingecko-analyst";
 import { calibrateFromVolatility, normalCdf } from "@/lib/pm-amm";
 import {
   fetchPolymarketMarkets,
@@ -1463,26 +1464,11 @@ function getCoinGeckoConfig(): {
   headers: Record<string, string>;
   mode: "pro" | "public";
 } {
-  const apiKey = process.env.COINGECKO_API_KEY?.trim();
-  if (apiKey) {
-    if (apiKey.startsWith("CG-")) {
-      return {
-        baseUrl: "https://api.coingecko.com/api/v3/onchain",
-        headers: { "x-cg-demo-api-key": apiKey },
-        mode: "pro",
-      };
-    }
-    return {
-      baseUrl: "https://pro-api.coingecko.com/api/v3/onchain",
-      headers: { "x-cg-pro-api-key": apiKey },
-      mode: "pro",
-    };
-  }
-
+  const cfg = resolveCoinGeckoApiConfig();
   return {
-    baseUrl: "https://api.geckoterminal.com/api/v2",
-    headers: {},
-    mode: "public",
+    baseUrl: cfg.onchainBaseUrl,
+    headers: cfg.headers,
+    mode: cfg.mode === "public" ? "public" : "pro",
   };
 }
 

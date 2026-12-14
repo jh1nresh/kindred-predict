@@ -17,6 +17,7 @@ import {
   quoteBuyOutcome,
 } from "@/lib/pm-amm";
 import { Op1BoxTag, Op1CursorNode, Op1LedMeter } from "./Op1Primitives";
+import { COINGECKO_ATTRIBUTION_URL } from "@/lib/solana-config";
 
 interface ArenaChartsProps {
   market: KindredMarket;
@@ -1095,9 +1096,14 @@ export function ArenaCharts({ market }: ArenaChartsProps) {
 
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--ink-muted)]">Price &amp; volatility data</span>
-                <span className="text-[var(--ink-secondary)]">
+                <a
+                  href={COINGECKO_ATTRIBUTION_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] underline-offset-4 hover:underline"
+                >
                   Data by CoinGecko API
-                </span>
+                </a>
               </div>
             </div>
           </div>

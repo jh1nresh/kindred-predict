@@ -10,6 +10,7 @@ import {
   ChevronUp,
 } from "lucide-react";
 import { KindredMarket } from "@/data/markets";
+import { COINGECKO_ATTRIBUTION_URL } from "@/lib/solana-config";
 import {
   formatCountdown,
   formatExactTokenPrice,
@@ -992,9 +993,14 @@ function TokensBarSummary({
       <span className="text-[var(--ink-muted)]" aria-hidden="true">
         ·
       </span>
-      <span className="text-xs text-[var(--ink-muted)] whitespace-nowrap">
+      <a
+        href={COINGECKO_ATTRIBUTION_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] underline-offset-4 hover:underline whitespace-nowrap"
+      >
         Data by CoinGecko API
-      </span>
+      </a>
     </div>
   );
 }

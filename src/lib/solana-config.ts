@@ -144,3 +144,7 @@ export function solscanAccountUrl(
     ? `https://solscan.io/account/${encoded}?cluster=devnet`
     : `https://solscan.io/account/${encoded}`;
 }
+
+/** Official CoinGecko API attribution link (per CoinGecko Brand Attribution Guide). */
+export const COINGECKO_ATTRIBUTION_URL =
+  "https://www.coingecko.com?utm_source=kindred&utm_medium=referral";

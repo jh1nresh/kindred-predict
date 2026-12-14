@@ -57,6 +57,7 @@ import {
   type StreakStats,
 } from "@/lib/predictions";
 import {
+  COINGECKO_ATTRIBUTION_URL,
   PM_AMM_SWAP_FEE_BPS,
   shortenAddress,
   solscanAccountUrl,
@@ -1970,7 +1971,15 @@ export function KindredApp({ initialTab = "markets" }: KindredAppProps = {}) {
             </span>
             <span aria-hidden="true">·</span>
             <span className="font-sans text-[var(--ink-secondary)]">
-              Live feeds: ESPN · Data by CoinGecko API
+              Live feeds: ESPN ·{" "}
+              <a
+                href={COINGECKO_ATTRIBUTION_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-[var(--ink-primary)] underline-offset-4 hover:underline"
+              >
+                Data by CoinGecko API
+              </a>
             </span>
           </div>
         </div>

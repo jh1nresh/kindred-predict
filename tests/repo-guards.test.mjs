@@ -545,6 +545,8 @@ const FORBIDDEN_CLIENT_IMPORTS = [
   /^@\/app\/api(?:\/|$)/,
   /^@\/lib\/live-feeds(?:\.ts)?$/,
   /(?:^|\/)live-feeds(?:\.ts)?$/,
+  /^@\/lib\/coingecko-analyst(?:\.ts)?$/,
+  /(?:^|\/)coingecko-analyst(?:\.ts)?$/,
 ];
 
 function checkClientServerImportBoundary(files) {
